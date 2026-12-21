@@ -1,0 +1,50 @@
+import { useEffect, useState } from 'react';
+import { Route, Routes } from 'react-router-dom';
+import { api } from './lib/api.js';
+import { Layout } from './components/Layout.jsx';
+import { Spinner } from './components/ui.jsx';
+import Login from './pages/Login.jsx';
+import Overview from './pages/Overview.jsx';
+import Conversations from './pages/Conversations.jsx';
+import AIConversations from './pages/AIConversations.jsx';
+import Handover from './pages/Handover.jsx';
+import Customers from './pages/Customers.jsx';
+import Products from './pages/Products.jsx';
+import Orders from './pages/Orders.jsx';
+import Wholesale from './pages/Wholesale.jsx';
+import Analytics from './pages/Analytics.jsx';
+import AISettings from './pages/AISettings.jsx';
+import AutomationSettings from './pages/AutomationSettings.jsx';
+import WhatsAppSettings from './pages/WhatsAppSettings.jsx';
+
+export default function App() {
+  const [admin, setAdmin] = useState(undefined);
+  useEffect(() => {
+    api.get('/auth/me').then((d) => setAdmin(d.admin)).catch(() => setAdmin(null));
+    const out = () => setAdmin(null);
+    window.addEventListener('revive:logout', out);
+    return () => window.removeEventListener('revive:logout', out);
+  }, []);
+  if (admin === undefined) return <Spinner />;
+  if (!admin) return <Login onLogin={setAdmin} />;
+  return (
+    <Routes>
+      <Route element={<Layout admin={admin} onLogout={() => setAdmin(null)} />}>
+        <Route index element={<Overview />} />
+        <Route path="conversations" element={<Conversations />} />
+        <Route path="conversations/:id" element={<Conversations />} />
+        <Route path="ai-conversations" element={<AIConversations />} />
+        <Route path="handover" element={<Handover />} />
+        <Route path="customers" element={<Customers />} />
+        <Route path="products" element={<Products />} />
+        <Route path="orders" element={<Orders />} />
+        <Route path="wholesale" element={<Wholesale />} />
+        <Route path="analytics" element={<Analytics />} />
+        <Route path="settings/ai" element={<AISettings />} />
+        <Route path="settings/automation" element={<AutomationSettings />} />
+        <Route path="settings/whatsapp" element={<WhatsAppSettings />} />
+        <Route path="*" element={<Overview />} />
+      </Route>
+    </Routes>
+  );
+}

@@ -4,7 +4,7 @@ import { addCustomerTags, getCustomer } from '../services/customers.js';
 import { activateHandover } from '../services/handover.js';
 import { sendToCustomer } from '../services/messaging.js';
 import {
-  changeOrderStatus, createOrderDraft, getOrderByNumber, getPendingDraft, OrderError, orderConfirmedText, orderSummaryText,
+  changeOrderStatus, createOrderDraft, getOrderByNumber, OrderError, orderConfirmedText, orderSummaryText,
 } from '../services/orders.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
 import { createWholesaleLead } from '../services/wholesale.js';

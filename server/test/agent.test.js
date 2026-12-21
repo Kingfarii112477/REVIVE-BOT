@@ -195,6 +195,15 @@ describe('AI sales agent', () => {
     assert.equal(n.length, 1);
   });
 
+  test('customer photos are downloaded from WhatsApp and shown to Gemini', async () => {
+    t.mocks.gemini.script.push(say('Ye white sneaker lag raha hai. Main similar stock check karta hoon.'));
+    await t.sendWebhook(t.inbound(CUSTOMER, { type: 'image', image: { id: 'media-77', mime_type: 'image/jpeg', caption: 'ye wala hai?' } }));
+    const parts = t.mocks.gemini.requests[0].body.contents.at(-1).parts;
+    assert.match(parts[0].text, /Customer sent a photo.*ye wala hai/);
+    assert.equal(parts[1].inlineData.mimeType, 'image/jpeg');
+    assert.equal(Buffer.from(parts[1].inlineData.data, 'base64').toString(), 'fake-jpeg-bytes');
+  });
+
   test('a burst of messages produces a single AI turn that sees all of them', async () => {
     t.mocks.gemini.script.push(say('Ji bilkul! Size bata dein?'));
     const p1 = t.text(CUSTOMER, 'sneakers');

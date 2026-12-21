@@ -8,6 +8,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "migrate": "node src/db/migrate.js",
+    "import:products": "node scripts/seed-products.js",
     "test": "node --test --test-concurrency=1"
   },
   "dependencies": {

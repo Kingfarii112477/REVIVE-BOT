@@ -43,6 +43,13 @@ export async function startMocks() {
       graph.sent.push(body);
       return res.end(JSON.stringify({ messaging_product: 'whatsapp', messages: [{ id: `wamid.OUT${outId}` }] }));
     }
+    if (req.method === 'GET' && req.url.endsWith('/media-file')) {
+      res.setHeader('content-type', 'image/jpeg');
+      return res.end(Buffer.from('fake-jpeg-bytes'));
+    }
+    if (req.method === 'GET' && /\/media-\w+$/.test(req.url)) {
+      return res.end(JSON.stringify({ url: `${graph.base}/media-file`, mime_type: 'image/jpeg', id: 'media-1' }));
+    }
     if (req.method === 'GET' && req.url.includes('/message_templates')) {
       return res.end(JSON.stringify({ data: [{ name: 'followup_v1', status: 'APPROVED', language: 'en', category: 'MARKETING' }] }));
     }
@@ -71,6 +78,7 @@ export async function startMocks() {
     res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] }));
   });
 
+  graph.base = `http://127.0.0.1:${graphServer.address().port}`;
   return {
     graph,
     gemini,
