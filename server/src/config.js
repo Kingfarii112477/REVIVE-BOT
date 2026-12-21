@@ -1,0 +1,96 @@
+import 'dotenv/config';
+
+function bool(v, def = false) {
+  if (v === undefined || v === '') return def;
+  return ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase());
+}
+function int(v, def) {
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) ? n : def;
+}
+
+const env = process.env;
+const isProduction = env.NODE_ENV === 'production';
+
+export const config = {
+  env: env.NODE_ENV || 'development',
+  isProduction,
+  isTest: env.NODE_ENV === 'test',
+  port: int(env.PORT, 3000),
+  appBaseUrl: (env.APP_BASE_URL || `http://localhost:${int(env.PORT, 3000)}`).replace(/\/$/, ''),
+  trustProxy: int(env.TRUST_PROXY, isProduction ? 1 : 0),
+
+  databaseUrl: env.DATABASE_URL || '',
+  databaseSsl: env.DATABASE_SSL ? bool(env.DATABASE_SSL) : /supabase\.(co|com)/.test(env.DATABASE_URL || ''),
+  databasePoolMax: int(env.DATABASE_POOL_MAX, 5),
+
+  jwtSecret: env.JWT_SECRET || '',
+  adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
+  adminPassword: env.ADMIN_PASSWORD || '',
+  cronSecret: env.CRON_SECRET || '',
+  loginRateLimit: int(env.LOGIN_RATE_LIMIT, 10), // attempts per 15 minutes per IP
+
+  gemini: {
+    apiKey: env.GEMINI_API_KEY || '',
+    model: env.GEMINI_MODEL || 'gemini-2.5-flash',
+    apiBase: (env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, ''),
+    timeoutMs: int(env.GEMINI_TIMEOUT_MS, 30000),
+  },
+
+  whatsapp: {
+    accessToken: env.WHATSAPP_ACCESS_TOKEN || '',
+    phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID || '',
+    businessAccountId: env.WHATSAPP_BUSINESS_ACCOUNT_ID || '',
+    verifyToken: env.WHATSAPP_VERIFY_TOKEN || '',
+    appSecret: env.META_APP_SECRET || '',
+    apiVersion: env.WHATSAPP_API_VERSION || 'v23.0',
+    apiBase: (env.WHATSAPP_API_BASE || 'https://graph.facebook.com').replace(/\/$/, ''),
+  },
+
+  cloudinary: {
+    cloudName: env.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: env.CLOUDINARY_API_KEY || '',
+    apiSecret: env.CLOUDINARY_API_SECRET || '',
+    folder: env.CLOUDINARY_FOLDER || 'revive-pk/products',
+    apiBase: (env.CLOUDINARY_API_BASE || 'https://api.cloudinary.com/v1_1').replace(/\/$/, ''),
+  },
+
+  // Supabase project keys. The backend talks to Supabase Postgres directly via
+  // DATABASE_URL; these are optional and only reported on the settings page.
+  supabase: {
+    url: env.SUPABASE_URL || '',
+    anonKey: env.SUPABASE_ANON_KEY || '',
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
+  },
+
+  inboundDebounceMs: int(env.INBOUND_DEBOUNCE_MS, 2500),
+  schedulerIntervalMs: int(env.SCHEDULER_INTERVAL_MS, 10 * 60 * 1000),
+  enableScheduler: bool(env.ENABLE_SCHEDULER, true),
+  historyLimit: int(env.AI_HISTORY_LIMIT, 40),
+};
+
+export function integrationStatus() {
+  return {
+    database: Boolean(config.databaseUrl),
+    gemini: Boolean(config.gemini.apiKey),
+    whatsapp: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
+    whatsappWebhook: Boolean(config.whatsapp.verifyToken && config.whatsapp.appSecret),
+    whatsappTemplates: Boolean(config.whatsapp.accessToken && config.whatsapp.businessAccountId),
+    cloudinary: Boolean(config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret),
+    supabaseKeys: Boolean(config.supabase.url),
+  };
+}
+
+/** Fail fast on settings the server cannot run without. */
+export function assertRequiredConfig() {
+  const missing = [];
+  if (!config.databaseUrl) missing.push('DATABASE_URL');
+  if (!config.jwtSecret || config.jwtSecret.length < 32) missing.push('JWT_SECRET (min 32 chars)');
+  if (config.isProduction) {
+    if (!config.whatsapp.appSecret) missing.push('META_APP_SECRET');
+    if (!config.whatsapp.verifyToken) missing.push('WHATSAPP_VERIFY_TOKEN');
+  }
+  if (missing.length) {
+    throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
+  }
+}

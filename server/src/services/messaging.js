@@ -1,0 +1,108 @@
+import { many, one, query } from '../db/pool.js';
+import { logger } from '../lib/logger.js';
+import { whatsapp } from './whatsapp.js';
+import { within24hWindow } from './customers.js';
+
+/** Store an inbound message. Returns null when this WhatsApp message id was already processed. */
+export async function saveInbound({ conversation, customer, waMessageId, type, body, mediaId, metadata, timestamp }) {
+  const row = await one(
+    `insert into messages (conversation_id, customer_id, direction, sender, type, body, media_id, wa_message_id, status, metadata)
+     values ($1, $2, 'inbound', 'customer', $3, $4, $5, $6, 'received', $7)
+     on conflict (wa_message_id) do nothing returning *`,
+    [conversation.id, customer.id, type, body, mediaId || null, waMessageId,
+      JSON.stringify({ ...(metadata || {}), ...(timestamp ? { wa_timestamp: timestamp } : {}) })],
+  );
+  if (!row) return null;
+  await query(
+    `update conversations set last_message_at = now(), last_inbound_at = now(), unread_count = unread_count + 1,
+            status = 'open', followup_count = 0 where id = $1`,
+    [conversation.id],
+  );
+  await query('update customers set last_inbound_at = now() where id = $1', [customer.id]);
+  return row;
+}
+
+/**
+ * Send a message to a customer through the WhatsApp Cloud API and record it.
+ * kind: text | image | buttons | template
+ * Never records a fake success: when the API is unavailable the message is stored as failed.
+ */
+export async function sendToCustomer({ conversation, customer, sender, kind = 'text', text, imageUrl, buttons, template, metadata = {} }) {
+  const row = await one(
+    `insert into messages (conversation_id, customer_id, direction, sender, type, body, media_url, status, metadata)
+     values ($1, $2, 'outbound', $3, $4, $5, $6, 'queued', $7) returning *`,
+    [
+      conversation.id,
+      customer.id,
+      sender,
+      kind === 'buttons' ? 'interactive' : kind,
+      kind === 'template' ? `[template:${template.name}] ${(template.params || []).join(' | ')}` : text,
+      imageUrl || null,
+      JSON.stringify({ ...metadata, ...(buttons ? { buttons } : {}) }),
+    ],
+  );
+  try {
+    let result;
+    if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
+    else if (kind === 'buttons') result = await whatsapp.sendButtons(customer.wa_id, text, buttons);
+    else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params);
+    else result = await whatsapp.sendText(customer.wa_id, text);
+
+    const counterCol = sender === 'ai' ? 'ai_message_count' : sender === 'admin' ? 'admin_message_count' : null;
+    await query(`update messages set status = 'sent', wa_message_id = $2 where id = $1`, [row.id, result.waMessageId]);
+    await query(
+      `update conversations set last_message_at = now(), last_outbound_at = now()
+              ${counterCol ? `, ${counterCol} = ${counterCol} + 1` : ''} where id = $1`,
+      [conversation.id],
+    );
+    return { ...row, status: 'sent', wa_message_id: result.waMessageId, ok: true };
+  } catch (err) {
+    await query(`update messages set status = 'failed', error = $2 where id = $1`, [row.id, err.message.slice(0, 1000)]);
+    await logger.error('whatsapp.send', err, { conversationId: conversation.id, kind });
+    return { ...row, status: 'failed', error: err.message, ok: false };
+  }
+}
+
+/**
+ * Business-initiated message: free-form text inside the 24h customer-service window,
+ * an approved template outside it. Returns { ok, reason }.
+ */
+export async function sendBusinessInitiated({ conversation, customer, sender, text, templateName, templateLanguage, templateParams, metadata }) {
+  if (within24hWindow(customer)) {
+    const r = await sendToCustomer({ conversation, customer, sender, text, metadata });
+    return { ok: r.ok, via: 'text', reason: r.error };
+  }
+  if (templateName) {
+    const r = await sendToCustomer({
+      conversation,
+      customer,
+      sender,
+      kind: 'template',
+      template: { name: templateName, language: templateLanguage, params: templateParams || [] },
+      metadata,
+    });
+    return { ok: r.ok, via: 'template', reason: r.error };
+  }
+  return { ok: false, via: null, reason: 'Outside the 24-hour window and no approved template is configured' };
+}
+
+export async function applyStatusUpdate(status) {
+  // statuses: sent < delivered < read; failed is terminal. Never downgrade.
+  const rank = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
+  const next = status.status;
+  if (!(next in rank)) return;
+  const msg = await one('select id, status from messages where wa_message_id = $1', [status.id]);
+  if (!msg) return;
+  if (rank[next] <= (rank[msg.status] ?? 0) && next !== 'failed') return;
+  const err = status.errors?.[0] ? `${status.errors[0].code}: ${status.errors[0].title || status.errors[0].message || ''}` : null;
+  await query('update messages set status = $2, error = coalesce($3, error) where id = $1', [msg.id, next, err]);
+}
+
+export async function getHistory(conversationId, limit) {
+  const rows = await many(
+    `select * from (select * from messages where conversation_id = $1 order by id desc limit $2) m
+     order by id asc`,
+    [conversationId, limit],
+  );
+  return rows;
+}

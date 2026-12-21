@@ -1,0 +1,90 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { ZodError } from 'zod';
+import { config } from './config.js';
+import { query } from './db/pool.js';
+import { asyncHandler, HttpError } from './lib/errors.js';
+import { logger } from './lib/logger.js';
+import { runScheduledJobs } from './jobs/scheduler.js';
+import { adminRouter } from './routes/admin.js';
+import { authRouter } from './routes/auth.js';
+import { webhookRouter } from './webhook/router.js';
+import crypto from 'node:crypto';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const webDist = path.resolve(here, '../../web/dist');
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          connectSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
+
+  // The webhook needs the raw body for signature verification, so it is mounted before express.json().
+  app.use('/webhook', webhookRouter);
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+
+  app.get('/api/health', asyncHandler(async (_req, res) => {
+    await query('select 1');
+    res.json({ ok: true, time: new Date().toISOString() });
+  }));
+
+  // External cron (e.g. cron-job.org) for free hosts that sleep: runs follow-ups and keeps the app warm.
+  app.post('/api/cron/run', asyncHandler(async (req, res) => {
+    const given = req.get('x-cron-secret') || '';
+    const ok = config.cronSecret && given.length === config.cronSecret.length &&
+      crypto.timingSafeEqual(Buffer.from(given), Buffer.from(config.cronSecret));
+    if (!ok) throw new HttpError(401, 'Invalid cron secret');
+    res.json(await runScheduledJobs());
+  }));
+
+  const apiLimiter = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false });
+  app.use('/api', apiLimiter);
+  app.use('/api/auth', authRouter);
+  app.use('/api', adminRouter);
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+  // Admin dashboard (built React app).
+  if (fs.existsSync(webDist)) {
+    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+    app.get(/^\/(?!api|webhook).*/, (_req, res) => res.sendFile(path.join(webDist, 'index.html')));
+  } else {
+    app.get('/', (_req, res) => res.type('text/plain').send('REVIVE PK API is running. Build the dashboard with `npm run build`.'));
+  }
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, _next) => {
+    if (err instanceof ZodError) {
+      return res.status(400).json({ error: err.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
+    }
+    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File too large (max 8 MB)' });
+    const status = err.status || 500;
+    if (status >= 500) logger.error(`http ${req.method} ${req.path}`, err);
+    res.status(status).json({ error: status >= 500 && config.isProduction ? 'Internal server error' : err.message });
+  });
+
+  return app;
+}

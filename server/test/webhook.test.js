@@ -1,0 +1,103 @@
+import { after, before, beforeEach, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupApp } from './helpers.js';
+
+let t;
+before(async () => { t = await setupApp(); });
+after(async () => { await t.close(); });
+beforeEach(async () => { await t.reset(); });
+
+describe('webhook verification', () => {
+  test('returns the challenge for the correct verify token', async () => {
+    const r = await fetch(`${t.base}/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=12345`);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), '12345');
+  });
+  test('rejects a wrong verify token', async () => {
+    const r = await fetch(`${t.base}/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=1`);
+    assert.equal(r.status, 403);
+  });
+  test('rejects unsigned and wrongly signed payloads', async () => {
+    const r1 = await t.sendWebhook(t.text('923001112233', 'hi'), { sign: false, wait: false });
+    assert.equal(r1.status, 401);
+    const r2 = await fetch(`${t.base}/webhook/whatsapp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` },
+      body: JSON.stringify(t.text('923001112233', 'hi')),
+    });
+    assert.equal(r2.status, 401);
+    const { rows } = await t.pool.query('select count(*)::int as n from messages');
+    assert.equal(rows[0].n, 0);
+  });
+});
+
+describe('inbound processing', () => {
+  test('new customer greeting gets the instant welcome message without calling the AI', async () => {
+    const r = await t.sendWebhook(t.text('923001112233', 'Assalam o Alaikum'));
+    assert.equal(r.status, 200);
+    assert.equal(t.mocks.gemini.requests.length, 0);
+    assert.equal(t.mocks.graph.sent.length, 1);
+    assert.match(t.mocks.graph.sent[0].text.body, /Welcome to REVIVE PK/);
+    assert.equal(t.mocks.graph.sent[0].to, '923001112233');
+    const { rows: [c] } = await t.pool.query('select * from customers');
+    assert.equal(c.profile_name, 'Ali Khan');
+    assert.ok(c.tags.includes('new-lead'));
+    assert.deepEqual(t.mocks.graph.reads.length, 1, 'message marked as read');
+  });
+
+  test('duplicate webhook deliveries are processed once', async () => {
+    const payload = t.text('923001112233', 'hello', {});
+    payload.entry[0].changes[0].value.messages[0].id = 'wamid.DUP1';
+    await t.sendWebhook(payload);
+    await t.sendWebhook(payload);
+    const { rows } = await t.pool.query(`select count(*)::int as n from messages where direction = 'inbound'`);
+    assert.equal(rows[0].n, 1);
+    assert.equal(t.mocks.graph.sent.length, 1);
+  });
+
+  test('delivery and read statuses update outbound messages and never downgrade', async () => {
+    await t.sendWebhook(t.text('923001112233', 'hi'));
+    const { rows: [m] } = await t.pool.query(`select * from messages where direction = 'outbound'`);
+    assert.equal(m.status, 'sent');
+    const status = (s) => ({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '111222333' },
+        statuses: [{ id: m.wa_message_id, status: s, timestamp: '1', recipient_id: '923001112233' }] } }] }],
+    });
+    await t.sendWebhook(status('read'));
+    await t.sendWebhook(status('delivered'));
+    const { rows: [m2] } = await t.pool.query('select status from messages where id = $1', [m.id]);
+    assert.equal(m2.status, 'read');
+  });
+
+  test('ignores events for a different phone number id', async () => {
+    const p = t.text('923001112233', 'hi');
+    p.entry[0].changes[0].value.metadata.phone_number_id = 'someone-else';
+    await t.sendWebhook(p);
+    const { rows } = await t.pool.query('select count(*)::int as n from messages');
+    assert.equal(rows[0].n, 0);
+  });
+
+  test('STOP opts the customer out and START opts back in', async () => {
+    await t.sendWebhook(t.text('923001112233', 'hi'));
+    await t.sendWebhook(t.text('923001112233', 'STOP'));
+    let { rows: [c] } = await t.pool.query('select opted_out from customers');
+    assert.equal(c.opted_out, true);
+    assert.match(t.mocks.graph.sent.at(-1).text.body, /unsubscribed/);
+    await t.sendWebhook(t.text('923001112233', 'start'));
+    ({ rows: [c] } = await t.pool.query('select opted_out from customers'));
+    assert.equal(c.opted_out, false);
+    assert.equal(t.mocks.gemini.requests.length, 0);
+  });
+
+  test('when Gemini is down the customer is handed to a human instead of being ignored', async () => {
+    await t.sendWebhook(t.text('923001112233', 'hi'));
+    t.mocks.gemini.failWith = 500;
+    await t.sendWebhook(t.text('923001112233', 'sneakers dikhayein'));
+    const { rows: [conv] } = await t.pool.query('select mode from conversations');
+    assert.equal(conv.mode, 'human');
+    assert.match(t.mocks.graph.sent.at(-1).text.body, /connecting you with a REVIVE PK team member/);
+    const { rows: logs } = await t.pool.query(`select * from error_logs where source = 'agent.run'`);
+    assert.equal(logs.length, 1);
+  });
+});

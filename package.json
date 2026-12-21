@@ -1,0 +1,16 @@
+{
+  "name": "revive-pk-whatsapp-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REVIVE PK WhatsApp AI Sales Agent: WhatsApp Cloud API + Gemini + Postgres + React admin dashboard",
+  "workspaces": ["server", "web"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "npm run build -w web",
+    "start": "npm run start -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "migrate": "npm run migrate -w server",
+    "test": "npm test -w server"
+  }
+}
