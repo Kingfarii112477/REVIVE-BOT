@@ -7,6 +7,8 @@
 
 [build.environment]
   NODE_VERSION = "24"
+  # NODE_ENV=production is set for the server; keep Vite (a dev dependency) installed for the build.
+  NPM_CONFIG_INCLUDE = "dev"
 
 [server]
   includedFiles = ["db/migrations/**", "web/dist/**"]
