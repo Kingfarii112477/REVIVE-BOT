@@ -73,7 +73,7 @@ docker run -p 3000:3000 --env-file .env revive-pk-agent
 
 ## Production checklist
 
-- [ ] `NODE_ENV=production`. Required for secure cookies; the app also refuses to start without `META_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`.
+- [ ] `NODE_ENV=production`. Required for secure cookies. Without `META_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` the app still starts, logs a warning, and rejects all webhook traffic.
 - [ ] `APP_BASE_URL` is the public HTTPS URL.
 - [ ] Permanent System User token, not the 24-hour test token.
 - [ ] Webhook verified and subscribed to `messages`.

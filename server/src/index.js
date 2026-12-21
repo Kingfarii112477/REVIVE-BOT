@@ -7,7 +7,7 @@ import { logger } from './lib/logger.js';
 import { seedAdmin } from './middleware/auth.js';
 
 async function main() {
-  assertRequiredConfig();
+  for (const warning of assertRequiredConfig()) logger.warn(warning);
   await migrate();
   await seedAdmin();
   const app = createApp();

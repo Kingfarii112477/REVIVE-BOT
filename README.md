@@ -97,7 +97,7 @@ To receive real WhatsApp messages on your laptop you need a public HTTPS URL, e.
 
 ## Environment variables
 
-All are documented in [`.env.example`](.env.example). Required to boot: `DATABASE_URL` and `JWT_SECRET`, plus `META_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` in production.
+All are documented in [`.env.example`](.env.example). Required to boot: `DATABASE_URL` and `JWT_SECRET`. In production, a missing `META_APP_SECRET` or `WHATSAPP_VERIFY_TOKEN` is logged as a warning and the webhook stays closed until they are set.
 Each integration reports its status on **Dashboard → WhatsApp API**. When something is missing, nothing pretends to work:
 
 - Without WhatsApp credentials, outgoing messages are stored as *failed* with the reason.

@@ -81,16 +81,22 @@ export function integrationStatus() {
   };
 }
 
-/** Fail fast on settings the server cannot run without. */
+/**
+ * Fail fast on settings the server cannot run without. WhatsApp settings are
+ * only warned about: the webhook refuses all traffic until they are set, so the
+ * dashboard can go live before the Meta app is ready. Returns the warnings.
+ */
 export function assertRequiredConfig() {
   const missing = [];
   if (!config.databaseUrl) missing.push('DATABASE_URL');
   if (!config.jwtSecret || config.jwtSecret.length < 32) missing.push('JWT_SECRET (min 32 chars)');
-  if (config.isProduction) {
-    if (!config.whatsapp.appSecret) missing.push('META_APP_SECRET');
-    if (!config.whatsapp.verifyToken) missing.push('WHATSAPP_VERIFY_TOKEN');
-  }
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
   }
+  const warnings = [];
+  if (config.isProduction) {
+    if (!config.whatsapp.appSecret) warnings.push('META_APP_SECRET is not set: WhatsApp webhook POSTs are rejected (503)');
+    if (!config.whatsapp.verifyToken) warnings.push('WHATSAPP_VERIFY_TOKEN is not set: Meta webhook verification will fail');
+  }
+  return warnings;
 }
