@@ -204,6 +204,12 @@ describe('AI sales agent', () => {
     assert.equal(Buffer.from(parts[1].inlineData.data, 'base64').toString(), 'fake-jpeg-bytes');
   });
 
+  test('Markdown from the model is converted to WhatsApp formatting', async () => {
+    t.mocks.gemini.script.push(say('**Nike Air Max 90**\n- Size: 42\n- Price: Rs. 5,500'));
+    await t.sendWebhook(t.text(CUSTOMER, 'details?'));
+    assert.equal(t.mocks.graph.sent.at(-1).text.body, '*Nike Air Max 90*\n• Size: 42\n• Price: Rs. 5,500');
+  });
+
   test('a burst of messages produces a single AI turn that sees all of them', async () => {
     t.mocks.gemini.script.push(say('Ji bilkul! Size bata dein?'));
     const p1 = t.text(CUSTOMER, 'sneakers');

@@ -16,7 +16,7 @@ export default function AISettings() {
         <div className="card stack">
           <Switch checked={d.ai_enabled} onChange={(v) => s.set('ai_enabled', v)} label={d.ai_enabled ? 'AI replies are ON' : 'AI replies are OFF (messages wait for your team)'} />
           <div className="form-grid">
-            <Field label="Gemini model" hint={`Empty = server default (${s.envModel}). e.g. gemini-2.5-flash`}>
+            <Field label="Gemini model" hint={`Empty = server default (${s.envModel}). e.g. gemini-3.5-flash-lite`}>
               <input className="input mono" value={d.ai_model} onChange={(e) => s.set('ai_model', e.target.value.trim())} placeholder={s.envModel} />
             </Field>
             <Field label={`Creativity (temperature): ${d.ai_temperature}`} hint="Lower = more predictable. 0.4–0.7 recommended.">

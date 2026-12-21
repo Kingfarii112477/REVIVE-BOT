@@ -18,3 +18,13 @@ export function truncate(s, n) {
   if (!s) return '';
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
+
+/** Convert common Markdown from the model into WhatsApp formatting. */
+export function toWhatsAppFormat(text) {
+  return String(text || '')
+    .replace(/\*\*(.+?)\*\*/g, '*$1*') // **bold** -> *bold*
+    .replace(/__(.+?)__/g, '_$1_')
+    .replace(/^#{1,6}\s+(.+)$/gm, '*$1*') // headings -> bold line
+    .replace(/^\s*[-*]\s+/gm, '• ') // bullets
+    .trim();
+}

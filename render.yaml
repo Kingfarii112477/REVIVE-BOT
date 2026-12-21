@@ -21,7 +21,7 @@ services:
       - key: WHATSAPP_VERIFY_TOKEN
         generateValue: true
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: TRUST_PROXY
         value: "1"
       - { key: APP_BASE_URL, sync: false }

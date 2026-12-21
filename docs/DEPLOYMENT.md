@@ -25,7 +25,7 @@
 ## 2. Gemini API key
 
 <https://aistudio.google.com/app/apikey> → **Create API key** → `GEMINI_API_KEY`.
-The default model is `gemini-2.5-flash`. Any Gemini model with function calling works; change it with `GEMINI_MODEL` or in *Dashboard → AI configuration*.
+The default model is `gemini-3.5-flash-lite`. Any Gemini model with function calling works; change it with `GEMINI_MODEL` or in *Dashboard → AI configuration*.
 
 ## 3. Cloudinary
 

@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { many, one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
+import { toWhatsAppFormat } from '../lib/format.js';
 import { extractFunctionCalls, extractText, generateContent, isGeminiConfigured } from '../services/gemini.js';
 import { activateHandover } from '../services/handover.js';
 import { getHistory, sendToCustomer } from '../services/messaging.js';
@@ -98,7 +99,7 @@ export async function runAgent(conversationId) {
       });
       const calls = extractFunctionCalls(content);
       if (!calls.length) {
-        const text = extractText(content);
+        const text = toWhatsAppFormat(extractText(content));
         if (text && !ctx.effects.suppressReply) {
           await sendToCustomer({ conversation, customer: ctx.customer, sender: 'ai', text });
           return { replied: true };
