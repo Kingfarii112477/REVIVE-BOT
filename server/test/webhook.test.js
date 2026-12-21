@@ -101,3 +101,20 @@ describe('inbound processing', () => {
     assert.equal(logs.length, 1);
   });
 });
+
+describe('serverless keep-alive', () => {
+  test('webhook background work is handed to the keep-alive hook and settles after the reply is sent', async () => {
+    const { setKeepAlive } = await import('../src/lib/runtime.js');
+    const kept = [];
+    setKeepAlive((p) => kept.push(p));
+    try {
+      const r = await t.sendWebhook(t.text('923001112233', 'hi'), { wait: false });
+      assert.equal(r.status, 200);
+      assert.equal(kept.length, 1);
+      await kept[0];
+      assert.equal(t.mocks.graph.sent.length, 1, 'reply sent before the kept promise resolved');
+    } finally {
+      setKeepAlive(null);
+    }
+  });
+});

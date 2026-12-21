@@ -8,7 +8,8 @@ import { ORDER_STATUS_LABELS } from '../lib/format.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
 import { summarizeConversation } from '../agent/agent.js';
-import { scheduleAgent } from '../webhook/processor.js';
+import { keepAlive } from '../lib/runtime.js';
+import { scheduleAgent, whenIdle } from '../webhook/processor.js';
 import { getAnalytics, getOverview } from '../services/analytics.js';
 import { deleteImage, isCloudinaryConfigured, uploadImage } from '../services/cloudinary.js';
 import { getCustomer, listCustomers, updateCustomer, within24hWindow } from '../services/customers.js';
@@ -225,7 +226,10 @@ adminRouter.post('/conversations/:id/resume', asyncHandler(async (req, res) => {
   const conv = await resolveHandover(convId, req.admin.id);
   if (!conv) throw new HttpError(404, 'Conversation not found');
   // If the customer is waiting on an unanswered message, let the AI pick it up.
-  if (req.body?.reply_now) scheduleAgent(convId);
+  if (req.body?.reply_now) {
+    scheduleAgent(convId);
+    keepAlive(whenIdle());
+  }
   res.json({ ok: true, mode: 'ai' });
 }));
 adminRouter.post('/conversations/:id/summarize', asyncHandler(async (req, res) => {

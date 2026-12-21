@@ -1,0 +1,12 @@
+# Netlify: the Express app runs on Netlify Server (netlify/server/index.mjs).
+# The publish folder holds only robots.txt so no repository file is served
+# statically; the dashboard is served by the server from web/dist.
+[build]
+  command = "npm run build"
+  publish = "netlify/public"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[server]
+  includedFiles = ["db/migrations/**", "web/dist/**"]

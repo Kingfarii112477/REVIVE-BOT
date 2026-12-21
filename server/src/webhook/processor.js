@@ -32,6 +32,17 @@ export async function waitForIdle() {
   }
 }
 
+/** Resolves once no webhook processing or debounced agent run is pending (capped at maxMs). */
+export async function whenIdle({ maxMs = 5 * 60 * 1000 } = {}) {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    const busy = [...queues.values()].some((q) => q.timer || q.running);
+    if (!pending.size && !busy) return;
+    await Promise.allSettled([...pending]);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 export function handleWebhookPayload(payload) {
   return track(processPayload(payload));
 }

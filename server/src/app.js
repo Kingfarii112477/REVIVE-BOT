@@ -17,9 +17,9 @@ import { webhookRouter } from './webhook/router.js';
 import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const webDist = path.resolve(here, '../../web/dist');
+const defaultWebDist = path.resolve(here, '../../web/dist');
 
-export function createApp() {
+export function createApp({ webDist = defaultWebDist } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);

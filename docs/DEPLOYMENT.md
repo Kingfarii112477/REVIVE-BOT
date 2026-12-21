@@ -50,7 +50,21 @@ Sign up at <https://cloudinary.com>. On the dashboard, copy **Cloud name**, **AP
    The admin account is created on first boot. Changing `ADMIN_PASSWORD` later does **not** change an existing account's password.
 5. Configure the Meta webhook ([WHATSAPP_SETUP.md](WHATSAPP_SETUP.md)).
 
-## 5. Cron keep-alive and follow-ups
+## Deploy to Netlify (no card needed on the Free plan)
+
+The repo includes `netlify.toml`. It runs the same Express app on **Netlify Server** (Early Access; free while in Early Access, then billed in credits) from `netlify/server/index.mjs`.
+
+1. Create the project at https://app.netlify.com/start, choose GitHub, and pick this repository and branch. The build settings are read from `netlify.toml`: build `npm run build`, Node 24.
+2. Under **Project configuration → Environment variables**, add the same variables as for Render, scoped to **Functions** (or all scopes): `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `TRUST_PROXY=1`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*` values, and the WhatsApp/Meta values. Values are fixed at deploy time, so **redeploy after changing them**.
+3. Point the Meta webhook at `https://<project>.netlify.app/webhook/whatsapp`.
+
+How it differs from Render:
+- The server scales to zero after 5 idle minutes. The next request (a WhatsApp message or a dashboard visit) wakes it in a few seconds. That includes running migrations and connecting to the database.
+- AI replies that run after the webhook has answered Meta are kept alive with `context.waitUntil`.
+- Follow-ups run from the scheduled function `netlify/functions/cron.mjs` every 30 minutes, which calls `/api/cron/run` with `CRON_SECRET`. The in-process scheduler is not started on Netlify, so no external cron is needed.
+- Server regions are Ohio (default) and Frankfurt. The Free plan runs one `small` instance (1 GB).
+
+## 5. Cron keep-alive and follow-ups (Render and other hosts)
 
 At <https://cron-job.org>, create a job:
 

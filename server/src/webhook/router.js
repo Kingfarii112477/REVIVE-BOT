@@ -2,7 +2,8 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
-import { handleWebhookPayload } from './processor.js';
+import { keepAlive } from '../lib/runtime.js';
+import { handleWebhookPayload, whenIdle } from './processor.js';
 import { verifyMetaSignature } from './signature.js';
 
 export const webhookRouter = express.Router();
@@ -38,5 +39,9 @@ webhookRouter.post('/whatsapp', limiter, express.raw({ type: '*/*', limit: '2mb'
   }
   // Acknowledge immediately; Meta retries if we take too long. Duplicates are de-duplicated by message id.
   res.sendStatus(200);
-  handleWebhookPayload(payload).catch((err) => logger.error('webhook.process', err));
+  keepAlive(
+    handleWebhookPayload(payload)
+      .catch((err) => logger.error('webhook.process', err))
+      .then(() => whenIdle()),
+  );
 });

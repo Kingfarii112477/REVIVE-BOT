@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './pool.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationsDir = path.resolve(here, '../../../db/migrations');
+const defaultMigrationsDir = path.resolve(here, '../../../db/migrations');
 
-export async function migrate({ log = console.log } = {}) {
+export async function migrate({ log = console.log, dir = defaultMigrationsDir } = {}) {
+  const migrationsDir = dir;
   const client = await pool.connect();
   try {
     // Serialise concurrent deploys.
