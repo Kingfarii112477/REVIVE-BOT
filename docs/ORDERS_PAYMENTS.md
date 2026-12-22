@@ -1,0 +1,93 @@
+# Orders, advance payments and team roles
+
+Every retail order follows one fixed workflow. The **server** enforces it, not the AI: each step checks the one before it, and database constraints back the checks up.
+The AI only talks to the customer and calls tools. Payment details, the order summary and the confirmation are fixed texts that the server builds from the database, so the AI cannot change an amount or an account number.
+
+## The workflow
+
+| # | Step | Who | What the server checks |
+|---|---|---|---|
+| 1 | **Product confirmed** | AI + customer | The product ID and size exist, the price is set, and stock is available. |
+| 2 | **Details collected** | AI | Full name, contact number, WhatsApp number, full address, city and province. The postal code is optional. Phone numbers must be valid Pakistani mobile numbers. For major cities the province is filled in from the city. Only missing details are asked for. |
+| 3 | **Terms explained** | server | A fixed message: *PKR 520 delivery charge paid in advance, the product price is paid in cash on delivery*, with an **✅ I AGREE** button. |
+| 4 | **Payment details sent** | server | Only after the customer agrees (button or a clear typed "yes"). The account shown is saved with the order, so later changes to the account never change what this customer was told. |
+| 5 | **Screenshot and TID received** | customer | Screenshots are stored and fingerprinted. The AI reads the receipt only as a **hint** (amount, TID, account, date) for the team. The transaction ID can come from the customer or the receipt. |
+| 6 | **Payment verified** | **team member with "Verify payments"** | The team member checks the Easypaisa account and enters the TID and the amount received. *A screenshot alone never counts as a verified payment.* A short amount needs a note. |
+| 7 | **Order summary sent** | server | Only after verification. It has the order ID, product, SKU, size, quantity, price, *PKR 520 shipping paid*, the COD amount, name, phone, address and verification status, with **✅ CONFIRM ORDER** and **✏️ CHANGE DETAILS** buttons. |
+| 8 | **Customer approval** | customer | Only a button tap or a typed confirmation on the **latest** summary counts. Voice notes never confirm an order. Stock is reserved at this moment, and the dispatch team gets a WhatsApp slip. |
+
+**CHANGE DETAILS** reopens the details. The corrected order gets a new summary version (v2, v3…), and buttons on an older summary stop working.
+
+If a summary is due while the customer is outside WhatsApp's 24-hour window, it waits. It is sent as soon as the customer writes again, so the customer is never sent an unapproved free-form message.
+
+### Order statuses
+
+`New inquiry → Product selected → Customer details pending → Payment pending → Payment verification → Payment verified → Order summary sent → Awaiting customer approval → Order confirmed → Preparing dispatch → Dispatched → In transit → Delivered`, plus `Cancelled` and `Returned`.
+
+The dashboard only offers the moves the server allows from the current status. Some rules:
+
+- *Dispatched* needs the courier name; add the tracking number when you have it. Tracking numbers come only from the team, never from the AI.
+- Cancelling an order whose advance was paid needs the **Verify payments** permission and a note with the refund plan.
+- Stock goes back when a confirmed order is cancelled or returned.
+
+### One new order = one fresh PKR 520 payment
+
+- A transaction ID can be used for **one order only**. It is normalised first, so `TID: 045-123 4567` and `0451234567` are the same.
+- Every screenshot is fingerprinted (SHA-256). A screenshot already used for another order is flagged, and the verify form refuses it.
+- Earlier payments of a repeat customer are never carried over to a new order.
+- Every payment event (proof received, verified, rejected, refunded, blocked re-use) is kept in the order history with who did it and when.
+
+### Housekeeping (runs with the cron job)
+
+- Orders that stay unpaid for *N* days (Settings → *Abandon unpaid orders after*, 1–30, default 3) are cancelled, and no stock is touched.
+- Screenshot images are deleted after the retention period (7–365 days, default 90). Their fingerprints and the verification record stay, so an old screenshot still cannot be reused.
+
+## Payment settings
+
+*Dashboard → Configuration → Payments & orders*
+
+- Payment method, bank, account title, account number and the advance delivery charge.
+- A **live preview** shows the exact message customers get, in English, Roman Urdu and Urdu.
+- Saving changes to these fields asks for **your password again**. Every change is written to the change history (who, when, old and new value), and the owner gets a notification.
+- The first values come from private environment variables (`PAYMENT_METHOD_NAME`, `PAYMENT_BANK_NAME`, `PAYMENT_ACCOUNT_TITLE`, `PAYMENT_ACCOUNT_NUMBER`, `ADVANCE_DELIVERY_CHARGE`). They are never in the code repository. Until an account title and number exist, the AI hands payment questions to the team instead of sending anything.
+- The AI never asks for PINs, OTPs or passwords, and tells customers never to share them.
+
+Other settings on the same page:
+
+- the WhatsApp number that receives dispatch slips,
+- the number of days before unpaid orders are abandoned,
+- screenshot retention,
+- the maximum number of photos sent per product.
+
+## Verifying a payment (daily routine)
+
+1. Open **Orders & payments**. The red badge counts payments waiting for verification.
+2. Open the order. Look at the screenshot (click to zoom) and the AI hints. The warnings show things like a wrong amount, another account, or a screenshot used before.
+3. Open your **Easypaisa app** and find the transaction with that TID and amount.
+4. Click **Verify payment…**, check the TID and amount, tick *I checked the Easypaisa account*, then **Verify & send order summary**.
+   If the money is not there, click **Reject…** and write the reason. The customer is asked to send a correct proof.
+5. When the customer taps **CONFIRM ORDER**, the order moves to *To dispatch*. Mark it *Preparing dispatch*, then *Dispatched* with the courier and tracking number. The customer is notified.
+
+Easypaisa has **no public API** for checking incoming payments, so verification is a human step by design. If you later get a merchant account with an API (Easypaisa merchant, JazzCash merchant, a payment gateway such as PayFast or Safepay), automatic verification can replace step 3.
+
+## Team and permissions
+
+*Dashboard → Team & permissions* (owner only)
+
+| Permission | Allows |
+|---|---|
+| Inventory | Products, photos, videos, CSV import, AI photo tools, marketing |
+| Pricing | Setting and changing prices (separate from inventory) |
+| Customers | Chats, customers, handovers and wholesale leads |
+| Orders | Order details, summaries and cancellations of unpaid orders |
+| Verify payments | Verifying, rejecting and refunding advances, and cancelling paid orders |
+| Dispatch | Courier, tracking and delivery status |
+| Payment settings | The payment account and the delivery charge |
+| Voice settings | The voice agent and voice tests |
+| AI settings | AI, automation and WhatsApp settings and the error log |
+| Analytics | Sales analytics |
+
+- Presets: *Chat agent* (chats, customers and orders) and *Manager* (everything except payment settings). For other jobs, tick only what is needed, e.g. a cashier with only *Verify payments*, or a dispatcher with only *Dispatch*.
+- Only the owner manages the team. The owner account cannot be disabled or demoted.
+- Disabling a member signs them out at once.
+- Each member has their own password, stored as a bcrypt hash. Verifications are recorded with the member's name.

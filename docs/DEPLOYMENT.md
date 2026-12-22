@@ -44,6 +44,7 @@ Sign up at <https://cloudinary.com>. On the dashboard, copy **Cloud name**, **AP
    - `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (10+ characters)
    - `GEMINI_API_KEY`
    - the WhatsApp and Cloudinary keys
+   - the payment account: `PAYMENT_ACCOUNT_TITLE`, `PAYMENT_ACCOUNT_NUMBER` (and, if different from the defaults, `PAYMENT_METHOD_NAME`, `PAYMENT_BANK_NAME`, `ADVANCE_DELIVERY_CHARGE`)
 
    `JWT_SECRET`, `CRON_SECRET` and `WHATSAPP_VERIFY_TOKEN` are generated for you.
 4. Deploy. Open the URL and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
@@ -55,7 +56,7 @@ Sign up at <https://cloudinary.com>. On the dashboard, copy **Cloud name**, **AP
 The repo includes `netlify.toml`. It runs the same Express app on **Netlify Server** (Early Access; free while in Early Access, then billed in credits) from `netlify/server/index.mjs`.
 
 1. Create the project at https://app.netlify.com/start, choose GitHub, and pick this repository and branch. The build settings are read from `netlify.toml`: build `npm run build`, Node 24.
-2. Under **Project configuration → Environment variables**, add the same variables as for Render, scoped to **Functions** (or all scopes): `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `TRUST_PROXY=1`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*` values, and the WhatsApp/Meta values. Values are fixed at deploy time, so **redeploy after changing them**.
+2. Under **Project configuration → Environment variables**, add the same variables as for Render, scoped to **Functions** (or all scopes): `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `TRUST_PROXY=1`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*` values, the WhatsApp/Meta values and the `PAYMENT_*` values. Values are fixed at deploy time, so **redeploy after changing them**.
 3. Point the Meta webhook at `https://<project>.netlify.app/webhook/whatsapp`.
 
 How it differs from Render:
@@ -63,6 +64,7 @@ How it differs from Render:
 - AI replies that run after the webhook has answered Meta are kept alive with `context.waitUntil`.
 - Follow-ups run from the scheduled function `netlify/functions/cron.mjs` every 30 minutes, which calls `/api/cron/run` with `CRON_SECRET`. The in-process scheduler is not started on Netlify, so no external cron is needed.
 - Server regions are Ohio (default) and Frankfurt. The Free plan runs one `small` instance (1 GB).
+- `netlify.toml` bundles `node_modules/opusscript/**` with the server (`[server] includedFiles`). That package has the WebAssembly voice-note encoder; keep the line if you edit the file.
 
 ## 5. Cron keep-alive and follow-ups (Render and other hosts)
 
@@ -91,11 +93,14 @@ docker run -p 3000:3000 --env-file .env revive-pk-agent
 - [ ] `APP_BASE_URL` is the public HTTPS URL.
 - [ ] Permanent System User token, not the 24-hour test token.
 - [ ] Webhook verified and subscribed to `messages`.
-- [ ] Bank details entered in *AI configuration* if you accept bank transfers.
+- [ ] Payment account set (`PAYMENT_*` variables or *Payments & orders* in the dashboard) and checked in the live preview.
+- [ ] *Dispatch WhatsApp number* set if your dispatch team should get order slips.
+- [ ] Team members created with only the permissions they need (*Team & permissions*).
+- [ ] If you want voice replies: Gemini billing enabled, each language tested in *Voice agent*, and the samples checked by a native speaker.
 - [ ] Products have accurate sizes, stock and prices, plus at least one photo each.
 - [ ] Templates approved and set in *Automation* if you want follow-ups and status updates outside 24h.
 - [ ] cron-job.org job created.
-- [ ] Sent yourself a test order end to end (see [TESTING.md](TESTING.md)).
+- [ ] Sent yourself a test order end to end, including the PKR 520 advance and its verification (see [TESTING.md](TESTING.md)).
 
 ## Backups
 

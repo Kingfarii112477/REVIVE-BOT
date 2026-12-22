@@ -36,4 +36,6 @@ services:
       - { key: CLOUDINARY_CLOUD_NAME, sync: false }
       - { key: CLOUDINARY_API_KEY, sync: false }
       - { key: CLOUDINARY_API_SECRET, sync: false }
+      - { key: PAYMENT_ACCOUNT_TITLE, sync: false }
+      - { key: PAYMENT_ACCOUNT_NUMBER, sync: false }
       - { key: SUPABASE_URL, sync: false }
