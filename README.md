@@ -29,6 +29,9 @@ There is no WhatsApp Web scraping or QR-code automation.
 | **Human takeover** | Triggered by keywords, the AI (complaints, refunds/exchanges, payment screenshots, missing info, wholesale negotiation) or an admin. Pauses the AI, notifies the admin (dashboard and optional WhatsApp alert) and keeps history. "Resume AI" hands the chat back. If Gemini is down, chats hand over instead of going silent. |
 | **Automation** | Abandoned-inquiry follow-ups. Order status updates (processing/dispatched/delivered/cancelled, with courier and tracking). STOP/START opt-out. The 24-hour window is respected: free-form text inside it, approved templates outside it. |
 | **Dashboard** | Overview KPIs, live chat inbox with reply/takeover, AI conversations with summaries, handover queue, orders, wholesale leads, product inventory with Cloudinary uploads, customer CRM, sales analytics, and AI, automation and WhatsApp settings including a connection test, template list and error log. |
+| **Inventory** | Retail, Wholesale or Both per product, with separate retail and wholesale prices and filtered views. Bulk CSV import with templates, column mapping, preview, duplicate/invalid-row detection, inline fixes, batched import with progress and an error report. CSV export, bulk edit and confirmed bulk delete. |
+| **AI studio** | AI image analyzer: Gemini reads 1-6 photos and drafts the title, description, selling points, retail/wholesale copy, tags and keywords, with confidence levels and warnings. Nothing is saved without the owner. Marketing agent: Facebook, Instagram and WhatsApp posts, ads, engagement posts and video scripts in English, Urdu or Roman Urdu, written only from in-stock products, with price and stock checks. |
+| **Media** | Several photos per product with a main photo. Videos upload directly from the browser to Cloudinary, and WhatsApp gets an MP4 copy. Media library. The WhatsApp AI sends real photos and videos of matching pairs and suggests alternatives when nothing matches. |
 | **Security** | Secrets live only on the server. Signed webhooks. bcrypt passwords and httpOnly JWT session cookies. CSRF header check. Rate limits on login, API and webhook. Helmet with CSP. Zod validation everywhere. Row Level Security on every table, so Supabase's public `anon` key can't read data. Errors are logged to the database. |
 
 ## Architecture
@@ -94,6 +97,7 @@ To receive real WhatsApp messages on your laptop you need a public HTTPS URL, e.
 1. **[WhatsApp Cloud API setup](docs/WHATSAPP_SETUP.md)**: Meta app, permanent token, webhook, phone number, templates.
 2. **[Deployment](docs/DEPLOYMENT.md)**: Supabase, Gemini key, Cloudinary, Render (free) and the cron keep-alive.
 3. **[Testing](docs/TESTING.md)**: the automated test suite and a manual end-to-end checklist.
+4. **[Inventory, AI & marketing](docs/INVENTORY_AI.md)**: CSV columns, the photo analyzer, the marketing agent and product videos.
 
 ## Environment variables
 

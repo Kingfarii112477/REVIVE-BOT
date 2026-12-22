@@ -10,6 +10,10 @@ import AIConversations from './pages/AIConversations.jsx';
 import Handover from './pages/Handover.jsx';
 import Customers from './pages/Customers.jsx';
 import Products from './pages/Products.jsx';
+import ImportCsv from './pages/ImportCsv.jsx';
+import ImageAnalyzer from './pages/ImageAnalyzer.jsx';
+import Marketing from './pages/Marketing.jsx';
+import MediaLibrary from './pages/MediaLibrary.jsx';
 import Orders from './pages/Orders.jsx';
 import Wholesale from './pages/Wholesale.jsx';
 import Analytics from './pages/Analytics.jsx';
@@ -36,7 +40,14 @@ export default function App() {
         <Route path="ai-conversations" element={<AIConversations />} />
         <Route path="handover" element={<Handover />} />
         <Route path="customers" element={<Customers />} />
-        <Route path="products" element={<Products />} />
+        <Route path="products" element={<Products key="all" view="all" />} />
+        <Route path="products/retail" element={<Products key="retail" view="retail" />} />
+        <Route path="products/wholesale" element={<Products key="wholesale" view="wholesale" />} />
+        <Route path="products/archived" element={<Products key="archived" view="archived" />} />
+        <Route path="inventory/import" element={<ImportCsv />} />
+        <Route path="ai/analyzer" element={<ImageAnalyzer />} />
+        <Route path="marketing" element={<Marketing />} />
+        <Route path="media" element={<MediaLibrary />} />
         <Route path="orders" element={<Orders />} />
         <Route path="wholesale" element={<Wholesale />} />
         <Route path="analytics" element={<Analytics />} />

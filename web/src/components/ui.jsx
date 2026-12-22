@@ -101,3 +101,70 @@ export function PageHead({ title, sub, children }) {
     </div>
   );
 }
+
+/** Pill switch for 2-4 options, e.g. Retail | Wholesale | Both. */
+export function Segmented({ value, onChange, options, size }) {
+  return (
+    <div className={`segmented ${size === 'sm' ? 'sm' : ''}`} role="radiogroup">
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value}
+          className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Progress({ value, label }) {
+  const pct = Math.max(0, Math.min(100, Math.round((value || 0) * 100)));
+  return (
+    <div className="progress-wrap">
+      {label && <div className="spread small"><span className="muted">{label}</span><span>{pct}%</span></div>}
+      <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Confirmation dialog. With `typeToConfirm`, the owner must type that word first
+ * (used for deletes that cannot be undone).
+ */
+export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', danger, typeToConfirm, busy, onConfirm, onCancel }) {
+  const [typed, setTyped] = useState('');
+  const ok = !typeToConfirm || typed.trim().toUpperCase() === typeToConfirm;
+  return (
+    <Modal title={title} onClose={onCancel}
+      footer={<>
+        <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className={`btn ${danger ? 'danger solid' : 'primary'}`} disabled={!ok || busy} onClick={() => onConfirm(typed.trim().toUpperCase())}>
+          {busy ? 'Working…' : confirmLabel}
+        </button>
+      </>}>
+      <div className="stack">
+        {children}
+        {typeToConfirm && (
+          <Field label={`Type ${typeToConfirm} to confirm`}>
+            <input className="input mono" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </Field>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+const CONF_TONE = { high: 'good', medium: 'blue', low: 'warn', unknown: 'gray' };
+export const Confidence = ({ level }) => <Badge tone={CONF_TONE[level] || 'gray'} plain>{level || 'unknown'}</Badge>;
+
+export const SALES_LABEL = { retail: 'Retail', wholesale: 'Wholesale', both: 'Retail + Wholesale' };
+export const salesCategoryOf = (p) => (p.is_retail && p.is_wholesale ? 'both' : p.is_wholesale ? 'wholesale' : 'retail');
+export function SalesBadge({ product }) {
+  const c = salesCategoryOf(product);
+  return <Badge tone={c === 'wholesale' ? 'violet' : c === 'both' ? 'magenta' : 'blue'} plain>{SALES_LABEL[c]}</Badge>;
+}
+
+export function Skeleton({ rows = 4 }) {
+  return <div className="stack" aria-busy="true">{Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton" />)}</div>;
+}

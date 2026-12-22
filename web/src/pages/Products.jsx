@@ -1,196 +1,268 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { pkr } from '../lib/format.js';
-import { Badge, Empty, ErrorBox, Field, Modal, PageHead, Spinner, StockBadge, Switch, useToast } from '../components/ui.jsx';
+import { thumb } from '../lib/media.js';
+import { BLANK_PRODUCT, ProductEditor } from '../components/ProductEditor.jsx';
+import {
+  Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, PageHead, SalesBadge, Segmented, Skeleton, StockBadge, Switch, useToast,
+} from '../components/ui.jsx';
 
-const BLANK = {
-  sku: '', name: '', brand: '', category: '', gender: '', sizes: [], condition_grade: 'A-grade', description: '',
-  price: '', wholesale_price: '', wholesale_min_qty: '', quantity: 1, low_stock_threshold: 2, is_retail: true, is_wholesale: false, active: true,
+const VIEWS = {
+  all: { label: 'All inventory', title: 'Inventory', sub: 'Every product the AI can sell. Keep sizes, prices and stock accurate.' },
+  retail: { label: 'Retail', title: 'Retail inventory', sub: 'Single pairs for individual customers (includes products sold both ways).' },
+  wholesale: { label: 'Wholesale', title: 'Wholesale inventory', sub: 'Bulk stock for resellers and shops (includes products sold both ways).' },
+  archived: { label: 'Hidden & archived', title: 'Hidden & archived products', sub: 'Not offered by the WhatsApp AI or the marketing agent. Restore them any time.' },
 };
+const PAGE = 50;
 
-export default function Products() {
-  const [f, setF] = useState({ q: '', category: '', stock_status: '', purpose: '', include_inactive: '' });
+export default function Products({ view = 'all' }) {
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const [f, setF] = useState({ q: '', category: '', stock_status: '', sales_category: '', missing_photos: params.get('missing_photos') || '' });
   const [page, setPage] = useState(0);
-  const PAGE = 50;
-  const { data, error, reload } = useApi(`/products${qs({ ...f, limit: PAGE, offset: page * PAGE })}`, { deps: [JSON.stringify(f), page] });
-  const { data: cats } = useApi('/products/categories');
+  const [selected, setSelected] = useState(new Set());
   const [editing, setEditing] = useState(null);
-  const upd = (k, v) => { setPage(0); setF({ ...f, [k]: v }); };
+  const [bulkEdit, setBulkEdit] = useState(false);
+  const [bulkDelete, setBulkDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const filters = useMemo(() => ({
+    ...f,
+    view: view === 'archived' ? 'archived' : '',
+    purpose: view === 'retail' || view === 'wholesale' ? view : '',
+  }), [f, view]);
+  const { data, error, reload } = useApi(`/products${qs({ ...filters, limit: PAGE, offset: page * PAGE })}`, { deps: [JSON.stringify(filters), page] });
+  const { data: stats, reload: reloadStats } = useApi('/inventory/stats');
+  const { data: cats } = useApi('/products/categories');
+
+  useEffect(() => { setSelected(new Set()); setPage(0); }, [view]);
+  useEffect(() => {
+    const id = params.get('edit');
+    if (id) api.get(`/products/${id}`).then(setEditing).catch(() => {});
+  }, [params]);
+
+  const upd = (k, v) => { setPage(0); setSelected(new Set()); setF({ ...f, [k]: v }); };
+  const refresh = () => { reload(); reloadStats(); };
+  const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const pageIds = (data?.items || []).map((p) => Number(p.id));
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const selectAllMatching = async () => {
+    const r = await api.get(`/inventory/ids${qs(filters)}`);
+    setSelected(new Set(r.ids));
+  };
+  const exportHref = `/api/inventory/export.csv${qs(filters)}`;
+  const newProduct = () => setEditing({ ...BLANK_PRODUCT, is_retail: view !== 'wholesale', is_wholesale: view === 'wholesale' });
+
+  const doBulkDelete = async (confirmWord) => {
+    setBusy(true);
+    try {
+      const r = await api.post('/inventory/bulk', { action: 'delete', ids: [...selected], confirm: confirmWord });
+      toast(`${r.deleted} deleted${r.archived ? `, ${r.archived} archived (they have orders)` : ''}`);
+      setSelected(new Set());
+      setBulkDelete(false);
+      refresh();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async () => {
+    try {
+      await api.post('/inventory/bulk', { action: 'update', ids: [...selected], patch: { active: true } });
+      toast(`${selected.size} product(s) restored`);
+      setSelected(new Set());
+      refresh();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  };
+
+  const v = VIEWS[view];
+  const count = { all: stats?.active, retail: stats?.retail, wholesale: stats?.wholesale, archived: stats?.archived };
+  const priceCell = (p) => (
+    <>
+      {p.is_retail && <div className="nowrap">{pkr(p.price)}{p.price == null && <span className="small" style={{ color: 'var(--warn)' }}> not set</span>}</div>}
+      {p.is_wholesale && view !== 'retail' && <div className="nowrap small muted">WS {pkr(p.wholesale_price)}{p.wholesale_min_qty ? ` · min ${p.wholesale_min_qty}` : ''}</div>}
+    </>
+  );
+
   return (
     <>
-      <PageHead title="Product inventory" sub="The AI only recommends what is listed here. Keep sizes, prices and stock accurate.">
-        <button className="btn primary" onClick={() => setEditing({ ...BLANK })}>+ Add product</button>
+      <PageHead title={v.title} sub={v.sub}>
+        <button className="btn primary" onClick={newProduct}>+ Add product</button>
+        <Link className="btn" to="/ai/analyzer">📸 Add from photos</Link>
+        <Link className="btn" to="/inventory/import">⬆ Bulk CSV</Link>
+        <a className="btn" href={exportHref} download>⬇ Export</a>
       </PageHead>
+
+      <div className="view-tabs">
+        {Object.entries(VIEWS).map(([k, x]) => (
+          <Link key={k} to={k === 'all' ? '/products' : `/products/${k}`} className={view === k ? 'active' : ''}>
+            {x.label} {count[k] != null && <span className="n">{count[k]}</span>}
+          </Link>
+        ))}
+      </div>
+
       <div className="toolbar">
-        <input className="input" placeholder="Search name, brand, SKU…" value={f.q} onChange={(e) => upd('q', e.target.value)} />
+        <input className="input" placeholder="Search name, brand, colour, SKU…" value={f.q} onChange={(e) => upd('q', e.target.value)} />
         <select className="select" value={f.category} onChange={(e) => upd('category', e.target.value)}>
           <option value="">All categories</option>
           {(cats || []).map((c) => <option key={c.category} value={c.category}>{c.category} ({c.count})</option>)}
         </select>
-        <select className="select" value={f.stock_status} onChange={(e) => upd('stock_status', e.target.value)}>
-          <option value="">Any stock</option><option value="in_stock">In stock</option><option value="low_stock">Low stock</option><option value="out_of_stock">Out of stock</option>
+        {view !== 'archived' && (
+          <select className="select" value={f.stock_status} onChange={(e) => upd('stock_status', e.target.value)}>
+            <option value="">Any stock</option><option value="available">Available</option><option value="in_stock">In stock</option>
+            <option value="low_stock">Low stock</option><option value="out_of_stock">Out of stock</option>
+          </select>
+        )}
+        <select className="select" value={f.sales_category} onChange={(e) => upd('sales_category', e.target.value)}>
+          <option value="">Retail + wholesale</option><option value="retail_only">Retail only</option>
+          <option value="wholesale_only">Wholesale only</option><option value="both">Sold both ways</option>
         </select>
-        <select className="select" value={f.purpose} onChange={(e) => upd('purpose', e.target.value)}>
-          <option value="">Retail + wholesale</option><option value="retail">Retail</option><option value="wholesale">Wholesale</option>
-        </select>
-        <Switch checked={f.include_inactive === 'true'} onChange={(v) => upd('include_inactive', v ? 'true' : '')} label="Show archived" />
+        <Switch checked={f.missing_photos === 'true'} onChange={(x) => { upd('missing_photos', x ? 'true' : ''); setParams({}); }} label="No photos" />
       </div>
       <ErrorBox error={error} />
+
       <div className="card pad0">
-        {!data ? <Spinner /> : data.items.length === 0 ? <Empty icon="👟">No products. Add your first pair so the AI can sell it.</Empty> : (
-          <div className="table-wrap"><table>
-            <thead><tr><th /><th>Product</th><th>Sizes</th><th>Grade</th><th>Price</th><th>Wholesale</th><th>Qty</th><th>Stock</th></tr></thead>
-            <tbody>
+        {!data ? <div style={{ padding: 14 }}><Skeleton rows={5} /></div> : data.items.length === 0 ? (
+          <Empty icon="👟">
+            {view === 'archived' ? 'No archived products.' : <>No products here yet.<br />
+              <span className="row wrap" style={{ justifyContent: 'center', marginTop: 10 }}>
+                <button className="btn primary sm" onClick={newProduct}>+ Add product</button>
+                <Link className="btn sm" to="/ai/analyzer">📸 From photos</Link>
+                <Link className="btn sm" to="/inventory/import">⬆ Import CSV</Link>
+              </span></>}
+          </Empty>
+        ) : (
+          <>
+            <div className="table-wrap product-table"><table>
+              <thead><tr>
+                <th style={{ width: 36 }}><input type="checkbox" className="check" aria-label="Select page" checked={allOnPage}
+                  onChange={() => setSelected((s) => { const n = new Set(s); pageIds.forEach((id) => (allOnPage ? n.delete(id) : n.add(id))); return n; })} /></th>
+                <th /><th>Product</th><th>Sizes</th><th>Sold as</th><th>Price</th><th>Qty</th><th>Stock</th>
+              </tr></thead>
+              <tbody>
+                {data.items.map((p) => (
+                  <tr key={p.id} className="click" onClick={() => setEditing({ ...p })}>
+                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="check" aria-label={`Select ${p.sku}`} checked={selected.has(Number(p.id))} onChange={() => toggle(Number(p.id))} /></td>
+                    <td>{p.images[0] ? <img className="thumb" src={thumb(p.images[0].url, 84)} alt="" loading="lazy" /> : <div className="thumb" />}</td>
+                    <td><strong>{p.name}</strong>
+                      <div className="faint small"><span className="mono">{p.sku}</span>{p.brand ? ` · ${p.brand}` : ''}{p.color ? ` · ${p.color}` : ''}{p.category ? ` · ${p.category}` : ''}</div>
+                      <div className="row" style={{ gap: 4, marginTop: 2 }}>
+                        {!p.active && <Badge tone="gray" plain>hidden</Badge>}
+                        {p.videos?.length > 0 && <Badge tone="violet" plain>🎥 video</Badge>}
+                        {!p.images.length && <Badge tone="warn" plain>no photo</Badge>}
+                      </div></td>
+                    <td className="small">{p.sizes.join(', ') || '—'}</td>
+                    <td><SalesBadge product={p} /></td>
+                    <td>{priceCell(p)}</td>
+                    <td>{p.quantity}</td>
+                    <td><StockBadge status={p.stock_status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+            <div className="product-cards">
               {data.items.map((p) => (
-                <tr key={p.id} className="click" onClick={() => setEditing({ ...p })}>
-                  <td>{p.images[0] ? <img className="thumb" src={p.images[0].url} alt="" loading="lazy" /> : <div className="thumb" />}</td>
-                  <td><strong>{p.name}</strong><div className="faint small"><span className="mono">{p.sku}</span>{p.brand ? ` · ${p.brand}` : ''}{p.category ? ` · ${p.category}` : ''}</div>
-                    {!p.active && <Badge tone="gray" plain>archived</Badge>}</td>
-                  <td className="small">{p.sizes.join(', ') || '—'}</td>
-                  <td className="small">{p.condition_grade}</td>
-                  <td className="nowrap">{p.is_retail ? pkr(p.price) : <span className="faint">—</span>}{p.is_retail && p.price == null && <div className="small" style={{ color: 'var(--warn)' }}>not set</div>}</td>
-                  <td className="nowrap small">{p.is_wholesale ? `${pkr(p.wholesale_price)}${p.wholesale_min_qty ? ` · min ${p.wholesale_min_qty}` : ''}` : '—'}</td>
-                  <td>{p.quantity}</td>
-                  <td><StockBadge status={p.stock_status} /></td>
-                </tr>
+                <div key={p.id} className="p-card" onClick={() => setEditing({ ...p })}>
+                  <input type="checkbox" className="check" aria-label={`Select ${p.sku}`} checked={selected.has(Number(p.id))}
+                    onClick={(e) => e.stopPropagation()} onChange={() => toggle(Number(p.id))} />
+                  {p.images[0] ? <img src={thumb(p.images[0].url, 128)} alt="" loading="lazy" /> : <div className="ph">👟</div>}
+                  <div style={{ minWidth: 0 }}>
+                    <strong className="ellipsis" style={{ display: 'block' }}>{p.name}</strong>
+                    <div className="faint small"><span className="mono">{p.sku}</span>{p.sizes.length ? ` · ${p.sizes.join(', ')}` : ''}</div>
+                    <div className="meta"><SalesBadge product={p} /><StockBadge status={p.stock_status} /><span className="small">Qty {p.quantity}</span></div>
+                    <div className="small" style={{ marginTop: 4 }}>{priceCell(p)}</div>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table></div>
+            </div>
+          </>
         )}
       </div>
+
       {data && data.total > PAGE && (
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row wrap" style={{ marginTop: 10 }}>
           <button className="btn sm" disabled={page === 0} onClick={() => setPage(page - 1)}>← Prev</button>
           <span className="faint small">Page {page + 1} of {Math.ceil(data.total / PAGE)} · {data.total} products</span>
           <button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>Next →</button>
         </div>
       )}
-      {editing && <ProductModal initial={editing} onClose={(changed) => { setEditing(null); if (changed) reload(); }} />}
+
+      {selected.size > 0 && (
+        <div className="bulk-bar">
+          <strong>{selected.size} selected</strong>
+          {data && data.total > selected.size && <button className="btn ghost sm" onClick={selectAllMatching}>Select all {data.total}</button>}
+          <span className="grow" />
+          {view === 'archived' ? <button className="btn sm" onClick={restore}>Restore</button>
+            : <button className="btn sm" onClick={() => setBulkEdit(true)}>✎ Edit</button>}
+          <button className="btn sm danger" onClick={() => setBulkDelete(true)}>Delete</button>
+          <button className="btn ghost sm" onClick={() => setSelected(new Set())}>Clear</button>
+        </div>
+      )}
+
+      {editing && <ProductEditor initial={editing} onClose={(changed) => { setEditing(null); if (params.get('edit')) setParams({}); if (changed) refresh(); }} />}
+      {bulkEdit && <BulkEdit ids={[...selected]} onClose={(changed) => { setBulkEdit(false); if (changed) { setSelected(new Set()); refresh(); } }} />}
+      {bulkDelete && (
+        <ConfirmDialog title={`Delete ${selected.size} product(s)?`} danger typeToConfirm="DELETE" busy={busy} confirmLabel="Delete permanently"
+          onCancel={() => setBulkDelete(false)} onConfirm={doBulkDelete}>
+          <p>This removes the products with their photos and videos. It cannot be undone.</p>
+          <p className="muted small">Products that appear in orders are archived instead, so your order history stays complete.</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }
 
-function ProductModal({ initial, onClose }) {
+const SALES = [{ value: 'retail', label: 'Retail' }, { value: 'wholesale', label: 'Wholesale' }, { value: 'both', label: 'Both' }];
+
+/** Same change for many products. Only ticked fields are sent. */
+function BulkEdit({ ids, onClose }) {
   const toast = useToast();
-  const [p, setP] = useState({ ...initial, sizesText: (initial.sizes || []).join(', ') });
+  const [on, setOn] = useState({});
+  const [v, setV] = useState({ sales_category: 'retail', category: '', price: '', wholesale_price: '', quantity: '', active: true, condition_grade: 'A-grade' });
   const [busy, setBusy] = useState(false);
-  const [imgUrl, setImgUrl] = useState('');
-  const [changed, setChanged] = useState(false);
-  const isNew = !p.id;
-  const set = (k, v) => setP({ ...p, [k]: v });
-  const numOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
-
-  const save = async () => {
+  const row = (key, label, input) => (
+    <div className="row" style={{ alignItems: 'flex-start' }}>
+      <input type="checkbox" className="check" style={{ marginTop: 26 }} checked={!!on[key]} onChange={(e) => setOn({ ...on, [key]: e.target.checked })} aria-label={`Change ${label}`} />
+      <div className="grow"><Field label={label}>{input}</Field></div>
+    </div>
+  );
+  const apply = async () => {
+    const patch = {};
+    for (const k of Object.keys(on).filter((k) => on[k])) {
+      patch[k] = ['price', 'wholesale_price', 'quantity'].includes(k) ? (v[k] === '' ? null : Number(v[k])) : v[k];
+    }
+    if (!Object.keys(patch).length) return toast('Tick at least one field to change', 'err');
+    if (patch.quantity === null) delete patch.quantity;
     setBusy(true);
     try {
-      const body = {
-        sku: p.sku, name: p.name, brand: p.brand || null, category: p.category || null, gender: p.gender || null,
-        sizes: p.sizesText.split(',').map((s) => s.trim()).filter(Boolean), condition_grade: p.condition_grade || 'A-grade',
-        description: p.description || null, price: numOrNull(p.price), wholesale_price: numOrNull(p.wholesale_price),
-        wholesale_min_qty: numOrNull(p.wholesale_min_qty), quantity: Number(p.quantity) || 0,
-        low_stock_threshold: Number(p.low_stock_threshold) || 0, is_retail: p.is_retail, is_wholesale: p.is_wholesale, active: p.active,
-      };
-      const saved = isNew ? await api.post('/products', body) : await api.patch(`/products/${p.id}`, body);
-      toast(isNew ? 'Product added — now add photos' : 'Product saved');
-      setChanged(true);
-      setP({ ...saved, sizesText: saved.sizes.join(', ') });
-      if (!isNew) onClose(true);
+      const r = await api.post('/inventory/bulk', { action: 'update', ids, patch });
+      toast(`${r.updated} product(s) updated`);
+      onClose(true);
     } catch (e) {
       toast(e.message, 'err');
     } finally {
       setBusy(false);
     }
   };
-  const uploadFiles = async (files) => {
-    if (!files?.length) return;
-    const form = new FormData();
-    for (const f of files) form.append('files', f);
-    setBusy(true);
-    try {
-      const r = await api.upload(`/products/${p.id}/images`, form);
-      setP({ ...p, images: r.product.images });
-      setChanged(true);
-      toast(`${r.added.length} photo(s) uploaded`);
-    } catch (e) {
-      toast(e.message, 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const addUrl = async () => {
-    try {
-      const r = await api.post(`/products/${p.id}/images`, { url: imgUrl });
-      setP({ ...p, images: r.product.images });
-      setImgUrl('');
-      setChanged(true);
-    } catch (e) {
-      toast(e.message, 'err');
-    }
-  };
-  const removeImg = async (img) => {
-    await api.del(`/products/${p.id}/images/${img.id}`);
-    setP({ ...p, images: p.images.filter((i) => i.id !== img.id) });
-    setChanged(true);
-  };
-  const remove = async () => {
-    if (!confirm(`Delete ${p.name}? Products used in orders are archived instead.`)) return;
-    const r = await api.del(`/products/${p.id}`);
-    toast(r.archived ? 'Product archived (it has orders)' : 'Product deleted');
-    onClose(true);
-  };
-
   return (
-    <Modal wide title={isNew ? 'Add product' : `Edit ${p.sku}`} onClose={() => onClose(changed)}
-      footer={<>
-        {!isNew && <button className="btn danger" onClick={remove} style={{ marginRight: 'auto' }}>Delete</button>}
-        <button className="btn" onClick={() => onClose(changed)}>Close</button>
-        <button className="btn primary" disabled={busy || !p.sku || !p.name} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
-      </>}>
-      <div className="form-grid">
-        <Field label="Product ID / SKU *" hint="Customers and the AI use this, e.g. RV-1023"><input className="input mono" value={p.sku} onChange={(e) => set('sku', e.target.value.toUpperCase())} /></Field>
-        <Field label="Name *"><input className="input" value={p.name} onChange={(e) => set('name', e.target.value)} /></Field>
-        <Field label="Brand"><input className="input" value={p.brand || ''} onChange={(e) => set('brand', e.target.value)} /></Field>
-        <Field label="Category"><input className="input" placeholder="sneakers, formal, joggers…" value={p.category || ''} onChange={(e) => set('category', e.target.value)} /></Field>
-        <Field label="For">
-          <select className="select" value={p.gender || ''} onChange={(e) => set('gender', e.target.value)}>
-            <option value="">—</option><option value="men">Men</option><option value="women">Women</option><option value="unisex">Unisex</option><option value="kids">Kids</option>
-          </select>
-        </Field>
-        <Field label="Sizes" hint="Comma separated, e.g. 41, 42, 43"><input className="input" value={p.sizesText} onChange={(e) => set('sizesText', e.target.value)} /></Field>
-        <Field label="Condition / grade"><input className="input" value={p.condition_grade} onChange={(e) => set('condition_grade', e.target.value)} /></Field>
-        <Field label="Quantity in stock"><input className="input" type="number" min="0" value={p.quantity} onChange={(e) => set('quantity', e.target.value)} /></Field>
-        <Field label="Retail price (PKR)" hint="Leave empty = team confirms price"><input className="input" type="number" min="0" value={p.price ?? ''} onChange={(e) => set('price', e.target.value)} /></Field>
-        <Field label="Wholesale price per pair"><input className="input" type="number" min="0" value={p.wholesale_price ?? ''} onChange={(e) => set('wholesale_price', e.target.value)} /></Field>
-        <Field label="Wholesale min. qty"><input className="input" type="number" min="1" value={p.wholesale_min_qty ?? ''} onChange={(e) => set('wholesale_min_qty', e.target.value)} /></Field>
-        <Field label="Low-stock alert at"><input className="input" type="number" min="0" value={p.low_stock_threshold} onChange={(e) => set('low_stock_threshold', e.target.value)} /></Field>
-        <Field label="Availability">
-          <div className="stack" style={{ gap: 6 }}>
-            <Switch checked={p.is_retail} onChange={(v) => set('is_retail', v)} label="Retail (single pair)" />
-            <Switch checked={p.is_wholesale} onChange={(v) => set('is_wholesale', v)} label="Wholesale (bulk)" />
-            <Switch checked={p.active} onChange={(v) => set('active', v)} label="Active (AI can sell)" />
-          </div>
-        </Field>
-        <Field label="Description" full hint="Condition notes, material, colour. The AI repeats this honestly."><textarea className="textarea" value={p.description || ''} onChange={(e) => set('description', e.target.value)} /></Field>
+    <Modal title={`Edit ${ids.length} product(s)`} onClose={() => onClose(false)}
+      footer={<><button className="btn" onClick={() => onClose(false)}>Cancel</button>
+        <button className="btn primary" disabled={busy} onClick={apply}>{busy ? 'Saving…' : 'Apply to all'}</button></>}>
+      <div className="stack">
+        <p className="faint small">Tick the fields to change. Everything else stays as it is.</p>
+        {row('sales_category', 'Sold as', <Segmented value={v.sales_category} onChange={(x) => setV({ ...v, sales_category: x })} options={SALES} />)}
+        {row('category', 'Category', <input className="input" value={v.category} onChange={(e) => setV({ ...v, category: e.target.value })} />)}
+        {row('price', 'Retail price (PKR)', <input className="input" type="number" min="0" value={v.price} onChange={(e) => setV({ ...v, price: e.target.value })} />)}
+        {row('wholesale_price', 'Wholesale price (PKR)', <input className="input" type="number" min="0" value={v.wholesale_price} onChange={(e) => setV({ ...v, wholesale_price: e.target.value })} />)}
+        {row('quantity', 'Quantity in stock', <input className="input" type="number" min="0" value={v.quantity} onChange={(e) => setV({ ...v, quantity: e.target.value })} />)}
+        {row('condition_grade', 'Grade', <input className="input" value={v.condition_grade} onChange={(e) => setV({ ...v, condition_grade: e.target.value })} />)}
+        {row('active', 'Visibility', <Switch checked={v.active} onChange={(x) => setV({ ...v, active: x })} label={v.active ? 'Published (AI can sell)' : 'Hidden'} />)}
       </div>
-
-      <h3 style={{ margin: '18px 0 8px' }}>Photos</h3>
-      {isNew ? <p className="faint small">Save the product first, then add photos.</p> : (
-        <div className="stack">
-          <div className="img-grid">
-            {(p.images || []).map((img) => (
-              <div key={img.id} className="img-tile"><img src={img.url} alt="" /><button className="btn sm danger" onClick={() => removeImg(img)}>✕</button></div>
-            ))}
-          </div>
-          <div className="row wrap">
-            <label className="btn">📤 Upload photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => uploadFiles(e.target.files)} /></label>
-            <span className="faint small">or</span>
-            <input className="input grow" placeholder="https://… image URL" value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} />
-            <button className="btn" disabled={!imgUrl.startsWith('https://')} onClick={addUrl}>Add URL</button>
-          </div>
-          <div className="faint small">The first photo is sent to customers. Uploads go to Cloudinary (JPEG/PNG/WebP, max 8 MB).</div>
-        </div>
-      )}
     </Modal>
   );
 }

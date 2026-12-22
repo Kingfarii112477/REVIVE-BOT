@@ -1,0 +1,97 @@
+# Inventory, AI photo analysis, marketing agent and videos
+
+Everything here is in the dashboard menu under **Inventory** and **AI studio**.
+
+## Retail, wholesale or both
+
+Every product is **Retail**, **Wholesale** or **Both**:
+
+| Setting | Who the WhatsApp AI offers it to | Price shown |
+|---|---|---|
+| Retail | Everyone | Retail price |
+| Wholesale | Wholesale buyers only | Wholesale price per pair and minimum quantity |
+| Both | Everyone | Retail price to customers, wholesale price to wholesale buyers |
+
+The cost (purchase) price is private. It is never sent to the AI, customers or marketing posts.
+
+## Bulk CSV import
+
+**Inventory → Bulk CSV import**
+
+1. Download a template (Retail, Wholesale or Both), or export your current inventory to edit it.
+2. Choose **Import products as** (used when a row has no `sales_category`).
+3. Choose what happens to SKUs that already exist:
+   - **Skip** never touches them.
+   - **Update** changes only the cells you filled in.
+4. Pick the file. Check the column mapping, then **Check rows**.
+5. Review the preview: new, update, skipped, errors and warnings. Fix rows in place or remove them.
+6. **Import**. Rows are saved in batches of 100 with a progress bar. At the end, download the error report for any rows that failed.
+
+Limits:
+- Up to 20,000 rows per file. Rows are checked in chunks of 500.
+- Each row is its own savepoint, so one bad row never blocks the others.
+
+Columns:
+- Only `product_name` is required. Without a `sku`, an ID like `RV-1001` is created.
+- `product_id` / `sku`, `product_name`, `brand`, `model`, `category`, `shoe_type`.
+- `size`: separate with `|` or give a range like `40-44`.
+- `color`, `material`, `gender`, `condition`, `grade`, `origin`.
+- Prices: `purchase_price`, `selling_price`, `wholesale_price`, `wholesale_min_qty`. They accept `Rs 6,500`.
+- Stock: `available_quantity`, `low_stock_threshold`.
+- Text: `product_description`, `selling_points` (separate with `|`), `tags`.
+- Media: `product_images` (https links, separated with `|`), `video_url`.
+- `sales_category` (Retail, Wholesale or Both) and `active`.
+
+Common header names (`Product Name`, `Price`, `Qty`, `Images` …) are recognised automatically.
+
+## AI image analyzer
+
+**AI studio → AI image analyzer**, or **Analyse photos with AI** in a product.
+
+- Gemini looks at 1-6 photos and drafts:
+  - title, description, short WhatsApp text and marketing text;
+  - selling points and retail/wholesale copy;
+  - tags and SEO keywords.
+- It reports brand and model with a confidence level and the evidence, plus colours, a guess at the material, style, condition and visible defects.
+- Rules it follows:
+  - It never claims authenticity or origin.
+  - It never reads size, price or stock from photos.
+  - Brand/model are only pre-filled when the AI is fairly sure, and material only when it is very sure.
+  - Uncertain points are listed for you to check.
+- Nothing is saved until you press **Save**. From the analyzer, new products are saved **hidden** unless you switch on "Publish now".
+
+## Marketing agent
+
+**AI studio → Marketing agent**
+
+- **Options:**
+  - Platforms: Facebook, Instagram, WhatsApp.
+  - Content: posts, launches, retail and wholesale ads, engagement posts, campaigns, video scripts, descriptions and engagement questions.
+  - Languages: English, Urdu, Roman Urdu.
+  - Styles: Professional, Premium, Catchy, Emotional, Sales focused, Interactive, Wholesale focused, Retail focused.
+- **Only real stock:**
+  - Only published, in-stock products can be picked. Wholesale ads only list wholesale stock.
+  - Prices and quantities come from the database.
+  - If a draft mentions a price or "only N left" that does not match the inventory, it is flagged.
+- **Actions:** edit, copy, download (.txt), save, regenerate.
+- **Saved content** warns you when a product in a saved post has since sold out or been archived.
+- Posts include a `wa.me` order link. It uses the business number from WhatsApp, or the **public_whatsapp_number** you save on the page.
+- The agent writes content only. Posting to Facebook or Instagram is done by you.
+
+## Product videos
+
+In a product, open **Photos & videos → Upload video** (MP4, MOV, WebM, 3GP, M4V, AVI or MKV, up to 100 MB).
+
+- The video goes straight from your phone to Cloudinary using a short-lived signature, so the Cloudinary secret never reaches the browser.
+- WhatsApp customers get an MP4 copy (H.264/AAC, up to 90 seconds, 720p). When a customer asks for a video, the AI sends it with the `send_product_video` tool.
+- You can also paste an https MP4 link.
+
+**Media library** shows every photo and video, with previews, delete and a shortcut to products without photos.
+
+## Needs
+
+| Feature | Needs |
+|---|---|
+| AI analyzer, marketing agent, WhatsApp AI | `GEMINI_API_KEY` (and `GEMINI_MODEL`) |
+| Photo and video uploads, WhatsApp-ready media | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
+| Everything else (CSV, bulk actions, filters) | Only the database |

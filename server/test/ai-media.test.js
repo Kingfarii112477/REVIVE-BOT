@@ -116,6 +116,33 @@ describe('TEST_B AI footwear image analysis', () => {
     assert.equal(r.data.content.short_description, 'Triple black AF1');
   });
 
+  test('saved product photos are downloaded as small JPEGs and analysed', async () => {
+    // The image host is outside the sandbox; stub https downloads in this (server) process only.
+    const realFetch = globalThis.fetch;
+    const fetched = [];
+    globalThis.fetch = (url, opts) => {
+      const u = String(url?.url || url);
+      if (!u.startsWith('https://res.cloudinary.com/')) return realFetch(url, opts);
+      fetched.push(u);
+      return Promise.resolve(new Response(Buffer.from(`jpeg:${fetched.length}`), { headers: { 'content-type': 'image/jpeg' } }));
+    };
+    try {
+      t.mocks.gemini.script.push(json(ANALYSIS));
+      const r = await api('POST', '/api/ai/analyze-product/1', {});
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      assert.equal(fetched.length, 2);
+      assert.match(fetched[0], /\/image\/upload\/c_limit,w_1024,h_1024,q_auto,f_jpg\/v1\/revive-pk\/products\/af1-black-side\.webp$/);
+      const parts = t.mocks.gemini.requests[0].body.contents[0].parts;
+      assert.deepEqual(parts[0].inlineData, { mimeType: 'image/jpeg', data: Buffer.from('jpeg:1').toString('base64') });
+      assert.equal(r.data.photo_count, 2);
+      assert.equal(r.data.suggested.brand, 'Nike');
+      const { rows: [p] } = await t.pool.query('select description, ai_analysis from products where id = 1');
+      assert.equal(p.ai_analysis, null, 'nothing is written to the product until the owner saves');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   test('API failures and bad input are reported clearly', async () => {
     t.mocks.gemini.failWith = 500;
     const form = new FormData();
