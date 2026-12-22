@@ -8,11 +8,13 @@ import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import { query } from './db/pool.js';
-import { asyncHandler, HttpError } from './lib/errors.js';
+import { asyncHandler, ExternalApiError, HttpError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { runScheduledJobs } from './jobs/scheduler.js';
 import { adminRouter } from './routes/admin.js';
+import { aiRouter, marketingRouter } from './routes/ai.js';
 import { authRouter } from './routes/auth.js';
+import { inventoryRouter } from './routes/inventory.js';
 import { legalRouter } from './routes/legal.js';
 import { webhookRouter } from './webhook/router.js';
 import crypto from 'node:crypto';
@@ -30,9 +32,11 @@ export function createApp({ webDist = defaultWebDist } = {}) {
         directives: {
           defaultSrc: ["'self'"],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          mediaSrc: ["'self'", 'blob:', 'https:'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          connectSrc: ["'self'"],
+          // Direct, signed video uploads to Cloudinary.
+          connectSrc: ["'self'", 'https://api.cloudinary.com'],
           scriptSrc: ["'self'"],
           frameAncestors: ["'none'"],
         },
@@ -44,6 +48,8 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   // The webhook needs the raw body for signature verification, so it is mounted before express.json().
   app.use('/webhook', webhookRouter);
 
+  // CSV imports arrive as JSON in chunks; allow a larger body only there.
+  app.use('/api/inventory/import', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
@@ -66,7 +72,13 @@ export function createApp({ webDist = defaultWebDist } = {}) {
 
   const apiLimiter = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false });
   app.use('/api', apiLimiter);
+  const aiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+    message: { error: 'Too many AI requests, please wait a minute' } });
   app.use('/api/auth', authRouter);
+  app.use('/api/inventory', inventoryRouter);
+  app.use('/api/ai', aiLimiter, aiRouter);
+  app.use('/api/marketing/generate', aiLimiter);
+  app.use('/api/marketing', marketingRouter);
   app.use('/api', adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 
@@ -85,6 +97,16 @@ export function createApp({ webDist = defaultWebDist } = {}) {
     }
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
     if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File too large (max 8 MB)' });
+    if (err?.code === 'LIMIT_FILE_COUNT' || err?.code === 'LIMIT_UNEXPECTED_FILE') {
+      return res.status(400).json({ error: 'Too many files in one upload' });
+    }
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large: send fewer rows at a time' });
+    // A third-party service failed (Gemini, Cloudinary, WhatsApp): tell the admin which one and why.
+    if (err instanceof ExternalApiError) {
+      logger.error(`http ${req.method} ${req.path}`, err);
+      const status = err.status === 429 ? 429 : 502;
+      return res.status(status).json({ error: err.message, service: err.service });
+    }
     const status = err.status || 500;
     if (status >= 500) logger.error(`http ${req.method} ${req.path}`, err);
     res.status(status).json({ error: status >= 500 && config.isProduction ? 'Internal server error' : err.message });

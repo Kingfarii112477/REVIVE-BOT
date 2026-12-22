@@ -2,12 +2,51 @@ import { many, one, query, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 
 const IMAGES_SUBQUERY = `coalesce((select json_agg(json_build_object('id', i.id, 'url', i.url, 'public_id', i.public_id, 'position', i.position)
-                          order by i.position, i.id) from product_images i where i.product_id = p.id), '[]'::json) as images`;
+                          order by i.position, i.id) from product_images i where i.product_id = p.id), '[]'::json) as images,
+  coalesce((select json_agg(json_build_object('id', v.id, 'url', v.url, 'original_url', v.original_url, 'thumbnail_url', v.thumbnail_url,
+                          'public_id', v.public_id, 'duration_sec', v.duration_sec, 'bytes', v.bytes, 'position', v.position)
+                          order by v.position, v.id) from product_videos v where v.product_id = p.id), '[]'::json) as videos`;
 
 export const PRODUCT_FIELDS = [
   'sku', 'name', 'brand', 'category', 'gender', 'sizes', 'condition_grade', 'description', 'price',
   'wholesale_price', 'wholesale_min_qty', 'quantity', 'low_stock_threshold', 'is_retail', 'is_wholesale', 'active',
+  'model', 'shoe_type', 'color', 'material', 'origin', 'condition_notes', 'purchase_price', 'selling_points', 'tags',
+  'content', 'ai_analysis',
 ];
+
+/** Retail / Wholesale / Both, the owner-facing name for the is_retail + is_wholesale pair. */
+export const SALES_CATEGORIES = ['retail', 'wholesale', 'both'];
+export function salesCategoryOf(p) {
+  if (p.is_retail && p.is_wholesale) return 'both';
+  return p.is_wholesale ? 'wholesale' : 'retail';
+}
+export function channelFlags(category) {
+  if (category === 'wholesale') return { is_retail: false, is_wholesale: true };
+  if (category === 'both') return { is_retail: true, is_wholesale: true };
+  return { is_retail: true, is_wholesale: false };
+}
+
+/** Next free automatic product ID, e.g. RV-1001. */
+export async function nextSku(client) {
+  const run = client ? (sql, params) => client.query(sql, params).then((r) => r.rows[0]) : one;
+  for (let i = 0; i < 20; i++) {
+    const { sku } = await run(`select 'RV-' || nextval('product_sku_seq') as sku`);
+    const { taken } = await run('select exists (select 1 from products where upper(sku) = $1) as taken', [sku]);
+    if (!taken) return sku;
+  }
+  throw new HttpError(500, 'Could not allocate a product ID');
+}
+
+/** Values for an insert/update, with ai_reviewed_at stamped when the owner saves an AI analysis. */
+function columnsFor(data) {
+  const cols = PRODUCT_FIELDS.filter((f) => data[f] !== undefined);
+  const vals = cols.map((c) => (c === 'content' || c === 'ai_analysis') && data[c] !== null ? JSON.stringify(data[c]) : data[c]);
+  if (data.ai_analysis) {
+    cols.push('ai_reviewed_at');
+    vals.push(new Date());
+  }
+  return { cols, vals };
+}
 
 function normSize(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eu|uk|us)/, '');
@@ -29,6 +68,20 @@ export async function searchProducts(filters = {}) {
   if (filters.inStockOnly) where.push('p.quantity > 0');
   if (filters.purpose === 'retail') where.push('p.is_retail');
   if (filters.purpose === 'wholesale') where.push('p.is_wholesale');
+  if (filters.salesCategory === 'retail_only') where.push('p.is_retail and not p.is_wholesale');
+  if (filters.salesCategory === 'wholesale_only') where.push('p.is_wholesale and not p.is_retail');
+  if (filters.salesCategory === 'both') where.push('p.is_retail and p.is_wholesale');
+  if (filters.archivedOnly) where.push('not p.active');
+  if (filters.missingPhotos) where.push('not exists (select 1 from product_images i where i.product_id = p.id)');
+  if (filters.ids) where.push(`p.id = any(${p(filters.ids.map(Number))}::bigint[])`);
+  if (filters.color) {
+    const c = p(`%${String(filters.color).toLowerCase()}%`);
+    where.push(`(lower(p.color) like ${c} or p.search_text like ${c})`);
+  }
+  if (filters.shoeType) {
+    const s = p(`%${String(filters.shoeType).toLowerCase()}%`);
+    where.push(`(lower(p.shoe_type) like ${s} or lower(p.category) like ${s})`);
+  }
   if (filters.category) where.push(`lower(p.category) like ${p(`%${String(filters.category).toLowerCase()}%`)}`);
   if (filters.brand) where.push(`lower(p.brand) like ${p(`%${String(filters.brand).toLowerCase()}%`)}`);
   if (filters.gender) where.push(`(p.gender = ${p(filters.gender)} or p.gender = 'unisex' or p.gender is null)`);
@@ -49,7 +102,7 @@ export async function searchProducts(filters = {}) {
     where.push(`(p.search_text ilike any(${pats}) or word_similarity(${qp}, p.search_text) > 0.35)`);
     order = `word_similarity(${qp}, p.search_text) desc, p.quantity desc, p.id desc`;
   }
-  const limit = Math.min(Math.max(Number(filters.limit) || 20, 1), 100);
+  const limit = Math.min(Math.max(Number(filters.limit) || 20, 1), filters.maxLimit || 100);
   const offset = Math.max(Number(filters.offset) || 0, 0);
   const whereSql = where.length ? `where ${where.join(' and ')}` : '';
   const rows = await many(
@@ -70,8 +123,8 @@ export async function getProductBySku(sku) {
 }
 
 export async function createProduct(data) {
-  const cols = PRODUCT_FIELDS.filter((f) => data[f] !== undefined);
-  const vals = cols.map((c) => data[c]);
+  if (!data.sku) data = { ...data, sku: await nextSku() };
+  const { cols, vals } = columnsFor(data);
   try {
     const row = await one(
       `insert into products (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
@@ -85,12 +138,12 @@ export async function createProduct(data) {
 }
 
 export async function updateProduct(id, data) {
-  const cols = PRODUCT_FIELDS.filter((f) => data[f] !== undefined);
+  const { cols, vals } = columnsFor(data);
   if (!cols.length) return getProduct(id);
   try {
     const row = await one(
       `update products set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = $1 returning id`,
-      [id, ...cols.map((c) => data[c])],
+      [id, ...vals],
     );
     if (!row) throw new HttpError(404, 'Product not found');
     return getProduct(id);
@@ -108,9 +161,14 @@ export async function deleteProduct(id) {
     return { archived: true, images: [] };
   }
   const images = await many('select public_id from product_images where product_id = $1', [id]);
+  const videos = await many('select public_id from product_videos where product_id = $1', [id]);
   const r = await query('delete from products where id = $1', [id]);
   if (!r.rowCount) throw new HttpError(404, 'Product not found');
-  return { deleted: true, images: images.map((i) => i.public_id).filter(Boolean) };
+  return {
+    deleted: true,
+    images: images.map((i) => i.public_id).filter(Boolean),
+    videos: videos.map((v) => v.public_id).filter(Boolean),
+  };
 }
 
 export async function addProductImage(productId, url, publicId) {
@@ -130,25 +188,142 @@ export async function removeProductImage(productId, imageId) {
   return one('delete from product_images where id = $1 and product_id = $2 returning *', [imageId, productId]);
 }
 
-/** Compact, factual view of a product handed to the AI (never invent beyond this). */
-export function productForAI(p) {
+/** Move one image to the front (the photo sent first to customers). */
+export async function setPrimaryImage(productId, imageId) {
+  return tx(async (c) => {
+    const { rows } = await c.query('select id from product_images where product_id = $1 order by position, id', [productId]);
+    if (!rows.some((r) => Number(r.id) === Number(imageId))) throw new HttpError(404, 'Image not found');
+    const order = [Number(imageId), ...rows.map((r) => Number(r.id)).filter((i) => i !== Number(imageId))];
+    for (let i = 0; i < order.length; i++) await c.query('update product_images set position = $2 where id = $1', [order[i], i]);
+    return order;
+  });
+}
+
+export async function addProductVideo(productId, video) {
+  return tx(async (c) => {
+    const exists = await c.query('select 1 from products where id = $1', [productId]);
+    if (!exists.rowCount) throw new HttpError(404, 'Product not found');
+    const pos = await c.query('select coalesce(max(position), -1) + 1 as next from product_videos where product_id = $1', [productId]);
+    const { rows } = await c.query(
+      `insert into product_videos (product_id, url, original_url, thumbnail_url, public_id, duration_sec, bytes, position)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+      [productId, video.url, video.original_url || null, video.thumbnail_url || null, video.public_id || null,
+        video.duration_sec ?? null, video.bytes ?? null, pos.rows[0].next],
+    );
+    return rows[0];
+  });
+}
+
+export async function removeProductVideo(videoId) {
+  return one('delete from product_videos where id = $1 returning *', [videoId]);
+}
+
+/**
+ * Compact, factual view of a product handed to the AI (never invent beyond this).
+ * audience 'retail' hides wholesale prices so they are only quoted to wholesale buyers.
+ * Purchase (cost) price is never included.
+ */
+export function productForAI(p, { audience = 'retail' } = {}) {
+  const wholesaleView = audience === 'wholesale';
   return {
     product_id: p.sku,
     name: p.name,
     brand: p.brand || null,
+    model: p.model || null,
     category: p.category || null,
+    shoe_type: p.shoe_type || null,
     gender: p.gender || null,
+    color: p.color || null,
+    material: p.material || null,
+    origin: p.origin || null,
     sizes_available: p.sizes,
     condition_grade: p.condition_grade,
+    condition_notes: p.condition_notes || null,
+    sales_category: salesCategoryOf(p),
+    retail_available: p.is_retail,
     retail_price_pkr: p.is_retail ? p.price : null,
     price_note: p.is_retail && p.price == null ? 'Price not set: tell the customer the team will confirm the price' : undefined,
     wholesale_available: p.is_wholesale,
-    wholesale_price_pkr: p.is_wholesale ? p.wholesale_price : null,
+    wholesale_price_pkr: p.is_wholesale && wholesaleView ? p.wholesale_price : null,
     wholesale_min_qty: p.is_wholesale ? p.wholesale_min_qty : null,
-    retail_available: p.is_retail,
+    wholesale_note: p.is_wholesale && !wholesaleView
+      ? 'Wholesale prices are only for wholesale buyers: save customer_type=wholesale or search with purpose=wholesale first'
+      : undefined,
     quantity_in_stock: p.quantity,
     stock_status: p.stock_status,
     photo_count: (p.images || []).length,
+    video_count: (p.videos || []).length,
+    key_selling_points: (p.selling_points || []).slice(0, 5),
+    short_description: p.content?.short_description || null,
     description: p.description ? p.description.slice(0, 400) : null,
   };
+}
+
+/** Dashboard list filters from a query string (shared by the list, export and bulk-select endpoints). */
+export function productFiltersFromQuery(q = {}) {
+  const view = String(q.view || '');
+  return {
+    q: q.q,
+    category: q.category,
+    brand: q.brand,
+    color: q.color,
+    size: q.size,
+    stockStatus: ['in_stock', 'low_stock', 'out_of_stock'].includes(q.stock_status) ? q.stock_status : undefined,
+    inStockOnly: q.stock_status === 'available',
+    purpose: ['retail', 'wholesale'].includes(q.purpose) ? q.purpose : undefined,
+    salesCategory: ['retail_only', 'wholesale_only', 'both'].includes(q.sales_category) ? q.sales_category : undefined,
+    includeInactive: q.include_inactive === 'true' || view === 'archived',
+    archivedOnly: view === 'archived',
+    missingPhotos: q.missing_photos === 'true',
+  };
+}
+
+/** Counts for the inventory tabs. */
+export async function inventoryStats() {
+  return one(`select
+      count(*) filter (where active)::int as active,
+      count(*) filter (where active and is_retail)::int as retail,
+      count(*) filter (where active and is_wholesale)::int as wholesale,
+      count(*) filter (where active and is_retail and not is_wholesale)::int as retail_only,
+      count(*) filter (where active and is_wholesale and not is_retail)::int as wholesale_only,
+      count(*) filter (where active and is_retail and is_wholesale)::int as both,
+      count(*) filter (where active and quantity > 0)::int as available,
+      count(*) filter (where active and quantity <= 0)::int as out_of_stock,
+      count(*) filter (where not active)::int as archived,
+      count(*) filter (where active and not exists (select 1 from product_images i where i.product_id = products.id))::int as missing_photos,
+      (select count(*)::int from product_images) as photos,
+      (select count(*)::int from product_videos) as videos
+    from products`);
+}
+
+const BULK_FIELDS = ['category', 'shoe_type', 'condition_grade', 'price', 'wholesale_price', 'wholesale_min_qty', 'quantity',
+  'low_stock_threshold', 'active', 'is_retail', 'is_wholesale', 'color'];
+
+/** Apply the same change to many products at once. */
+export async function bulkUpdateProducts(ids, patch) {
+  const cols = BULK_FIELDS.filter((f) => patch[f] !== undefined);
+  if (!cols.length) throw new HttpError(400, 'Nothing to change');
+  const r = await query(
+    `update products set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = any($1::bigint[])`,
+    [ids, ...cols.map((c) => patch[c])],
+  );
+  return { updated: r.rowCount };
+}
+
+/** Delete many products; ones used in orders are archived instead so order history stays intact. */
+export async function bulkDeleteProducts(ids) {
+  return tx(async (c) => {
+    const { rows: used } = await c.query('select distinct product_id from order_items where product_id = any($1::bigint[])', [ids]);
+    const keep = used.map((u) => Number(u.product_id));
+    const del = ids.filter((i) => !keep.includes(i));
+    if (keep.length) await c.query('update products set active = false where id = any($1::bigint[])', [keep]);
+    const { rows: media } = await c.query(
+      `select public_id, 'image' as kind from product_images where product_id = any($1::bigint[]) and public_id is not null
+       union all
+       select public_id, 'video' from product_videos where product_id = any($1::bigint[]) and public_id is not null`,
+      [del],
+    );
+    const r = await c.query('delete from products where id = any($1::bigint[])', [del]);
+    return { deleted: r.rowCount, archived: keep.length, media };
+  });
 }

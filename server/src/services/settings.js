@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS = {
     'Thank you! 🙏 I am connecting you with a REVIVE PK team member. They will reply here shortly.',
   human_mode_auto_reply: '',
   admin_whatsapp_number: '',
+  // Number shown in marketing click-to-WhatsApp links (empty = use the WhatsApp Cloud API number).
+  public_whatsapp_number: '',
   notify_admin_whatsapp: false,
   // Hours after your last reply from the WhatsApp Business app before the AI answers that chat again (0 = stay paused until resumed in the dashboard).
   owner_reply_pause_hours: 3,

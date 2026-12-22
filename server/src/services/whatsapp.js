@@ -63,6 +63,10 @@ export const whatsapp = {
   sendImage(to, link, caption) {
     return sendMessage({ to, type: 'image', image: { link, ...(caption ? { caption: caption.slice(0, 1024) } : {}) } });
   },
+  /** MP4 (H.264 + AAC), max 16 MB, by public https link. */
+  sendVideo(to, link, caption) {
+    return sendMessage({ to, type: 'video', video: { link, ...(caption ? { caption: caption.slice(0, 1024) } : {}) } });
+  },
   /** Up to 3 quick-reply buttons: [{ id, title }] */
   sendButtons(to, body, buttons) {
     return sendMessage({

@@ -11,7 +11,11 @@ import { summarizeConversation } from '../agent/agent.js';
 import { keepAlive } from '../lib/runtime.js';
 import { scheduleAgent, whenIdle } from '../webhook/processor.js';
 import { getAnalytics, getOverview } from '../services/analytics.js';
-import { deleteImage, isCloudinaryConfigured, uploadImage } from '../services/cloudinary.js';
+import {
+  deleteImage, deleteMedia, isCloudinaryConfigured, signVideoUpload, uploadImage, videoFolder,
+} from '../services/cloudinary.js';
+import { cloudinaryVideoUrls, VIDEO_FORMATS, VIDEO_TRANSFORMATION } from '../lib/media.js';
+import { productPatchSchema, productSchema } from '../services/productSchema.js';
 import { getCustomer, listCustomers, updateCustomer, within24hWindow } from '../services/customers.js';
 import { activateHandover, listHandovers, resolveHandover } from '../services/handover.js';
 import { sendBusinessInitiated, sendToCustomer } from '../services/messaging.js';
@@ -20,7 +24,8 @@ import {
   changeOrderStatus, getOrder, listOrders, orderStatusUpdateText, setPaymentStatus, updateOrderDetails,
 } from '../services/orders.js';
 import {
-  addProductImage, createProduct, deleteProduct, getProduct, removeProductImage, searchProducts, updateProduct,
+  addProductImage, addProductVideo, createProduct, deleteProduct, getProduct, productFiltersFromQuery, removeProductImage,
+  searchProducts, setPrimaryImage, updateProduct,
 } from '../services/products.js';
 import { DEFAULT_SETTINGS, getSettings, updateSettings, validateSettingsPatch } from '../services/settings.js';
 import { listWholesaleLeads, updateWholesaleLead } from '../services/wholesale.js';
@@ -40,35 +45,12 @@ adminRouter.get('/overview', asyncHandler(async (_req, res) => res.json(await ge
 adminRouter.get('/analytics', asyncHandler(async (req, res) => res.json(await getAnalytics(req.query.days))));
 
 // ---------------------------------------------------------------- products
-const productSchema = z.object({
-  sku: z.string().trim().regex(/^[A-Za-z0-9_-]{2,40}$/, 'SKU: 2-40 letters, numbers, - or _').transform((s) => s.toUpperCase()),
-  name: z.string().trim().min(2).max(200),
-  brand: z.string().trim().max(100).nullish(),
-  category: z.string().trim().max(100).nullish(),
-  gender: z.enum(['men', 'women', 'unisex', 'kids']).nullish(),
-  sizes: z.array(z.string().trim().min(1).max(20)).max(40).default([]),
-  condition_grade: z.string().trim().min(1).max(60).default('A-grade'),
-  description: z.string().trim().max(4000).nullish(),
-  price: z.coerce.number().min(0).max(10_000_000).nullish(),
-  wholesale_price: z.coerce.number().min(0).max(10_000_000).nullish(),
-  wholesale_min_qty: z.coerce.number().int().positive().nullish(),
-  quantity: z.coerce.number().int().min(0).max(1_000_000).default(0),
-  low_stock_threshold: z.coerce.number().int().min(0).max(1000).default(2),
-  is_retail: z.boolean().default(true),
-  is_wholesale: z.boolean().default(false),
-  active: z.boolean().default(true),
-});
-
 adminRouter.get('/products', asyncHandler(async (req, res) => {
-  const q = req.query;
-  const result = await searchProducts({
-    q: q.q, category: q.category, brand: q.brand, size: q.size, stockStatus: q.stock_status,
-    purpose: q.purpose, includeInactive: q.include_inactive === 'true', limit: q.limit || 50, offset: q.offset,
-  });
+  const result = await searchProducts({ ...productFiltersFromQuery(req.query), limit: req.query.limit || 50, offset: req.query.offset });
   res.json(result);
 }));
 adminRouter.get('/products/categories', asyncHandler(async (_req, res) => {
-  res.json(await many(`select category, count(*) as count from products where category is not null group by category order by count desc`));
+  res.json(await many(`select category, count(*)::int as count from products where category is not null group by category order by count desc`));
 }));
 adminRouter.get('/products/:id', asyncHandler(async (req, res) => {
   const p = await getProduct(id(req.params.id));
@@ -79,18 +61,19 @@ adminRouter.post('/products', asyncHandler(async (req, res) => {
   res.status(201).json(await createProduct(productSchema.parse(req.body)));
 }));
 adminRouter.patch('/products/:id', asyncHandler(async (req, res) => {
-  res.json(await updateProduct(id(req.params.id), productSchema.partial().parse(req.body)));
+  res.json(await updateProduct(id(req.params.id), productPatchSchema.parse(req.body)));
 }));
 adminRouter.delete('/products/:id', asyncHandler(async (req, res) => {
   const r = await deleteProduct(id(req.params.id));
   for (const pid of r.images || []) await deleteImage(pid).catch((e) => logger.error('cloudinary.delete', e));
+  for (const pid of r.videos || []) await deleteMedia(pid, 'video').catch((e) => logger.error('cloudinary.delete', e));
   res.json(r);
 }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024, files: 10 },
-  fileFilter: (_req, file, cb) => cb(null, /^image\/(jpeg|png|webp)$/.test(file.mimetype)),
+  fileFilter: (_req, file, cb) => cb(null, /^image\/(jpeg|png|webp|heic|heif)$/.test(file.mimetype)),
 });
 adminRouter.post('/products/:id/images', upload.array('files', 10), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
@@ -105,7 +88,7 @@ adminRouter.post('/products/:id/images', upload.array('files', 10), asyncHandler
     const url = z.string().url().startsWith('https://').parse(req.body.url);
     added.push(await addProductImage(productId, url, null));
   } else {
-    throw new HttpError(400, 'Send image files (jpeg/png/webp up to 8 MB) or an https image URL');
+    throw new HttpError(400, 'Send image files (JPEG/PNG/WebP/HEIC up to 8 MB) or an https image URL');
   }
   res.status(201).json({ added, product: await getProduct(productId) });
 }));
@@ -114,6 +97,53 @@ adminRouter.delete('/products/:id/images/:imageId', asyncHandler(async (req, res
   if (!img) throw new HttpError(404, 'Image not found');
   if (img.public_id) await deleteImage(img.public_id).catch((e) => logger.error('cloudinary.delete', e));
   res.json({ ok: true });
+}));
+
+adminRouter.post('/products/:id/images/:imageId/primary', asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  await setPrimaryImage(productId, id(req.params.imageId));
+  res.json(await getProduct(productId));
+}));
+
+// Videos go straight from the browser to Cloudinary with a short-lived signature, then get recorded here.
+adminRouter.post('/products/:id/videos/sign', asyncHandler(async (req, res) => {
+  if (!isCloudinaryConfigured()) {
+    throw new HttpError(400, 'Video upload needs Cloudinary. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify.');
+  }
+  const p = await getProduct(id(req.params.id));
+  if (!p) throw new HttpError(404, 'Product not found');
+  res.json(signVideoUpload({ eager: `${VIDEO_TRANSFORMATION}/mp4` }));
+}));
+adminRouter.post('/products/:id/videos', asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  const body = z.object({
+    public_id: z.string().max(300).regex(/^[A-Za-z0-9_\-/.]+$/),
+    format: z.string().toLowerCase().refine((f) => VIDEO_FORMATS.includes(f), 'Unsupported video format'),
+    duration: z.coerce.number().min(0).max(36000).nullish(),
+    bytes: z.coerce.number().int().min(0).max(2_000_000_000).nullish(),
+  }).parse(req.body);
+  // Only accept assets from our own signed folder; URLs are built here, not taken from the browser.
+  if (!body.public_id.startsWith(`${videoFolder()}/`) || body.public_id.includes('..')) {
+    throw new HttpError(400, 'This video was not uploaded through REVIVE PK');
+  }
+  const urls = cloudinaryVideoUrls(config.cloudinary.cloudName, body.public_id, body.format);
+  const video = await addProductVideo(productId, {
+    ...urls, public_id: body.public_id, duration_sec: body.duration ?? null, bytes: body.bytes ?? null,
+  });
+  res.status(201).json({ video, product: await getProduct(productId) });
+}));
+adminRouter.post('/products/:id/videos/url', asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  const url = z.string().url().startsWith('https://', 'Video link must start with https://').max(1000).parse(req.body?.url);
+  const video = await addProductVideo(productId, { url, original_url: url });
+  res.status(201).json({ video, product: await getProduct(productId) });
+}));
+adminRouter.delete('/products/:id/videos/:videoId', asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  const v = await one('delete from product_videos where id = $1 and product_id = $2 returning *', [id(req.params.videoId), productId]);
+  if (!v) throw new HttpError(404, 'Video not found');
+  if (v.public_id) await deleteMedia(v.public_id, 'video').catch((e) => logger.error('cloudinary.delete', e));
+  res.json({ ok: true, product: await getProduct(productId) });
 }));
 
 // ---------------------------------------------------------------- customers

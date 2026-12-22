@@ -9,12 +9,18 @@ export function isGeminiConfigured() {
   return Boolean(config.gemini.apiKey);
 }
 
-export async function generateContent({ model, systemInstruction, contents, tools, temperature = 0.6, maxOutputTokens = 1024 }) {
+export async function generateContent({
+  model, systemInstruction, contents, tools, temperature = 0.6, maxOutputTokens = 1024, responseSchema, timeoutMs,
+}) {
   if (!config.gemini.apiKey) throw new ExternalApiError('Gemini', 0, 'GEMINI_API_KEY is not configured');
   const useModel = model || config.gemini.model;
   const body = {
     contents,
-    generationConfig: { temperature, maxOutputTokens },
+    generationConfig: {
+      temperature,
+      maxOutputTokens,
+      ...(responseSchema ? { responseMimeType: 'application/json', responseSchema } : {}),
+    },
     safetySettings: [
       { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
       { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
@@ -32,7 +38,7 @@ export async function generateContent({ model, systemInstruction, contents, tool
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini.apiKey },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(config.gemini.timeoutMs),
+      signal: AbortSignal.timeout(timeoutMs || config.gemini.timeoutMs),
     });
     const text = await res.text();
     let data;
@@ -69,4 +75,32 @@ export function extractText(content) {
 
 export function extractFunctionCalls(content) {
   return (content?.parts || []).filter((p) => p.functionCall).map((p) => p.functionCall);
+}
+
+/**
+ * One-shot structured answer: Gemini returns JSON matching `schema` (OpenAPI subset, Gemini types).
+ * parts may mix text and inline images ({ inlineData: { mimeType, data } }).
+ */
+export async function generateJson({ model, systemInstruction, parts, schema, temperature = 0.4, maxOutputTokens = 8192, timeoutMs }) {
+  const { content, finishReason } = await generateContent({
+    model,
+    systemInstruction,
+    contents: [{ role: 'user', parts }],
+    temperature,
+    maxOutputTokens,
+    responseSchema: schema,
+    timeoutMs: timeoutMs || Math.max(config.gemini.timeoutMs, 60000),
+  });
+  const text = extractText(content);
+  const attempts = [text, text.replace(/^```(?:json)?\s*|\s*```$/g, ''), (text.match(/\{[\s\S]*\}/) || [''])[0]];
+  for (const a of attempts) {
+    try {
+      if (a) return JSON.parse(a);
+    } catch {
+      // try the next form
+    }
+  }
+  throw new ExternalApiError('Gemini', 200, finishReason === 'MAX_TOKENS'
+    ? 'The AI answer was cut off. Try fewer variations or shorter instructions.'
+    : 'The AI returned an unreadable answer. Please try again.');
 }

@@ -48,7 +48,7 @@ export async function saveOwnerEcho({ conversation, customer, waMessageId, type,
  * kind: text | image | buttons | template
  * Never records a fake success: when the API is unavailable the message is stored as failed.
  */
-export async function sendToCustomer({ conversation, customer, sender, kind = 'text', text, imageUrl, buttons, template, metadata = {} }) {
+export async function sendToCustomer({ conversation, customer, sender, kind = 'text', text, imageUrl, videoUrl, buttons, template, metadata = {} }) {
   const row = await one(
     `insert into messages (conversation_id, customer_id, direction, sender, type, body, media_url, status, metadata)
      values ($1, $2, 'outbound', $3, $4, $5, $6, 'queued', $7) returning *`,
@@ -58,13 +58,14 @@ export async function sendToCustomer({ conversation, customer, sender, kind = 't
       sender,
       kind === 'buttons' ? 'interactive' : kind,
       kind === 'template' ? `[template:${template.name}] ${(template.params || []).join(' | ')}` : text,
-      imageUrl || null,
+      imageUrl || videoUrl || null,
       JSON.stringify({ ...metadata, ...(buttons ? { buttons } : {}) }),
     ],
   );
   try {
     let result;
     if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
+    else if (kind === 'video') result = await whatsapp.sendVideo(customer.wa_id, videoUrl, text);
     else if (kind === 'buttons') result = await whatsapp.sendButtons(customer.wa_id, text, buttons);
     else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params);
     else result = await whatsapp.sendText(customer.wa_id, text);

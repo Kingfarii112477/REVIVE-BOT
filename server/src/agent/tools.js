@@ -6,6 +6,7 @@ import { sendToCustomer } from '../services/messaging.js';
 import {
   changeOrderStatus, createOrderDraft, getOrderByNumber, OrderError, orderConfirmedText, orderSummaryText,
 } from '../services/orders.js';
+import { whatsappImageUrl } from '../lib/media.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
 import { createWholesaleLead } from '../services/wholesale.js';
 
@@ -22,6 +23,8 @@ export const TOOL_DECLARATIONS = [
         brand: { type: 'string' },
         gender: { type: 'string', enum: ['men', 'women', 'unisex', 'kids'] },
         size: { type: 'string', description: 'Shoe size exactly as the customer said, e.g. "42" or "UK 8"' },
+        color: { type: 'string', description: 'Colour the customer wants, e.g. "black", "white", "brown"' },
+        shoe_type: { type: 'string', description: 'e.g. running, high-top, loafer, chelsea boot, slide' },
         max_price: { type: 'number', description: 'Budget upper limit in PKR' },
         min_price: { type: 'number' },
         purpose: { type: 'string', enum: ['retail', 'wholesale'] },
@@ -49,6 +52,11 @@ export const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'send_product_video',
+    description: 'Send the real product video to the customer on WhatsApp (when they ask for a video, or to close a sale on one item).',
+    parameters: { type: 'object', properties: { product_id: { type: 'string' } }, required: ['product_id'] },
+  },
+  {
     name: 'save_customer_details',
     description: 'Save what you learned about the customer to the CRM (name, city, address, type, language, tags).',
     parameters: {
@@ -60,6 +68,17 @@ export const TOOL_DECLARATIONS = [
         customer_type: { type: 'string', enum: ['retail', 'wholesale', 'general'] },
         language: { type: 'string', enum: ['english', 'urdu', 'roman_urdu'] },
         tags: { type: 'array', items: { type: 'string' }, description: 'Short interest tags, e.g. "sneakers", "size-42", "budget-5000"' },
+        preferences: {
+          type: 'object',
+          description: 'What the customer told you they like, remembered for future chats',
+          properties: {
+            sizes: { type: 'array', items: { type: 'string' } },
+            brands: { type: 'array', items: { type: 'string' } },
+            colors: { type: 'array', items: { type: 'string' } },
+            categories: { type: 'array', items: { type: 'string' } },
+            budget_max_pkr: { type: 'number' },
+          },
+        },
       },
     },
   },
@@ -138,13 +157,16 @@ export const TOOL_DECLARATIONS = [
   },
 ];
 
-function photoCaption(p) {
-  const price = p.is_retail ? formatPKR(p.price) : 'Wholesale only';
+function photoCaption(p, audience = 'retail') {
+  const price = audience === 'wholesale' && p.is_wholesale
+    ? `${formatPKR(p.wholesale_price)} per pair (wholesale)${p.wholesale_min_qty ? `, min ${p.wholesale_min_qty} pairs` : ''}`
+    : p.is_retail ? formatPKR(p.price) : 'Wholesale only';
   const avail = p.quantity <= 0 ? '❌ Out of stock' : p.stock_status === 'low_stock' ? `⚡ Only ${p.quantity} left` : '✅ Available';
   return [
     `*${p.name}*${p.brand ? ` (${p.brand})` : ''}`,
     `ID: ${p.sku}`,
     p.sizes.length ? `Size: ${p.sizes.join(', ')}` : null,
+    p.color ? `Colour: ${p.color}` : null,
     `Condition: ${p.condition_grade}`,
     `Price: ${price}`,
     avail,
@@ -158,31 +180,53 @@ function photoCaption(p) {
 export async function executeTool(name, args, ctx) {
   const { conversation, settings, effects } = ctx;
   args = args || {};
+  // Wholesale prices are only shown to wholesale buyers (price separation).
+  const audience = ctx.customer.customer_type === 'wholesale' || args.purpose === 'wholesale' ? 'wholesale' : 'retail';
   try {
     switch (name) {
       case 'search_products': {
-        const { items, total } = await searchProducts({
+        const filters = {
           q: args.query,
           category: args.category,
           brand: args.brand,
           gender: args.gender,
           size: args.size,
+          color: args.color,
+          shoeType: args.shoe_type,
           maxPrice: args.max_price,
           minPrice: args.min_price,
           purpose: args.purpose,
           inStockOnly: !args.include_out_of_stock,
           limit: Math.min(args.limit || 6, 10),
-        });
-        if (!items.length) {
-          return { results: [], total: 0, note: 'No matching products in inventory. Tell the customer honestly; suggest relaxing a filter.' };
+        };
+        const { items, total } = await searchProducts(filters);
+        const view = (p) => productForAI(p, { audience });
+        if (items.length) return { results: items.map(view), total };
+        // Nothing matches exactly: look for real alternatives by relaxing one filter at a time.
+        const relaxations = [
+          ['color', { color: undefined }], ['size', { size: undefined }], ['budget', { maxPrice: undefined, minPrice: undefined }],
+          ['brand', { brand: undefined }], ['type', { shoeType: undefined, category: undefined }], ['search words', { q: undefined }],
+        ];
+        for (const [dropped, change] of relaxations) {
+          if (Object.keys(change).every((k) => filters[k] === undefined || filters[k] === null || filters[k] === '')) continue;
+          const alt = await searchProducts({ ...filters, ...change, limit: 4 });
+          if (alt.items.length) {
+            return {
+              results: [],
+              total: 0,
+              alternatives: alt.items.map(view),
+              alternatives_ignore: dropped,
+              note: `Nothing matches exactly. These real items match everything except the ${dropped}. Tell the customer honestly, then offer them.`,
+            };
+          }
         }
-        return { results: items.map(productForAI), total };
+        return { results: [], total: 0, note: 'No matching products in inventory. Tell the customer honestly; ask if they would like something else or a human to check new stock.' };
       }
 
       case 'get_product_details': {
         const p = await getProductBySku(args.product_id);
         if (!p || !p.active) return { error: `No product with ID ${args.product_id}` };
-        return { product: productForAI(p) };
+        return { product: productForAI(p, { audience }) };
       }
 
       case 'send_product_photos': {
@@ -197,7 +241,7 @@ export async function executeTool(name, args, ctx) {
           }
           const images = args.all_photos && ids.length === 1 ? p.images.slice(0, 6) : p.images.slice(0, 1);
           if (!images.length) {
-            await sendToCustomer({ ...ctx, sender: 'ai', text: photoCaption(p), metadata: { product_sku: p.sku } });
+            await sendToCustomer({ ...ctx, sender: 'ai', text: photoCaption(p, audience), metadata: { product_sku: p.sku } });
             problems.push(`${p.sku}: no photo uploaded yet (details sent as text)`);
             effects.autoSent = true;
             continue;
@@ -207,8 +251,8 @@ export async function executeTool(name, args, ctx) {
               ...ctx,
               sender: 'ai',
               kind: 'image',
-              imageUrl: images[i].url,
-              text: i === 0 ? photoCaption(p) : undefined,
+              imageUrl: whatsappImageUrl(images[i].url),
+              text: i === 0 ? photoCaption(p, audience) : undefined,
               metadata: { product_sku: p.sku },
             });
             if (r.ok) effects.autoSent = true;
@@ -217,6 +261,25 @@ export async function executeTool(name, args, ctx) {
           sent.push(p.sku);
         }
         return { sent, problems, note: 'Photos with captions are already delivered. Do not repeat the details; ask a short follow-up question.' };
+      }
+
+      case 'send_product_video': {
+        const p = await getProductBySku(args.product_id);
+        if (!p || !p.active) return { error: `No product with ID ${args.product_id}` };
+        if (!p.videos.length) {
+          return { sent: false, note: 'No video uploaded for this product. Offer more photos instead (send_product_photos with all_photos).' };
+        }
+        const r = await sendToCustomer({
+          ...ctx,
+          sender: 'ai',
+          kind: 'video',
+          videoUrl: p.videos[0].url,
+          text: `🎥 ${p.name} (${p.sku})`,
+          metadata: { product_sku: p.sku },
+        });
+        if (!r.ok) return { sent: false, error: 'Sending the video failed. Offer photos instead.' };
+        effects.autoSent = true;
+        return { sent: true, note: 'Video delivered. Ask a short follow-up question.' };
       }
 
       case 'save_customer_details': {
@@ -232,6 +295,19 @@ export async function executeTool(name, args, ctx) {
           await query(`update customers set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = $1`, [ctx.customer.id, ...vals]);
           if (args.customer_type && args.customer_type !== 'general') {
             await query('update conversations set intent = $2 where id = $1', [conversation.id, args.customer_type]);
+          }
+        }
+        if (args.preferences && typeof args.preferences === 'object') {
+          const clean = {};
+          for (const k of ['sizes', 'brands', 'colors', 'categories']) {
+            if (Array.isArray(args.preferences[k])) {
+              clean[k] = [...new Set(args.preferences[k].map((x) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 10);
+            }
+          }
+          const budget = Number(args.preferences.budget_max_pkr);
+          if (Number.isFinite(budget) && budget > 0) clean.budget_max_pkr = Math.round(budget);
+          if (Object.keys(clean).length) {
+            await query(`update customers set preferences = preferences || $2::jsonb where id = $1`, [ctx.customer.id, JSON.stringify(clean)]);
           }
         }
         const tags = [...(args.tags || [])];

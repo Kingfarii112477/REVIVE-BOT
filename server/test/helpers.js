@@ -19,12 +19,23 @@ function readBody(req) {
 }
 
 export async function startMocks() {
-  const graph = { sent: [], reads: [], failNext: 0 };
+  const graph = { sent: [], reads: [], failNext: 0, cloudinary: [] };
   let outId = 0;
+  let cldId = 0;
   const graphServer = await listen(async (req, res) => {
     const raw = await readBody(req);
-    const body = raw ? JSON.parse(raw) : null;
     res.setHeader('content-type', 'application/json');
+    // Stand-in for the Cloudinary upload/destroy API (CLOUDINARY_API_BASE=<mock>/cld).
+    if (req.url.startsWith('/cld/')) {
+      graph.cloudinary.push({ method: req.method, url: req.url, raw });
+      if (req.url.endsWith('/destroy')) return res.end(JSON.stringify({ result: 'ok' }));
+      cldId++;
+      return res.end(JSON.stringify({
+        secure_url: `https://res.cloudinary.com/testcloud/image/upload/v1/revive-pk/products/img${cldId}.jpg`,
+        public_id: `revive-pk/products/img${cldId}`,
+      }));
+    }
+    const body = raw ? JSON.parse(raw) : null;
     if (req.headers.authorization !== 'Bearer test-wa-token') {
       res.statusCode = 401;
       return res.end(JSON.stringify({ error: { message: 'bad token', code: 190 } }));
@@ -92,7 +103,7 @@ export async function startMocks() {
 export const APP_SECRET = 'test-app-secret';
 export const PHONE_ID = '111222333';
 
-export async function setupApp() {
+export async function setupApp({ extraEnv } = {}) {
   const mocks = await startMocks();
   Object.assign(process.env, {
     NODE_ENV: 'test',
@@ -113,6 +124,7 @@ export async function setupApp() {
     ENABLE_SCHEDULER: 'false',
     CRON_SECRET: 'cron-secret-123',
     LOGIN_RATE_LIMIT: '1000',
+    ...(extraEnv ? extraEnv(mocks) : {}),
   });
   const { pool } = await import('../src/db/pool.js');
   await pool.query('drop schema if exists public cascade; create schema public;');
@@ -135,6 +147,7 @@ export async function setupApp() {
     settings.invalidateSettings();
     mocks.graph.sent.length = 0;
     mocks.graph.reads.length = 0;
+    mocks.graph.cloudinary.length = 0;
     mocks.graph.failNext = 0;
     mocks.gemini.requests.length = 0;
     mocks.gemini.script.length = 0;
@@ -184,7 +197,7 @@ export async function setupApp() {
       body: JSON.stringify({ email: 'owner@test.pk', password: 'correct-horse-battery' }),
     });
     const cookie = res.headers.get('set-cookie').split(';')[0];
-    return async (method, path, body) => {
+    const api = async (method, path, body) => {
       const r = await fetch(`${base}${path}`, {
         method,
         headers: { cookie, 'x-revive-admin': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -193,6 +206,11 @@ export async function setupApp() {
       const data = await r.json().catch(() => null);
       return { status: r.status, data };
     };
+    /** Raw request with the session (multipart uploads, CSV downloads). */
+    api.raw = (method, path, body, headers = {}) => fetch(`${base}${path}`, {
+      method, headers: { cookie, 'x-revive-admin': '1', ...headers }, body,
+    });
+    return api;
   }
 
   async function close() {
