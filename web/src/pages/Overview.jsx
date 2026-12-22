@@ -23,9 +23,10 @@ export default function Overview() {
         <Stat label="New customers (7 days)" value={num(cu.new_7d)} sub={`${num(cu.new_24h)} today · ${num(cu.total)} total`} />
         <Stat label="AI-handled conversations" value={num(c.ai_handled)} sub={`${num(c.ai_mode)} currently on AI`} />
         <Stat label="Human-handled conversations" value={num(c.human_handled)} sub={`${num(c.human_mode)} currently with team`} />
-        <Stat label="Pending orders" value={num(o.pending)} sub="Awaiting customer confirmation" />
-        <Stat label="Confirmed orders" value={num(o.confirmed)} sub={`${num(o.processing)} processing · ${num(o.dispatched)} dispatched`} />
-        <Stat label="Revenue (recorded orders)" value={pkr(o.revenue)} sub={`${pkr(o.revenue_30d)} last 30 days · ${pkr(o.revenue_paid)} verified paid`} />
+        <Stat label="Orders in progress" value={num(o.pending)} sub={`${num(o.payment_pending)} awaiting payment · ${num(o.awaiting_approval)} awaiting customer approval`} />
+        <Stat label="Payments to verify" value={num(o.payment_verification)} sub="Screenshot / transaction ID received" />
+        <Stat label="Confirmed orders" value={num(o.confirmed)} sub={`${num(o.processing)} preparing · ${num(o.dispatched)} shipping · ${num(o.delivered)} delivered`} />
+        <Stat label="Revenue (confirmed orders)" value={pkr(o.revenue)} sub={`${pkr(o.revenue_30d)} last 30 days · ${pkr(o.revenue_paid)} advances verified`} />
         <Stat label="Wholesale leads" value={num(w.total)} sub={`${num(w.new)} new`} />
       </div>
 

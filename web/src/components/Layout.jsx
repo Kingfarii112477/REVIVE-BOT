@@ -2,31 +2,36 @@ import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApi } from '../lib/hooks.js';
 import { api } from '../lib/api.js';
+import { can } from '../lib/format.js';
 
+// `perm`: shown when the member has any of these permissions (the server enforces them too). `owner`: owner only.
 const NAV = [
   { section: 'Sales' },
   { to: '/', label: 'Dashboard', icon: '◎', end: true },
-  { to: '/conversations', label: 'WhatsApp conversations', icon: '💬', badge: 'attention' },
-  { to: '/ai-conversations', label: 'AI conversations', icon: '🤖' },
-  { to: '/handover', label: 'Human takeover', icon: '👤', badge: 'handovers' },
-  { to: '/orders', label: 'Orders', icon: '🧾', badge: 'pending' },
-  { to: '/wholesale', label: 'Wholesale leads', icon: '📦', badge: 'leads' },
+  { to: '/conversations', label: 'WhatsApp conversations', icon: '💬', badge: 'attention', perm: ['customers'] },
+  { to: '/ai-conversations', label: 'AI conversations', icon: '🤖', perm: ['customers'] },
+  { to: '/handover', label: 'Human takeover', icon: '👤', badge: 'handovers', perm: ['customers'] },
+  { to: '/orders', label: 'Orders & payments', icon: '🧾', badge: 'payments', perm: ['orders', 'approve_payments', 'dispatch'] },
+  { to: '/wholesale', label: 'Wholesale leads', icon: '📦', badge: 'leads', perm: ['customers'] },
   { section: 'Inventory' },
   { to: '/products', label: 'Inventory', icon: '👟', end: true },
   { to: '/products/retail', label: 'Retail inventory', icon: '🛍️' },
   { to: '/products/wholesale', label: 'Wholesale inventory', icon: '🏬' },
-  { to: '/inventory/import', label: 'Bulk CSV import', icon: '⬆' },
-  { to: '/media', label: 'Product media library', icon: '🖼️' },
-  { section: 'AI studio' },
-  { to: '/ai/analyzer', label: 'AI image analyzer', icon: '📸' },
-  { to: '/marketing', label: 'Marketing agent', icon: '📣' },
+  { to: '/inventory/import', label: 'Bulk CSV import', icon: '⬆', perm: ['inventory'] },
+  { to: '/media', label: 'Product media library', icon: '🖼️', perm: ['inventory'] },
+  { section: 'AI studio', perm: ['inventory'] },
+  { to: '/ai/analyzer', label: 'AI image analyzer', icon: '📸', perm: ['inventory'] },
+  { to: '/marketing', label: 'Marketing agent', icon: '📣', perm: ['inventory'] },
   { section: 'CRM' },
-  { to: '/customers', label: 'Customers CRM', icon: '👥' },
-  { to: '/analytics', label: 'Sales analytics', icon: '📈' },
+  { to: '/customers', label: 'Customers CRM', icon: '👥', perm: ['customers'] },
+  { to: '/analytics', label: 'Sales analytics', icon: '📈', perm: ['analytics'] },
   { section: 'Configuration' },
-  { to: '/settings/ai', label: 'AI settings', icon: '✦' },
-  { to: '/settings/automation', label: 'Automation', icon: '⚙' },
-  { to: '/settings/whatsapp', label: 'WhatsApp API', icon: '☏' },
+  { to: '/settings/payment', label: 'Payments & orders', icon: '💳', perm: ['payment_settings', 'ai_settings'] },
+  { to: '/settings/voice', label: 'Voice agent', icon: '🎙️', perm: ['voice_settings', 'ai_settings'] },
+  { to: '/settings/ai', label: 'AI settings', icon: '✦', perm: ['ai_settings'] },
+  { to: '/settings/automation', label: 'Automation', icon: '⚙', perm: ['ai_settings'] },
+  { to: '/settings/whatsapp', label: 'WhatsApp API', icon: '☏', perm: ['ai_settings'] },
+  { to: '/team', label: 'Team & permissions', icon: '🔐', owner: true },
 ];
 
 export function Layout({ admin, onLogout }) {
@@ -36,9 +41,12 @@ export function Layout({ admin, onLogout }) {
   const counts = {
     attention: data?.conversations?.needs_attention,
     handovers: data?.handovers?.active,
-    pending: data?.orders?.pending,
+    payments: data?.orders?.payment_verification,
     leads: data?.wholesale?.new,
   };
+  const visible = NAV.filter((n) => (n.owner ? admin.role === 'owner' : !n.perm || can(admin, ...n.perm)));
+  // Drop section titles that have no visible links under them.
+  const nav = visible.filter((n, i) => !n.section || (visible[i + 1] && !visible[i + 1].section));
   const logout = async () => {
     await api.post('/auth/logout').catch(() => {});
     onLogout();
@@ -54,7 +62,7 @@ export function Layout({ admin, onLogout }) {
           </div>
         </div>
         <nav className="nav">
-          {NAV.map((n, i) =>
+          {nav.map((n, i) =>
             n.section ? (
               <div key={i} className="nav-section">{n.section}</div>
             ) : (
@@ -67,7 +75,8 @@ export function Layout({ admin, onLogout }) {
           )}
         </nav>
         <div className="sidebar-foot">
-          <div className="ellipsis">{admin.email}</div>
+          <div className="ellipsis">{admin.name && admin.name !== 'Admin' ? `${admin.name} · ` : ''}{admin.email}</div>
+          <div className="faint small">{admin.role === 'owner' ? 'Owner' : admin.role === 'agent' ? 'Chat agent' : 'Manager'}</div>
           <button className="btn ghost sm" style={{ paddingLeft: 0 }} onClick={logout}>Sign out</button>
         </div>
       </aside>

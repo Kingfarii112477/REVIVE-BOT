@@ -20,6 +20,10 @@ import Analytics from './pages/Analytics.jsx';
 import AISettings from './pages/AISettings.jsx';
 import AutomationSettings from './pages/AutomationSettings.jsx';
 import WhatsAppSettings from './pages/WhatsAppSettings.jsx';
+import PaymentSettings from './pages/PaymentSettings.jsx';
+import VoiceSettings from './pages/VoiceSettings.jsx';
+import Team from './pages/Team.jsx';
+import { AdminContext } from './lib/admin.js';
 
 export default function App() {
   const [admin, setAdmin] = useState(undefined);
@@ -32,6 +36,7 @@ export default function App() {
   if (admin === undefined) return <Spinner />;
   if (!admin) return <Login onLogin={setAdmin} />;
   return (
+    <AdminContext.Provider value={admin}>
     <Routes>
       <Route element={<Layout admin={admin} onLogout={() => setAdmin(null)} />}>
         <Route index element={<Overview />} />
@@ -54,8 +59,12 @@ export default function App() {
         <Route path="settings/ai" element={<AISettings />} />
         <Route path="settings/automation" element={<AutomationSettings />} />
         <Route path="settings/whatsapp" element={<WhatsAppSettings />} />
+        <Route path="settings/payment" element={<PaymentSettings />} />
+        <Route path="settings/voice" element={<VoiceSettings />} />
+        <Route path="team" element={<Team />} />
         <Route path="*" element={<Overview />} />
       </Route>
     </Routes>
+    </AdminContext.Provider>
   );
 }

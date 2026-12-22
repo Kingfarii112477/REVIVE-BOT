@@ -46,6 +46,7 @@ describe('team and permissions', () => {
     assert.equal((await agent('GET', '/api/analytics')).status, 403);
     assert.equal((await agent('GET', '/api/team')).status, 403);
     assert.equal((await agent('POST', '/api/voice/test', { language: 'en' })).status, 403);
+    assert.equal((await agent('POST', '/api/settings/payment-preview', { amount: 520 })).status, 403);
     const cancel = await agent('POST', `/api/orders/${order.id}/status`, { status: 'cancelled' });
     assert.equal(cancel.status, 403, 'a paid order is a refund decision');
     assert.match(cancel.data.error, /refund decision/);

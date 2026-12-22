@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
-import { customerName, dateTime, phone, pkr, timeAgo } from '../lib/format.js';
+import { customerName, dateTime, LANGUAGE_NAMES, phone, pkr, timeAgo } from '../lib/format.js';
 import { Badge, Empty, ErrorBox, ModeBadge, OrderStatus, PageHead, Spinner, useToast } from '../components/ui.jsx';
 
 const STATUS_ICON = { queued: '🕓', sent: '✓', delivered: '✓✓', read: '✓✓', failed: '⚠', received: '' };
@@ -112,7 +112,7 @@ function ChatPane({ id }) {
           </div>
         )}
         <div className="chat-msgs">
-          {messages.map((m) => <Bubble key={m.id} m={m} />)}
+          {messages.map((m) => <Bubble key={m.id} m={m} convId={id} />)}
           <div ref={end} />
         </div>
         <div className="composer">
@@ -165,14 +165,49 @@ function ChatPane({ id }) {
   );
 }
 
-function Bubble({ m }) {
+function VoiceNote({ m, convId }) {
+  const [play, setPlay] = useState(false);
+  const out = m.direction === 'outbound';
+  // Customer notes keep transcription info in metadata.voice; our replies keep the speech details at the top level.
+  const v = out ? m.metadata || {} : m.metadata?.voice || {};
+  const lang = LANGUAGE_NAMES[v.language];
+  return (
+    <div className="voice-note">
+      <div className="small faint">
+        {out ? '🔊 Voice reply' : '🎤 Voice note'}{v.duration_sec ? ` · ${Math.round(v.duration_sec)}s` : ''}{lang ? ` · ${lang}` : ''}{out && v.voice_name ? ` · ${v.voice_name}` : ''}
+        {!out && v.confidence === 'low' && ' · low confidence'}
+      </div>
+      {m.media_id && (play
+        ? <audio controls autoPlay preload="none" src={`/api/conversations/${convId}/messages/${m.id}/media`} />
+        : <button className="btn sm" onClick={() => setPlay(true)}>▶ Play</button>)}
+      {m.body ? <div>{!out && <span className="faint small">Transcript: </span>}{m.body}</div>
+        : !out && <div className="faint small">{v.transcribed === false ? 'Could not be transcribed' : 'Not transcribed'}{v.error ? ` (${v.error})` : ''}</div>}
+    </div>
+  );
+}
+
+function Bubble({ m, convId }) {
   const out = m.direction === 'outbound';
   const buttons = m.metadata?.buttons;
+  if (m.type === 'audio') {
+    return (
+      <div className={`bubble ${out ? `out ${m.sender}` : 'in'} ${m.status === 'failed' ? 'failed' : ''}`}>
+        <VoiceNote m={m} convId={convId} />
+        <div className="bubble-meta">
+          {out && <span>{m.sender === 'ai' ? '🤖 AI' : '⚙ Auto'}</span>}
+          <span>{dateTime(m.created_at)}</span>
+          {out && <span title={m.status}>{STATUS_ICON[m.status]}</span>}
+        </div>
+        {m.status === 'failed' && <div className="small" style={{ color: '#fca5a5' }}>Not delivered: {m.error}</div>}
+      </div>
+    );
+  }
   return (
     <div className={`bubble ${out ? `out ${m.sender}` : 'in'} ${m.status === 'failed' ? 'failed' : ''}`}>
       {m.type === 'image' && m.media_url && <img src={m.media_url} alt="" loading="lazy" />}
+      {m.type === 'image' && !m.media_url && m.media_id && <img src={`/api/conversations/${convId}/messages/${m.id}/media`} alt="Customer photo" loading="lazy" />}
       {m.type === 'image' && !out && <div className="faint small">📷 Photo</div>}
-      {m.body || (m.type !== 'text' && !m.media_url ? <span className="faint">[{m.type}]</span> : null)}
+      {m.body || (m.type !== 'text' && m.type !== 'image' && !m.media_url ? <span className="faint">[{m.type}]</span> : null)}
       {buttons && <div className="bubble-btns">{buttons.map((b) => <span key={b.id}>{b.title}</span>)}</div>}
       <div className="bubble-meta">
         {out && <span>{m.sender === 'ai' ? '🤖 AI' : m.sender === 'admin' ? (m.metadata?.source === 'whatsapp_business_app' ? '📱 You (phone)' : '👤 Team') : '⚙ Auto'}</span>}

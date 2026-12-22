@@ -43,6 +43,7 @@ import {
 import { languageTests, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';
+import { paymentDetailsText } from '../services/orderMessages.js';
 import { listWholesaleLeads, updateWholesaleLead } from '../services/wholesale.js';
 import { whatsapp } from '../services/whatsapp.js';
 
@@ -505,6 +506,17 @@ adminRouter.patch('/settings', asyncHandler(async (req, res) => {
     });
   }
   res.json({ settings });
+}));
+/** The exact message customers get after I AGREE, rendered from unsaved form values. Nothing is saved or sent. */
+adminRouter.post('/settings/payment-preview', requirePermission('payment_settings', 'ai_settings'), asyncHandler(async (req, res) => {
+  const b = z.object({
+    method: z.string().max(40).default(''), bank: z.string().max(60).default(''), title: z.string().max(80).default(''),
+    number: z.string().max(34).default(''), amount: z.coerce.number().min(0).max(10000).default(0),
+    instructions: z.string().max(1000).default(''), language: z.enum(['en', 'roman_urdu', 'ur']).default('en'),
+  }).parse(req.body);
+  const sample = { order_number: 'ORD-1001', advance_amount: b.amount, cod_amount: 5500 };
+  const account = { method: b.method.trim() || '—', bank: b.bank.trim(), title: b.title.trim() || '—', number: b.number.trim() || '—', instructions: b.instructions.trim() };
+  res.json({ text: paymentDetailsText(sample, account, b.language), sample_cod: sample.cod_amount });
 }));
 adminRouter.get('/settings/audit', requirePermission('payment_settings', 'ai_settings', 'voice_settings'), asyncHandler(async (req, res) => {
   const keys = req.query.group === 'payment' ? PAYMENT_KEYS : undefined;

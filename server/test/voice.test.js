@@ -59,6 +59,20 @@ describe('incoming voice notes', () => {
     assert.deepEqual([a.ok, a.language], [true, 'ur']);
   });
 
+  test("a brand-new customer's first voice note gets the welcome and an answer to what they said", async () => {
+    const w = parseWav(toneWav(2, 16000));
+    t.mocks.graph.media['voice-new'] = { mimeType: 'audio/ogg; codecs=opus', buffer: encodeOggOpus(w.pcm, w.sampleRate).ogg };
+    t.mocks.gemini.script.push(stt(URDU_ASK), (body) => {
+      assert.match(body.contents.at(-1).parts.at(-1).text, /Voice note, auto-transcribed \(Urdu\)/);
+      return say('جی، Nike سائز 42 میں دستیاب ہے۔');
+    });
+    await t.sendWebhook(t.inbound('923339990000', { type: 'audio', audio: { id: 'voice-new', mime_type: 'audio/ogg; codecs=opus', voice: true } }));
+    const toNew = t.mocks.graph.sent.filter((m) => m.to === '923339990000');
+    assert.equal(toNew.length, 2);
+    assert.match(toNew[0].text.body, /Welcome to REVIVE PK/);
+    assert.equal(toNew[1].text.body, 'جی، Nike سائز 42 میں دستیاب ہے۔');
+  });
+
   test('a transcript in English letters counts as Roman Urdu; unclear speech makes the AI ask again', async () => {
     t.mocks.gemini.script.push(stt('mujhe nike ka 42 size chahiye', 'ur'), say('Ji bilkul!'));
     await t.sendWebhook(voiceNote('voice-r'));

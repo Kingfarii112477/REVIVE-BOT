@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { STATUS_LABELS } from '../lib/format.js';
+import { ADVANCE_LABELS, STATUS_LABELS } from '../lib/format.js';
 
 const ToastCtx = createContext(() => {});
 export function ToastProvider({ children }) {
@@ -26,10 +26,17 @@ export function Badge({ tone = 'gray', children, plain }) {
   return <span className={`badge b-${tone} ${plain ? 'plain' : ''}`}>{children}</span>;
 }
 
-const ORDER_TONES = { pending_confirmation: 'warn', confirmed: 'blue', processing: 'violet', dispatched: 'magenta', delivered: 'good', cancelled: 'gray' };
+const ORDER_TONES = {
+  new_inquiry: 'gray', product_selected: 'gray', details_pending: 'gray', payment_pending: 'warn', payment_verification: 'warn',
+  payment_verified: 'blue', summary_sent: 'blue', awaiting_approval: 'blue', confirmed: 'violet', preparing_dispatch: 'violet',
+  dispatched: 'magenta', in_transit: 'magenta', delivered: 'good', cancelled: 'gray', returned: 'bad',
+};
 export const OrderStatus = ({ status }) => <Badge tone={ORDER_TONES[status]}>{STATUS_LABELS[status] || status}</Badge>;
 const PAY_TONES = { unpaid: 'gray', awaiting_verification: 'warn', paid: 'good', refunded: 'bad' };
-export const PaymentStatus = ({ status }) => <Badge tone={PAY_TONES[status]}>{status.replace(/_/g, ' ')}</Badge>;
+const PAY_LABELS = { unpaid: 'Unpaid', awaiting_verification: 'Awaiting verification', paid: 'Advance paid', refunded: 'Refunded' };
+export const PaymentStatus = ({ status }) => <Badge tone={PAY_TONES[status]}>{PAY_LABELS[status] || String(status || '').replace(/_/g, ' ')}</Badge>;
+const ADV_TONES = { awaiting_proof: 'gray', submitted: 'warn', verified: 'good', rejected: 'bad' };
+export const AdvanceStatus = ({ status }) => (status ? <Badge tone={ADV_TONES[status]} plain>{ADVANCE_LABELS[status] || status}</Badge> : null);
 export const ModeBadge = ({ mode }) => (mode === 'human' ? <Badge tone="magenta">👤 Human</Badge> : <Badge tone="blue">🤖 AI</Badge>);
 const STOCK = { in_stock: ['good', 'In stock'], low_stock: ['warn', 'Low stock'], out_of_stock: ['bad', 'Out of stock'] };
 export const StockBadge = ({ status }) => <Badge tone={STOCK[status]?.[0]}>{STOCK[status]?.[1] || status}</Badge>;

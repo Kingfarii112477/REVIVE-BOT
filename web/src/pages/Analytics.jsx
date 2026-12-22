@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApi } from '../lib/hooks.js';
-import { num, pkr, STATUS_LABELS } from '../lib/format.js';
+import { dateTime, LANGUAGE_NAMES, num, pkr, STATUS_LABELS } from '../lib/format.js';
 import { Empty, ErrorBox, PageHead, Spinner, Stat } from '../components/ui.jsx';
 import { ColumnChart, HBars } from '../components/Charts.jsx';
 
@@ -9,7 +9,7 @@ export default function Analytics() {
   const { data, error } = useApi(`/analytics?days=${days}`, { deps: [days] });
   return (
     <>
-      <PageHead title="Sales analytics" sub="Based only on orders recorded in the system (pending and cancelled orders excluded from revenue).">
+      <PageHead title="Sales analytics" sub="From orders, payments and chats recorded in the system. Revenue counts only orders the customer confirmed (product price, not the advance).">
         <select className="select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>Last {d} days</option>)}
         </select>
@@ -50,7 +50,103 @@ function Body({ data }) {
         </div>
       </div>
       <div className="card" style={{ marginTop: 14 }}><div className="card-head"><h2>Orders by status</h2></div>
-        {data.statusBreakdown.length ? <HBars rows={data.statusBreakdown.map((s) => ({ ...s, label: STATUS_LABELS[s.status] }))} label="label" value="count" /> : <Empty>No orders in this period.</Empty>}
+        {data.statusBreakdown.length ? <HBars rows={data.statusBreakdown.map((s) => ({ ...s, label: STATUS_LABELS[s.status] || s.status }))} label="label" value="count" /> : <Empty>No orders in this period.</Empty>}
+      </div>
+      <Intelligence data={data} />
+    </>
+  );
+}
+
+const FUNNEL = [
+  ['inquiries', 'Customers who wrote'], ['orders_started', 'Orders started'], ['details_complete', 'Delivery details complete'],
+  ['payment_requested', 'Payment account sent'], ['payment_submitted', 'Payment proof sent'], ['payment_verified', 'Advance verified'],
+  ['confirmed', 'Confirmed by customer'], ['delivered', 'Delivered'],
+];
+const DISPATCH = ['confirmed', 'preparing_dispatch', 'dispatched', 'in_transit', 'delivered', 'returned'];
+
+function Intelligence({ data }) {
+  const { funnel, payments: p, media: m, channels: ch, voice: v } = data;
+  if (!funnel) return null;
+  const top = Number(funnel.inquiries) || 0;
+  return (
+    <>
+      <h2 style={{ margin: '22px 0 10px' }}>Sales workflow</h2>
+      <div className="grid two">
+        <div className="card"><div className="card-head"><h2>Conversion funnel</h2><span className="muted small">advance + COD orders</span></div>
+          <div className="table-wrap"><table><tbody>
+            {FUNNEL.map(([k, label], i) => {
+              const n = Number(funnel[k]) || 0;
+              const prev = i ? Number(funnel[FUNNEL[i - 1][0]]) || 0 : n;
+              return (
+                <tr key={k}><td>{label}</td><td className="right nowrap"><strong>{num(n)}</strong></td>
+                  <td className="right faint small nowrap">{i === 0 ? '' : prev ? `${Math.round((n / prev) * 100)}% of previous` : '—'}</td>
+                  <td className="right faint small nowrap">{top && i ? `${((n / top) * 100).toFixed(1)}% of chats` : ''}</td></tr>
+              );
+            })}
+          </tbody></table></div>
+        </div>
+        <div className="card"><div className="card-head"><h2>Advance payments</h2></div>
+          <div className="grid stats" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}>
+            <Stat label="Waiting for payment" value={num(p.pending)} />
+            <Stat label="To verify" value={num(p.awaiting_verification)} />
+            <Stat label="Verified" value={num(p.verified)} sub={pkr(p.verified_amount)} />
+            <Stat label="Rejected" value={num(p.rejected)} />
+            <Stat label="Re-used proofs blocked" value={num(p.duplicates_blocked)} sub="Old screenshots / TIDs" />
+          </div>
+        </div>
+      </div>
+      <div className="grid two" style={{ marginTop: 14 }}>
+        <div className="card"><div className="card-head"><h2>Retail vs wholesale</h2></div>
+          <dl className="kv">
+            <dt>Retail</dt><dd>{num(ch.retail_orders)} orders · {pkr(ch.retail_sales)}</dd>
+            <dt>Wholesale</dt><dd>{num(ch.wholesale_orders)} orders · {pkr(ch.wholesale_sales)}</dd>
+            <dt>Wholesale inquiries</dt><dd>{num(ch.wholesale_inquiries)} new leads</dd>
+          </dl>
+        </div>
+        <div className="card"><div className="card-head"><h2>Dispatch</h2><span className="muted small">orders that reached each step</span></div>
+          <HBars rows={DISPATCH.map((k) => ({ label: STATUS_LABELS[k], count: data.dispatch[k] || 0 }))} label="label" value="count" />
+        </div>
+      </div>
+      <div className="grid two" style={{ marginTop: 14 }}>
+        <div className="card"><div className="card-head"><h2>Product interest</h2><span className="muted small">customers who asked</span></div>
+          {data.productInterest.length ? (
+            <div className="table-wrap"><table>
+              <thead><tr><th>Product</th><th className="right">Customers</th><th className="right">Views</th><th className="right">Photos sent</th></tr></thead>
+              <tbody>{data.productInterest.map((r) => (
+                <tr key={r.sku}><td>{r.name}<div className="faint small mono">{r.sku}</div></td><td className="right">{num(r.customers)}</td><td className="right">{num(r.views)}</td><td className="right">{num(r.photos_sent)}</td></tr>
+              ))}</tbody>
+            </table></div>
+          ) : <Empty icon="👟">No product views yet.</Empty>}
+        </div>
+        <div className="card"><div className="card-head"><h2>Photos &amp; videos sent</h2></div>
+          <dl className="kv">
+            <dt>Photos delivered</dt><dd>{num(m.photos_sent)}{m.photo_success_rate != null ? ` · ${m.photo_success_rate}% success` : ''}</dd>
+            <dt>Photos failed</dt><dd>{num(m.photos_failed)}</dd>
+            <dt>Videos</dt><dd>{num(m.videos_sent)} sent · {num(m.videos_failed)} failed</dd>
+            <dt>Customer photo matches</dt><dd>{num(m.photo_matches_found)} found of {num(m.photo_matches)} photos checked</dd>
+          </dl>
+        </div>
+      </div>
+      <div className="grid two" style={{ marginTop: 14 }}>
+        <div className="card"><div className="card-head"><h2>Voice notes</h2></div>
+          <dl className="kv">
+            <dt>Received</dt><dd>{num(v.received)} ({Number(v.seconds_received) < 120 ? `${num(v.seconds_received)} s` : `${num(Math.round(Number(v.seconds_received) / 60))} min`} of audio)</dd>
+            <dt>Transcribed</dt><dd>{num(v.transcribed)}</dd>
+            <dt>Voice replies</dt><dd>{num(v.replies_sent)} sent · {num(v.replies_failed)} failed · {num(v.replies_skipped)} answered in text</dd>
+          </dl>
+          {v.languages.length > 0 && <div style={{ marginTop: 10 }}><HBars rows={v.languages.map((l) => ({ ...l, label: LANGUAGE_NAMES[l.language] || l.language }))} label="label" value="count" /></div>}
+        </div>
+        <div className="card"><div className="card-head"><h2>Customer languages</h2><span className="muted small">active chats</span></div>
+          {data.languages.length ? <HBars rows={data.languages.map((l) => ({ ...l, label: LANGUAGE_NAMES[l.language] || l.language }))} label="label" value="count" /> : <Empty>No chats in this period.</Empty>}
+        </div>
+      </div>
+      <div className="card" style={{ marginTop: 14 }}><div className="card-head"><h2>API errors</h2><span className="muted small">WhatsApp, AI, media and payment integrations</span></div>
+        {data.errors.length ? (
+          <div className="table-wrap"><table>
+            <thead><tr><th>Source</th><th className="right">Count</th><th>Last</th></tr></thead>
+            <tbody>{data.errors.map((e) => <tr key={e.source}><td className="mono small">{e.source}</td><td className="right">{num(e.count)}</td><td className="faint small">{dateTime(e.last_at)}</td></tr>)}</tbody>
+          </table></div>
+        ) : <Empty icon="✅">No errors recorded in this period.</Empty>}
       </div>
     </>
   );

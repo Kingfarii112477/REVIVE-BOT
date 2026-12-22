@@ -70,6 +70,21 @@ export async function buildContents(history) {
 }
 
 /**
+ * Automatic messages the system sent right after the customer's latest message (the welcome for a new chat,
+ * a queued order summary) are moved before that message, so the model sees the customer's message last and
+ * answers it. A reply from the AI or the team after the customer's message keeps the order (nothing to answer).
+ */
+export function answerOrder(history) {
+  let i = history.length;
+  while (i > 0 && history[i - 1].direction === 'outbound' && history[i - 1].sender === 'system') i--;
+  if (i === history.length) return history;
+  let j = i;
+  while (j > 0 && history[j - 1].direction === 'inbound') j--;
+  if (j === i) return history;
+  return [...history.slice(0, j), ...history.slice(i), ...history.slice(j, i)];
+}
+
+/**
  * Generate and send the AI reply for a conversation whose latest message is from the customer.
  * Returns { replied, reason }.
  */
@@ -82,7 +97,7 @@ export async function runAgent(conversationId) {
   if (conversation.mode === 'human') return { replied: false, reason: 'human_mode' };
   if (!settings.ai_enabled) return { replied: false, reason: 'ai_disabled' };
 
-  const history = await getHistory(conversationId, config.historyLimit);
+  const history = answerOrder(await getHistory(conversationId, config.historyLimit));
   const last = history[history.length - 1];
   if (!last || last.direction !== 'inbound') return { replied: false, reason: 'nothing_to_answer' };
 

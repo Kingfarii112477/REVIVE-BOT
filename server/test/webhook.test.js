@@ -1,6 +1,6 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupApp } from './helpers.js';
+import { say, setupApp } from './helpers.js';
 
 let t;
 before(async () => { t = await setupApp(); });
@@ -43,6 +43,24 @@ describe('inbound processing', () => {
     assert.equal(c.profile_name, 'Ali Khan');
     assert.ok(c.tags.includes('new-lead'));
     assert.deepEqual(t.mocks.graph.reads.length, 1, 'message marked as read');
+  });
+
+  test('a new customer whose first message is a question (e.g. from an ad) gets the welcome and an AI answer', async () => {
+    t.mocks.gemini.script.push((body) => {
+      // The welcome comes before the customer's message, so the model answers the question.
+      assert.equal(body.contents.at(-1).role, 'user');
+      assert.match(body.contents.at(-1).parts.at(-1).text, /I want RV-1023/);
+      assert.match(body.contents.at(-2).parts[0].text, /Welcome to REVIVE PK/);
+      return say('Ji! RV-1023 ki details bhej raha hoon.');
+    });
+    await t.sendWebhook(t.text('923001112233', 'Hi, I want RV-1023'));
+    assert.equal(t.mocks.graph.sent.length, 2);
+    assert.match(t.mocks.graph.sent[0].text.body, /Welcome to REVIVE PK/);
+    assert.equal(t.mocks.graph.sent[1].text.body, 'Ji! RV-1023 ki details bhej raha hoon.');
+    // A second run (e.g. a duplicate schedule) has nothing left to answer.
+    const { runAgent } = await import('../src/agent/agent.js');
+    const { rows: [cv] } = await t.pool.query('select id from conversations');
+    assert.deepEqual(await runAgent(cv.id), { replied: false, reason: 'nothing_to_answer' });
   });
 
   test('duplicate webhook deliveries are processed once', async () => {

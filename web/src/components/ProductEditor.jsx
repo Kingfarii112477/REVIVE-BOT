@@ -18,6 +18,8 @@ const flags = (c) => ({ is_retail: c !== 'wholesale', is_wholesale: c !== 'retai
 const numOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const textOrNull = (v) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
 const AUTO_KEY = 'revive.autoAnalyze';
+// Photos are sent to customers in this order of viewing angle (cover photo first).
+const ANGLES = ['pair', 'front', 'side', 'back', 'top', 'sole', 'inside', 'detail', 'label', 'box', 'other'];
 
 function toForm(p) {
   return {
@@ -43,6 +45,7 @@ export function ProductEditor({ initial, onClose, startTab }) {
   const [ai, setAi] = useState(null);
   const [autoAnalyze, setAutoAnalyze] = useState(() => localStorage.getItem(AUTO_KEY) !== 'off');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [angleSug, setAngleSug] = useState(null);
   const isNew = !p.id;
   const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
   const setContent = (k, v) => setP((x) => ({ ...x, content: { ...x.content, [k]: v } }));
@@ -143,6 +146,50 @@ export function ProductEditor({ initial, onClose, startTab }) {
       toast('Main photo updated: customers see this one first');
     } catch (e) {
       toast(e.message, 'err');
+    }
+  };
+  const setImage = async (img, patch) => {
+    try {
+      const r = await api.patch(`/products/${p.id}/images/${img.id}`, patch);
+      setP((x) => ({ ...x, images: r.images }));
+      setChanged(true);
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  };
+  const detectAngles = async () => {
+    setBusy('angles');
+    try {
+      const r = await api.post(`/products/${p.id}/images/detect-angles`, {});
+      setAngleSug(r.suggestions || []);
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+  const applyAngles = async () => {
+    setBusy('angles');
+    try {
+      let images = p.images;
+      for (const sug of angleSug) {
+        const img = images.find((i) => i.id === sug.image_id);
+        if (!img) continue;
+        const patch = {};
+        if (sug.angle && sug.angle !== img.angle) patch.angle = sug.angle;
+        const exclude = sug.shows_this_product === false || Boolean(sug.duplicate_of_image_id);
+        if (exclude && !img.excluded) patch.excluded = true;
+        if (!Object.keys(patch).length) continue;
+        images = (await api.patch(`/products/${p.id}/images/${img.id}`, patch)).images;
+      }
+      setP((x) => ({ ...x, images }));
+      setAngleSug(null);
+      setChanged(true);
+      toast('Photo angles saved. Photos are sent to customers in this order.');
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy('');
     }
   };
   const uploadVideo = async (file) => {
@@ -273,19 +320,54 @@ export function ProductEditor({ initial, onClose, startTab }) {
         ) : (
           <div className="stack">
             <div className="spread wrap">
-              <h3>Photos <span className="faint small">first photo is sent to customers first</span></h3>
+              <h3>Photos <span className="faint small">main photo first, then by angle · 🚫 = not sent to customers</span></h3>
               <Switch checked={autoAnalyze} onChange={(v) => { setAutoAnalyze(v); localStorage.setItem(AUTO_KEY, v ? 'on' : 'off'); }} label="Analyse new photos with AI" />
             </div>
             <div className="img-grid">
               {(p.images || []).map((img, i) => (
-                <div key={img.id} className="img-tile">
-                  <img src={thumb(img.url)} alt="" loading="lazy" />
-                  {i === 0 ? <span className="badge b-blue plain" style={{ position: 'absolute', left: 6, top: 6 }}>Main</span>
-                    : <button className="btn sm" style={{ left: 6, right: 'auto' }} title="Make main photo" onClick={() => makePrimary(img)}>★</button>}
-                  <button className="btn sm danger" onClick={() => removeImg(img)} aria-label="Delete photo">✕</button>
+                <div key={img.id} className="stack" style={{ gap: 4 }}>
+                  <div className={`img-tile ${img.excluded ? 'excluded' : ''}`}>
+                    <img src={thumb(img.url)} alt="" loading="lazy" />
+                    {i === 0 ? <span className="badge b-blue plain" style={{ position: 'absolute', left: 6, top: 6 }}>Main</span>
+                      : <button className="btn sm" style={{ left: 6, right: 'auto' }} title="Make main photo" onClick={() => makePrimary(img)}>★</button>}
+                    <button className="btn sm danger" onClick={() => removeImg(img)} aria-label="Delete photo">✕</button>
+                    {img.excluded && <span className="badge b-bad" style={{ position: 'absolute', left: 6, bottom: 6 }}>Not sent</span>}
+                  </div>
+                  <div className="row" style={{ gap: 4 }}>
+                    <select className="select" style={{ flex: 1, minWidth: 0, padding: '4px 6px', fontSize: 12 }} value={img.angle || ''} aria-label="Photo angle"
+                      onChange={(e) => setImage(img, { angle: e.target.value || null })}>
+                      <option value="">Angle…</option>
+                      {ANGLES.map((a) => <option key={a} value={a}>{a}</option>)}
+                    </select>
+                    <button className="btn sm" title={img.excluded ? 'Send this photo to customers again' : 'Do not send this photo automatically (another item, a repeat, a bad shot)'}
+                      onClick={() => setImage(img, { excluded: !img.excluded })}>{img.excluded ? '↺' : '🚫'}</button>
+                  </div>
                 </div>
               ))}
             </div>
+            {angleSug && (
+              <div className="ai-panel stack">
+                <h3>✨ Suggested photo angles</h3>
+                <div className="table-wrap"><table><tbody>
+                  {angleSug.map((sg) => {
+                    const img = p.images.find((x) => x.id === sg.image_id);
+                    return (
+                      <tr key={sg.image_id}>
+                        <td style={{ width: 56 }}>{img && <img src={thumb(img.url)} alt="" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 6 }} />}</td>
+                        <td><strong>{sg.angle || '—'}</strong>{img?.angle && img.angle !== sg.angle && <span className="faint small"> (now: {img.angle})</span>}</td>
+                        <td className="small">
+                          {sg.shows_this_product === false && <span className="badge b-bad plain">Looks like another item</span>}
+                          {sg.duplicate_of_image_id && <span className="badge b-warn plain">Repeat of another photo</span>}
+                          {sg.note && <div className="faint">{sg.note}</div>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody></table></div>
+                <p className="faint small">AI suggestions — check them first. Photos flagged as another item or a repeat are set to “not sent”; nothing is deleted.</p>
+                <div className="row"><button className="btn primary" disabled={!!busy} onClick={applyAngles}>{busy === 'angles' ? 'Saving…' : 'Apply suggestions'}</button><button className="btn" onClick={() => setAngleSug(null)}>Dismiss</button></div>
+              </div>
+            )}
             <div className="row wrap">
               <label className={`btn ${busy === 'photos' ? 'disabled' : ''}`}>
                 {busy === 'photos' ? 'Uploading…' : '📤 Upload photos'}

@@ -16,22 +16,49 @@ export const dateTime = (d) =>
 
 export const phone = (wa) => (/^92\d{10}$/.test(wa || '') ? `+92 ${wa.slice(2, 5)} ${wa.slice(5)}` : wa ? `+${wa}` : '—');
 
+// The 15 order statuses of the advance-payment workflow (same order as the backend).
 export const STATUS_LABELS = {
-  pending_confirmation: 'Pending confirmation',
-  confirmed: 'Confirmed',
-  processing: 'Processing',
+  new_inquiry: 'New inquiry',
+  product_selected: 'Product selected',
+  details_pending: 'Customer details pending',
+  payment_pending: 'Payment pending',
+  payment_verification: 'Payment verification',
+  payment_verified: 'Payment verified',
+  summary_sent: 'Order summary sent',
+  awaiting_approval: 'Awaiting customer approval',
+  confirmed: 'Order confirmed',
+  preparing_dispatch: 'Preparing dispatch',
   dispatched: 'Dispatched',
+  in_transit: 'In transit',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
+  returned: 'Returned',
 };
 
-export const NEXT_STATUSES = {
-  pending_confirmation: ['confirmed', 'cancelled'],
-  confirmed: ['processing', 'dispatched', 'cancelled'],
-  processing: ['dispatched', 'cancelled'],
-  dispatched: ['delivered', 'cancelled'],
-  delivered: [],
-  cancelled: [],
+/** Groups shown as tabs on the Orders page (match ORDER_GROUPS on the server). */
+export const ORDER_GROUPS = [
+  { key: '', label: 'All' },
+  { key: 'open', label: 'In progress', hint: 'Not confirmed yet' },
+  { key: 'payments', label: 'Payments', hint: 'Waiting for the advance or for verification' },
+  { key: 'approval', label: 'Customer approval', hint: 'Payment verified, summary sent' },
+  { key: 'dispatch', label: 'To dispatch', hint: 'Confirmed by the customer' },
+  { key: 'shipping', label: 'Shipping' },
+  { key: 'done', label: 'Closed' },
+];
+
+/** Status of the advance payment record (payments.status). */
+export const ADVANCE_LABELS = {
+  awaiting_proof: 'Waiting for the advance',
+  submitted: 'Proof received — verify',
+  verified: 'Advance verified',
+  rejected: 'Advance rejected',
 };
+
+export const LANGUAGE_NAMES = {
+  en: 'English', ur: 'Urdu', roman_urdu: 'Roman Urdu', hi: 'Hindi', ps: 'Pashto', fa: 'Persian', brh: 'Brahui', unknown: 'Unknown', unclear: 'Unclear',
+};
+
+/** Permission checks for hiding controls (the server enforces the same rules). */
+export const can = (admin, ...perms) => admin?.role === 'owner' || perms.some((p) => (admin?.permissions || []).includes(p));
 
 export const customerName = (c) => c?.name || c?.profile_name || phone(c?.wa_id);

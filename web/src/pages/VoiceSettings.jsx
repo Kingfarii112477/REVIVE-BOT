@@ -1,0 +1,200 @@
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api.js';
+import { useApi } from '../lib/hooks.js';
+import { useCan } from '../lib/admin.js';
+import { useSettings } from '../lib/useSettings.js';
+import { dateTime, LANGUAGE_NAMES } from '../lib/format.js';
+import { Badge, ErrorBox, Field, PageHead, Segmented, Spinner, Switch, useToast } from '../components/ui.jsx';
+
+const KEYS = ['voice_enabled', 'voice_transcribe_incoming', 'voice_reply_mode', 'voice_reply_when', 'voice_gender', 'voice_name',
+  'voice_language_mode', 'voice_preferred_language', 'voice_accent', 'voice_speed', 'voice_pitch', 'voice_style', 'voice_response_length',
+  'voice_tts_model', 'voice_stt_model'];
+
+export default function VoiceSettings() {
+  const s = useSettings(KEYS);
+  const voice = useApi('/voice');
+  const canEdit = useCan('voice_settings');
+  if (voice.error) return <ErrorBox error={voice.error} />;
+  if (!s.loaded || !voice.data) return <Spinner />;
+  const d = s.draft;
+  const v = voice.data;
+  const set = (k) => (val) => s.set(k, val);
+  const save = async () => { await s.save(); voice.reload(); };
+  const ready = (code) => readiness(v.tests[code], v.tts_models).ready;
+  const readyList = v.languages.filter((l) => ready(l.code));
+
+  return (
+    <>
+      <PageHead title="Voice agent" sub="Understands customer voice notes and can answer with WhatsApp voice notes.">
+        {canEdit && <button className="btn primary" disabled={!s.dirty || s.saving} onClick={save}>{s.saving ? 'Saving…' : 'Save changes'}</button>}
+      </PageHead>
+      <div className="stack">
+        <div className="card">
+          <div className="row wrap">
+            <Badge tone={v.gemini_configured ? 'good' : 'bad'}>{v.gemini_configured ? 'Gemini connected' : 'Gemini key missing'}</Badge>
+            <Badge tone={v.whatsapp_configured ? 'good' : 'bad'}>{v.whatsapp_configured ? 'WhatsApp connected' : 'WhatsApp not configured'}</Badge>
+            <Badge tone={v.encoder?.ok ? 'good' : 'bad'}>{v.encoder?.ok ? `Voice-note encoder: ${v.encoder.engine}` : `Voice-note encoder unavailable: ${v.encoder?.error}`}</Badge>
+            <span className="faint small">Speech: {v.tts_models.join(' → ')} · Transcription: {v.stt_model}</span>
+          </div>
+          <p className="faint small" style={{ marginTop: 8 }}>
+            Payment details, order summaries and confirmations always go as text. Orders and payments are never confirmed from a voice note.
+            Voice replies are sent only in languages that passed the test below with the current speech model.
+          </p>
+        </div>
+
+        {!canEdit && <div className="alert info">You can view these settings. Changing them needs the “voice settings” permission.</div>}
+        <fieldset disabled={!canEdit} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+          <div className="card stack">
+            <h2>Voice notes</h2>
+            <Switch checked={d.voice_transcribe_incoming} onChange={set('voice_transcribe_incoming')} label="Transcribe customer voice notes (the AI reads them like text)" />
+            <Switch checked={d.voice_enabled} onChange={set('voice_enabled')} label="Send voice replies" />
+            <div className="form-grid wide">
+              <Field label="Reply as">
+                <Segmented value={d.voice_reply_mode} onChange={set('voice_reply_mode')}
+                  options={[{ value: 'text', label: 'Text only' }, { value: 'voice', label: 'Voice only' }, { value: 'text_voice', label: 'Text + Voice' }]} />
+              </Field>
+              <Field label="Send voice" hint="Typed messages are normally answered in text.">
+                <Segmented value={d.voice_reply_when} onChange={set('voice_reply_when')}
+                  options={[{ value: 'customer_voice', label: 'When the customer sends voice' }, { value: 'always', label: 'Always' }]} />
+              </Field>
+              <Field label="Reply length" hint="Longer answers (lists, prices of many shoes) stay text.">
+                <Segmented value={d.voice_response_length} onChange={set('voice_response_length')}
+                  options={[{ value: 'short', label: 'Short (≈20 s)' }, { value: 'medium', label: 'Medium (≈40 s)' }]} />
+              </Field>
+            </div>
+            {d.voice_enabled && readyList.length === 0 && (
+              <div className="alert warn">No language has passed the voice test yet, so no voice replies will be sent. Save, then run Test voice below.</div>
+            )}
+          </div>
+
+          <div className="card stack">
+            <h2>Voice</h2>
+            <div className="form-grid wide">
+              <Field label="Voice gender">
+                <Segmented value={d.voice_gender} onChange={(g) => { s.set('voice_gender', g); s.set('voice_name', ''); }}
+                  options={[{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }]} />
+              </Field>
+              <Field label="Voice" hint="Gemini's built-in synthetic voices. They do not imitate real people.">
+                <select className="select" value={d.voice_name} onChange={(e) => s.set('voice_name', e.target.value)}>
+                  <option value="">Default ({d.voice_gender === 'male' ? 'Charon' : 'Kore'})</option>
+                  {v.voices[d.voice_gender].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </Field>
+              <Field label="Language" hint="Auto answers in the language the customer used.">
+                <Segmented value={d.voice_language_mode} onChange={set('voice_language_mode')}
+                  options={[{ value: 'auto', label: "Customer's language" }, { value: 'fixed', label: 'Always one language' }]} />
+              </Field>
+              <Field label={d.voice_language_mode === 'fixed' ? 'Voice language' : 'Fallback language'}>
+                <select className="select" value={d.voice_preferred_language} onChange={(e) => s.set('voice_preferred_language', e.target.value)}>
+                  {v.languages.map((l) => <option key={l.code} value={l.code}>{l.name}{ready(l.code) ? '' : ' (not tested)'}</option>)}
+                </select>
+              </Field>
+              <Field label="Accent style" hint="An instruction to the voice model, not a separate voice. Listen to the test to judge it.">
+                <Segmented value={d.voice_accent} onChange={set('voice_accent')} options={[{ value: 'pakistani', label: 'Pakistani' }, { value: 'neutral', label: 'Neutral' }]} />
+              </Field>
+              <Field label="Speaking style">
+                <Segmented value={d.voice_style} onChange={set('voice_style')}
+                  options={[{ value: 'conversational', label: 'Natural' }, { value: 'clear', label: 'Clear' }, { value: 'expressive', label: 'Expressive' }]} />
+              </Field>
+              <Field label="Speed">
+                <Segmented value={d.voice_speed} onChange={set('voice_speed')} options={[{ value: 'slow', label: 'Slow' }, { value: 'normal', label: 'Normal' }, { value: 'fast', label: 'Fast' }]} />
+              </Field>
+              <Field label="Pitch">
+                <Segmented value={d.voice_pitch} onChange={set('voice_pitch')} options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]} />
+              </Field>
+            </div>
+            <details>
+              <summary className="small muted" style={{ cursor: 'pointer' }}>Models (advanced)</summary>
+              <div className="form-grid" style={{ marginTop: 8 }}>
+                <Field label="Speech model" hint="Empty = server default. Changing it means every language must be tested again.">
+                  <input className="input mono" value={d.voice_tts_model} onChange={(e) => s.set('voice_tts_model', e.target.value.trim())} placeholder={v.tts_models[0]} />
+                </Field>
+                <Field label="Transcription model" hint="Empty = the chat model.">
+                  <input className="input mono" value={d.voice_stt_model} onChange={(e) => s.set('voice_stt_model', e.target.value.trim())} placeholder={v.stt_model} />
+                </Field>
+              </div>
+            </details>
+          </div>
+        </fieldset>
+
+        <LanguageTests v={v} dirty={s.dirty} canEdit={canEdit} onTested={voice.reload} />
+      </div>
+    </>
+  );
+}
+
+function readiness(test, models) {
+  if (!test) return { ready: false, tone: 'gray', label: 'Not tested' };
+  if (test.status === 'passed' && !models.includes(test.tts_model)) return { ready: false, tone: 'warn', label: 'Passed with another model — test again' };
+  if (test.status === 'passed') return { ready: true, tone: 'good', label: 'Ready for voice replies' };
+  if (test.status === 'partial') return { ready: false, tone: 'warn', label: 'Partly understood — not used' };
+  return { ready: false, tone: 'bad', label: 'Failed — not used' };
+}
+
+function LanguageTests({ v, dirty, canEdit, onTested }) {
+  return (
+    <div className="card">
+      <h2>Test voice per language</h2>
+      <p className="faint small" style={{ margin: '4px 0 8px' }}>
+        Each test speaks a sentence with your saved voice, turns it into a WhatsApp voice note, transcribes it again and compares.
+        A language is used for voice replies only when the test passes. Each test uses one speech request from your Gemini quota (the free tier allows only a few a day).
+      </p>
+      {dirty && <div className="alert info" style={{ marginBottom: 8 }}>Save your changes first — tests use the saved voice settings.</div>}
+      {v.languages.map((l) => <LangRow key={l.code} lang={l} test={v.tests[l.code]} models={v.tts_models} disabled={dirty || !canEdit || !v.gemini_configured} onTested={onTested} />)}
+      <p className="faint small" style={{ marginTop: 8 }}>
+        Transcription of customer voice notes works for more languages than speech. Customers who write in Roman Urdu are answered in Urdu speech.
+      </p>
+    </div>
+  );
+}
+
+function LangRow({ lang, test, models, disabled, onTested }) {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [audio, setAudio] = useState(null);
+  const r = readiness(test, models);
+  const needsText = !lang.sample;
+  useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); }, [audio]);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post('/voice/test', { language: lang.code, ...(text.trim() ? { text: text.trim() } : {}) });
+      if (res.audio_wav_base64) {
+        // A blob: URL (allowed by the page's security policy, unlike data: audio).
+        const bytes = Uint8Array.from(atob(res.audio_wav_base64), (ch) => ch.charCodeAt(0));
+        setAudio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+      }
+      toast(`${lang.name}: ${res.status}${res.error ? ` (${res.error})` : ''}`, res.status === 'passed' ? 'ok' : 'err');
+      onTested();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="lang-row">
+      <div>
+        <strong>{lang.name}</strong> <span className="muted">{lang.native !== lang.name ? lang.native : ''}</span>
+        <div><Badge tone={r.tone} plain>{r.label}</Badge></div>
+      </div>
+      <div className="small">
+        {test ? (
+          <>
+            <div>{test.similarity != null ? `Match ${Math.round(Number(test.similarity) * 100)}%` : '—'}{test.detected_language ? ` · heard as ${LANGUAGE_NAMES[test.detected_language] || test.detected_language}` : ''}</div>
+            <div className="faint">{dateTime(test.tested_at)} · {test.voice_name} · {test.tts_model || '—'}</div>
+          </>
+        ) : <span className="faint">—</span>}
+      </div>
+      <div className="small lang-detail">
+        {needsText && <input className="input" placeholder={`Sentence written by a native ${lang.name} speaker`} value={text} onChange={(e) => setText(e.target.value)} />}
+        {!needsText && <div className="faint" dir="auto">“{test?.sample_text || lang.sample}”</div>}
+        {test?.transcript && <div dir="auto">Heard: “{test.transcript}”</div>}
+        {test?.error && <div style={{ color: '#fca5a5' }}>{test.error}</div>}
+        {audio && <audio controls src={audio} />}
+      </div>
+      <button className="btn sm" disabled={disabled || busy || (needsText && !text.trim())} onClick={run}>{busy ? 'Testing…' : 'Test voice'}</button>
+    </div>
+  );
+}

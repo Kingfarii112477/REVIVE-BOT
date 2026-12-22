@@ -75,7 +75,7 @@ describe('human handover', () => {
     const { rows: [h] } = await t.pool.query('select * from human_handover');
     assert.equal(h.category, 'payment_dispute');
     assert.equal(h.triggered_by, 'ai');
-    assert.match(h.reason, /RV-1001/);
+    assert.match(h.reason, /ORD-1001/);
 
     // In human mode the AI stays silent, but the screenshot is still fingerprinted and queued for the team.
     const sentBefore = t.mocks.graph.sent.length;
