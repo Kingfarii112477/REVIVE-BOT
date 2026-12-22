@@ -16,6 +16,7 @@ import { aiRouter, marketingRouter } from './routes/ai.js';
 import { authRouter } from './routes/auth.js';
 import { inventoryRouter } from './routes/inventory.js';
 import { legalRouter } from './routes/legal.js';
+import { socialRouter } from './routes/social.js';
 import { webhookRouter } from './webhook/router.js';
 import crypto from 'node:crypto';
 
@@ -79,6 +80,7 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   app.use('/api/ai', aiLimiter, aiRouter);
   app.use('/api/marketing/generate', aiLimiter);
   app.use('/api/marketing', marketingRouter);
+  app.use('/api/social', socialRouter);
   app.use('/api', adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 

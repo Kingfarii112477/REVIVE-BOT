@@ -37,6 +37,13 @@ export const config = {
     timeoutMs: int(env.GEMINI_TIMEOUT_MS, 30000),
   },
 
+  meta: {
+    appId: env.META_APP_ID || '',
+    dialogBase: (env.META_DIALOG_BASE || 'https://www.facebook.com').replace(/\/$/, ''),
+  },
+  // Netlify sets URL to the site's main address; Facebook Login must return to exactly this address.
+  publicUrl: (env.PUBLIC_URL || (env.NETLIFY ? env.URL : '') || '').replace(/\/$/, ''),
+
   whatsapp: {
     accessToken: env.WHATSAPP_ACCESS_TOKEN || '',
     phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID || '',

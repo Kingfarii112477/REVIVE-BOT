@@ -157,3 +157,24 @@ test("bundle discount: the owner's percentage, capped by the minimum profit marg
   assert.equal(bundleOffer(two, { ...S, bundle_enabled: false }).reason, 'off');
   assert.equal(bundleOffer(two, { ...S, min_profit_margin_percent: 50 }).discount, 0, '50% margin: no room at a 50% margin');
 });
+
+test('captionFacts: price and sizes the owner wrote in a social media caption', async () => {
+  const { captionFacts } = await import('../src/services/social.js');
+  const { open, seal } = await import('../src/lib/secretBox.js');
+  const cases = [
+    ['Nike AF1 size 42 price 6500', 6500, ['42']],
+    ['Rs 5,500/- UK 8', 5500, ['UK 8']],
+    ['Size: UK 7, 7.5 & 8 | Price 8000', 8000, ['UK 7', 'UK 7.5', 'UK 8']],
+    ['Sizes 41 42 43 rate 4,200', 4200, ['41', '42', '43']],
+    ['Jordan 4 EU 44 PKR 12000', 12000, ['EU 44']],
+    ['قیمت: ۶۵۰۰ روپے size 9', 6500, ['9']],
+    ['Only 2 left! 1500 followers 🎉', null, []],
+    ['', null, []],
+  ];
+  for (const [caption, price, sizes] of cases) assert.deepEqual(captionFacts(caption), { price, sizes }, caption);
+  const sealed = seal('page-token-123');
+  assert.ok(!sealed.includes('page-token'));
+  assert.notEqual(seal('page-token-123'), sealed, 'a fresh IV every time');
+  assert.equal(open(sealed), 'page-token-123');
+  assert.throws(() => open(`${sealed.slice(0, -4)}AAAA`));
+});

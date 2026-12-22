@@ -12,7 +12,7 @@ export const PRODUCT_FIELDS = [
   'sku', 'name', 'brand', 'category', 'gender', 'sizes', 'condition_grade', 'description', 'price',
   'wholesale_price', 'wholesale_min_qty', 'quantity', 'low_stock_threshold', 'is_retail', 'is_wholesale', 'active',
   'model', 'shoe_type', 'color', 'material', 'origin', 'condition_notes', 'purchase_price', 'selling_points', 'tags',
-  'content', 'ai_analysis',
+  'content', 'ai_analysis', 'is_draft', 'source',
 ];
 
 /** Retail / Wholesale / Both, the owner-facing name for the is_retail + is_wholesale pair. */
@@ -41,7 +41,7 @@ export async function nextSku(client) {
 /** Values for an insert/update, with ai_reviewed_at stamped when the owner saves an AI analysis. */
 function columnsFor(data) {
   const cols = PRODUCT_FIELDS.filter((f) => data[f] !== undefined);
-  const vals = cols.map((c) => (c === 'content' || c === 'ai_analysis') && data[c] !== null ? JSON.stringify(data[c]) : data[c]);
+  const vals = cols.map((c) => (c === 'content' || c === 'ai_analysis' || c === 'source') && data[c] !== null ? JSON.stringify(data[c]) : data[c]);
   if (data.ai_analysis) {
     cols.push('ai_reviewed_at');
     vals.push(new Date());
@@ -72,7 +72,8 @@ export async function searchProducts(filters = {}) {
   if (filters.salesCategory === 'retail_only') where.push('p.is_retail and not p.is_wholesale');
   if (filters.salesCategory === 'wholesale_only') where.push('p.is_wholesale and not p.is_retail');
   if (filters.salesCategory === 'both') where.push('p.is_retail and p.is_wholesale');
-  if (filters.archivedOnly) where.push('not p.active');
+  if (filters.archivedOnly) where.push('not p.active and not p.is_draft');
+  if (filters.draftsOnly) where.push('p.is_draft');
   if (filters.missingPhotos) where.push('not exists (select 1 from product_images i where i.product_id = p.id)');
   if (filters.ids) where.push(`p.id = any(${p(filters.ids.map(Number))}::bigint[])`);
   if (filters.color) {
@@ -273,8 +274,9 @@ export function productFiltersFromQuery(q = {}) {
     inStockOnly: q.stock_status === 'available',
     purpose: ['retail', 'wholesale'].includes(q.purpose) ? q.purpose : undefined,
     salesCategory: ['retail_only', 'wholesale_only', 'both'].includes(q.sales_category) ? q.sales_category : undefined,
-    includeInactive: q.include_inactive === 'true' || view === 'archived',
+    includeInactive: q.include_inactive === 'true' || view === 'archived' || view === 'drafts',
     archivedOnly: view === 'archived',
+    draftsOnly: view === 'drafts',
     missingPhotos: q.missing_photos === 'true',
   };
 }
@@ -290,7 +292,8 @@ export async function inventoryStats() {
       count(*) filter (where active and is_retail and is_wholesale)::int as both,
       count(*) filter (where active and quantity > 0)::int as available,
       count(*) filter (where active and quantity <= 0)::int as out_of_stock,
-      count(*) filter (where not active)::int as archived,
+      count(*) filter (where not active and not is_draft)::int as archived,
+      count(*) filter (where is_draft)::int as drafts,
       count(*) filter (where active and not exists (select 1 from product_images i where i.product_id = products.id))::int as missing_photos,
       (select count(*)::int from product_images) as photos,
       (select count(*)::int from product_videos) as videos
@@ -305,7 +308,7 @@ export async function bulkUpdateProducts(ids, patch) {
   const cols = BULK_FIELDS.filter((f) => patch[f] !== undefined);
   if (!cols.length) throw new HttpError(400, 'Nothing to change');
   const r = await query(
-    `update products set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = any($1::bigint[])`,
+    `update products set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = any($1::bigint[])${patch.active === true ? ' and not is_draft' : ''}`,
     [ids, ...cols.map((c) => patch[c])],
   );
   return { updated: r.rowCount };

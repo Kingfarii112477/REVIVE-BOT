@@ -22,6 +22,7 @@ import AutomationSettings from './pages/AutomationSettings.jsx';
 import WhatsAppSettings from './pages/WhatsAppSettings.jsx';
 import PaymentSettings from './pages/PaymentSettings.jsx';
 import VoiceSettings from './pages/VoiceSettings.jsx';
+import SocialMedia from './pages/SocialMedia.jsx';
 import Team from './pages/Team.jsx';
 import { AdminContext } from './lib/admin.js';
 
@@ -48,7 +49,9 @@ export default function App() {
         <Route path="products" element={<Products key="all" view="all" />} />
         <Route path="products/retail" element={<Products key="retail" view="retail" />} />
         <Route path="products/wholesale" element={<Products key="wholesale" view="wholesale" />} />
+        <Route path="products/drafts" element={<Products key="drafts" view="drafts" />} />
         <Route path="products/archived" element={<Products key="archived" view="archived" />} />
+        <Route path="social" element={<SocialMedia />} />
         <Route path="inventory/import" element={<ImportCsv />} />
         <Route path="ai/analyzer" element={<ImageAnalyzer />} />
         <Route path="marketing" element={<Marketing />} />

@@ -84,3 +84,27 @@ export function signVideoUpload({ eager }) {
 }
 
 export const videoFolder = () => `${config.cloudinary.folder}/videos`;
+
+/**
+ * Store a video that is already online (a social media post): Cloudinary downloads it itself,
+ * so the file never passes through this server.
+ */
+export async function uploadVideoFromUrl(sourceUrl) {
+  if (!isCloudinaryConfigured()) throw new ExternalApiError('Cloudinary', 0, 'Cloudinary credentials are not configured');
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = videoFolder();
+  const form = new FormData();
+  form.append('file', sourceUrl);
+  form.append('api_key', config.cloudinary.apiKey);
+  form.append('timestamp', String(timestamp));
+  form.append('folder', folder);
+  form.append('signature', sign({ folder, timestamp }));
+  const data = await call('/video/upload', form);
+  return {
+    url: data.secure_url,
+    publicId: data.public_id,
+    thumbnailUrl: data.secure_url ? data.secure_url.replace(/\.[a-z0-9]+$/i, '.jpg') : null,
+    duration: data.duration ?? null,
+    bytes: data.bytes ?? null,
+  };
+}

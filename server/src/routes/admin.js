@@ -19,6 +19,7 @@ import {
   deleteImage, deleteMedia, isCloudinaryConfigured, signVideoUpload, uploadImage, videoFolder,
 } from '../services/cloudinary.js';
 import { cloudinaryVideoUrls, VIDEO_FORMATS, VIDEO_TRANSFORMATION } from '../lib/media.js';
+import { publishDraft } from './social.js';
 import { productPatchSchema, productSchema } from '../services/productSchema.js';
 import { getCustomer, listCustomers, updateCustomer, within24hWindow } from '../services/customers.js';
 import { activateHandover, listHandovers, resolveHandover } from '../services/handover.js';
@@ -85,7 +86,14 @@ adminRouter.patch('/products/:id', requirePermission('inventory', 'pricing'), as
   const otherChange = Object.keys(data).some((k) => !PRICE_FIELDS.includes(k));
   if (priceChange) assertPermission(req.admin, 'pricing', 'change prices');
   if (otherChange) assertPermission(req.admin, 'inventory', 'edit products');
+  if (data.active === true) {
+    const cur = await one('select is_draft from products where id = $1', [id(req.params.id)]);
+    if (cur?.is_draft) throw new HttpError(400, 'This is a draft: use Publish to make it live.');
+  }
   res.json(await updateProduct(id(req.params.id), data));
+}));
+adminRouter.post('/products/:id/publish', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  res.json(await publishDraft(id(req.params.id)));
 }));
 adminRouter.delete('/products/:id', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const r = await deleteProduct(id(req.params.id));

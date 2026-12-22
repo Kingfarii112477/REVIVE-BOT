@@ -19,6 +19,7 @@ const NAV = [
   { to: '/products/wholesale', label: 'Wholesale inventory', icon: '🏬' },
   { to: '/inventory/import', label: 'Bulk CSV import', icon: '⬆', perm: ['inventory'] },
   { to: '/media', label: 'Product media library', icon: '🖼️', perm: ['inventory'] },
+  { to: '/social', label: 'Social media import', icon: '📲', perm: ['inventory'] },
   { section: 'AI studio', perm: ['inventory'] },
   { to: '/ai/analyzer', label: 'AI image analyzer', icon: '📸', perm: ['inventory'] },
   { to: '/marketing', label: 'Marketing agent', icon: '📣', perm: ['inventory'] },

@@ -36,6 +36,7 @@ There is no WhatsApp Web scraping or QR-code automation.
 | **Dashboard** | Overview KPIs, live chat inbox with reply/takeover and voice notes, AI conversations with summaries, handover queue, orders and payment verification, wholesale leads, product inventory with Cloudinary uploads, customer CRM, sales analytics (funnel, payments, languages, voice, errors), team, and payment, voice, AI, automation and WhatsApp settings including a connection test, template list and error log. Works on Android phones and desktops. |
 | **Inventory** | Retail, Wholesale or Both per product, with separate retail and wholesale prices and filtered views. Bulk CSV import with templates, column mapping, preview, duplicate/invalid-row detection, inline fixes, batched import with progress and an error report. CSV export, bulk edit and confirmed bulk delete. |
 | **AI studio** | AI image analyzer: Gemini reads 1-6 photos and drafts the title, description, selling points, retail/wholesale copy, tags and keywords, with confidence levels and warnings. Nothing is saved without the owner. Marketing agent: Facebook, Instagram and WhatsApp posts, ads, engagement posts and video scripts in English, Urdu or Roman Urdu, written only from in-stock products, with price and stock checks. |
+| **Social import** | Connect a Facebook Page and its Instagram account (official Graph API, Facebook Login). Photos and videos of new posts, and of the last 30 days, are saved to the media library. The AI turns each shoe post into a **draft** product; price and size come only from the caption, never from photos. The same post on both networks becomes one draft. Drafts stay hidden until the owner adds what's missing and publishes. See [Social media import](docs/SOCIAL_IMPORT.md). |
 | **Media** | Several photos per product with a main photo. Videos upload directly from the browser to Cloudinary, and WhatsApp gets an MP4 copy. Media library. The WhatsApp AI sends real photos and videos of matching pairs and suggests alternatives when nothing matches. |
 | **Security** | Secrets live only on the server. Signed webhooks. bcrypt passwords and httpOnly JWT session cookies. CSRF header check. Rate limits on login, API and webhook. Helmet with CSP. Zod validation everywhere. Row Level Security on every table, so Supabase's public `anon` key can't read data. Errors are logged to the database. |
 
@@ -105,6 +106,7 @@ To receive real WhatsApp messages on your laptop you need a public HTTPS URL, e.
 4. **[Inventory, AI & marketing](docs/INVENTORY_AI.md)**: CSV columns, the photo analyzer, the marketing agent and product videos.
 5. **[Orders, payments & team](docs/ORDERS_PAYMENTS.md)**: the order workflow, verifying payments, payment settings and permissions.
 6. **[Voice agent](docs/VOICE.md)**: voice notes, voice replies, language test results, costs and alternatives.
+7. **[Social media import](docs/SOCIAL_IMPORT.md)**: connecting Facebook and Instagram, how posts become draft products, and publishing them.
 
 ## Environment variables
 

@@ -13,6 +13,7 @@ const VIEWS = {
   all: { label: 'All inventory', title: 'Inventory', sub: 'Every product the AI can sell. Keep sizes, prices and stock accurate.' },
   retail: { label: 'Retail', title: 'Retail inventory', sub: 'Single pairs for individual customers (includes products sold both ways).' },
   wholesale: { label: 'Wholesale', title: 'Wholesale inventory', sub: 'Bulk stock for resellers and shops (includes products sold both ways).' },
+  drafts: { label: '📲 Social drafts', title: 'Drafts from Facebook & Instagram', sub: 'The AI made these from your posts. Check price, size and stock, then publish. Customers never see drafts.' },
   archived: { label: 'Hidden & archived', title: 'Hidden & archived products', sub: 'Not offered by the WhatsApp AI or the marketing agent. Restore them any time.' },
 };
 const PAGE = 50;
@@ -30,7 +31,7 @@ export default function Products({ view = 'all' }) {
 
   const filters = useMemo(() => ({
     ...f,
-    view: view === 'archived' ? 'archived' : '',
+    view: view === 'archived' || view === 'drafts' ? view : '',
     purpose: view === 'retail' || view === 'wholesale' ? view : '',
   }), [f, view]);
   const { data, error, reload } = useApi(`/products${qs({ ...filters, limit: PAGE, offset: page * PAGE })}`, { deps: [JSON.stringify(filters), page] });
@@ -81,7 +82,7 @@ export default function Products({ view = 'all' }) {
   };
 
   const v = VIEWS[view];
-  const count = { all: stats?.active, retail: stats?.retail, wholesale: stats?.wholesale, archived: stats?.archived };
+  const count = { all: stats?.active, retail: stats?.retail, wholesale: stats?.wholesale, drafts: stats?.drafts, archived: stats?.archived };
   const priceCell = (p) => (
     <>
       {p.is_retail && <div className="nowrap">{pkr(p.price)}{p.price == null && <span className="small" style={{ color: 'var(--warn)' }}> not set</span>}</div>}
@@ -129,7 +130,7 @@ export default function Products({ view = 'all' }) {
       <div className="card pad0">
         {!data ? <div style={{ padding: 14 }}><Skeleton rows={5} /></div> : data.items.length === 0 ? (
           <Empty icon="👟">
-            {view === 'archived' ? 'No archived products.' : <>No products here yet.<br />
+            {view === 'archived' ? 'No archived products.' : view === 'drafts' ? <>No drafts. <Link to="/social">Connect Facebook & Instagram</Link> and new posts become drafts here.</> : <>No products here yet.<br />
               <span className="row wrap" style={{ justifyContent: 'center', marginTop: 10 }}>
                 <button className="btn primary sm" onClick={newProduct}>+ Add product</button>
                 <Link className="btn sm" to="/ai/analyzer">📸 From photos</Link>
@@ -152,7 +153,7 @@ export default function Products({ view = 'all' }) {
                     <td><strong>{p.name}</strong>
                       <div className="faint small"><span className="mono">{p.sku}</span>{p.brand ? ` · ${p.brand}` : ''}{p.color ? ` · ${p.color}` : ''}{p.category ? ` · ${p.category}` : ''}</div>
                       <div className="row" style={{ gap: 4, marginTop: 2 }}>
-                        {!p.active && <Badge tone="gray" plain>hidden</Badge>}
+                        {p.is_draft ? <Badge tone="warn" plain>draft</Badge> : !p.active && <Badge tone="gray" plain>hidden</Badge>}
                         {p.videos?.length > 0 && <Badge tone="violet" plain>🎥 video</Badge>}
                         {!p.images.length && <Badge tone="warn" plain>no photo</Badge>}
                       </div></td>
@@ -198,7 +199,7 @@ export default function Products({ view = 'all' }) {
           {data && data.total > selected.size && <button className="btn ghost sm" onClick={selectAllMatching}>Select all {data.total}</button>}
           <span className="grow" />
           {view === 'archived' ? <button className="btn sm" onClick={restore}>Restore</button>
-            : <button className="btn sm" onClick={() => setBulkEdit(true)}>✎ Edit</button>}
+            : view === 'drafts' ? null : <button className="btn sm" onClick={() => setBulkEdit(true)}>✎ Edit</button>}
           <button className="btn sm danger" onClick={() => setBulkDelete(true)}>Delete</button>
           <button className="btn ghost sm" onClick={() => setSelected(new Set())}>Clear</button>
         </div>

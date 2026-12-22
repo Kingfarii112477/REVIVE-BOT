@@ -40,6 +40,18 @@ export async function startMocks() {
     const bin = await readBody(req, { binary: true });
     const raw = bin.toString('utf8');
     res.setHeader('content-type', 'application/json');
+    // A test can answer requests itself (e.g. Facebook / Instagram Graph calls): return undefined to fall through.
+    if (graph.handler) {
+      const r = await graph.handler(req, new URL(req.url, 'http://mock'), raw);
+      if (r !== undefined) {
+        res.statusCode = r.status || 200;
+        if (r.body !== undefined) {
+          res.setHeader('content-type', r.type || 'application/octet-stream');
+          return res.end(r.body);
+        }
+        return res.end(JSON.stringify(r.json ?? r));
+      }
+    }
     // Media upload (multipart) for outgoing voice notes.
     if (req.method === 'POST' && req.url.endsWith('/media')) {
       if (req.headers.authorization !== 'Bearer test-wa-token') {
@@ -211,6 +223,7 @@ export async function setupApp({ extraEnv } = {}) {
     mocks.graph.uploads.length = 0;
     mocks.graph.media = {};
     mocks.graph.failUpload = 0;
+    mocks.graph.handler = null;
     mocks.gemini.tts.length = 0;
     mocks.gemini.ttsFail.length = 0;
     mocks.gemini.ttsAudio = null;
@@ -273,8 +286,8 @@ export async function setupApp({ extraEnv } = {}) {
       return { status: r.status, data };
     };
     /** Raw request with the session (multipart uploads, CSV downloads). */
-    api.raw = (method, path, body, headers = {}) => fetch(`${base}${path}`, {
-      method, headers: { cookie, 'x-revive-admin': '1', ...headers }, body,
+    api.raw = (method, path, body, headers = {}, extra = {}) => fetch(`${base}${path}`, {
+      method, headers: { cookie, 'x-revive-admin': '1', ...headers }, body, ...extra,
     });
     return api;
   }

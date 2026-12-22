@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { compressAll, duration, fileSize, thumb, uploadProductVideo } from '../lib/media.js';
 import { AiSuggestion, applySuggestion } from './AiSuggestion.jsx';
-import { ConfirmDialog, Field, Modal, Progress, Segmented, Switch, useToast } from './ui.jsx';
+import { Badge, ConfirmDialog, Field, Modal, Progress, Segmented, Switch, useToast } from './ui.jsx';
 
 export const BLANK_PRODUCT = {
   sku: '', name: '', brand: '', model: '', category: '', shoe_type: '', gender: '', sizes: [], color: '', material: '', origin: '',
@@ -51,8 +51,8 @@ export function ProductEditor({ initial, onClose, startTab }) {
   const setContent = (k, v) => setP((x) => ({ ...x, content: { ...x.content, [k]: v } }));
   const fromServer = (saved) => setP((x) => ({ ...toForm(saved), content: saved.content || x.content }));
 
-  const save = async () => {
-    setBusy('save');
+  const save = async ({ publish = false } = {}) => {
+    setBusy(publish ? 'publish' : 'save');
     try {
       const body = {
         ...(p.sku ? { sku: p.sku } : {}),
@@ -62,14 +62,26 @@ export function ProductEditor({ initial, onClose, startTab }) {
         condition_grade: p.condition_grade || 'A-grade', condition_notes: textOrNull(p.condition_notes), description: textOrNull(p.description),
         price: numOrNull(p.price), wholesale_price: numOrNull(p.wholesale_price), wholesale_min_qty: numOrNull(p.wholesale_min_qty),
         purchase_price: numOrNull(p.purchase_price), quantity: Number(p.quantity) || 0, low_stock_threshold: Number(p.low_stock_threshold) || 0,
-        is_retail: p.is_retail, is_wholesale: p.is_wholesale, active: p.active,
+        is_retail: p.is_retail, is_wholesale: p.is_wholesale, ...(p.is_draft ? {} : { active: p.active }),
         selling_points: p.pointsText.split('\n').map((s) => s.trim()).filter(Boolean),
         tags: p.tagsText.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
         content: Object.fromEntries(Object.entries(p.content || {}).map(([k, v]) => [k, typeof v === 'string' ? textOrNull(v) : v])),
         ...(p.ai_analysis && p.ai_analysis !== initial.ai_analysis ? { ai_analysis: p.ai_analysis } : {}),
       };
-      const saved = isNew ? await api.post('/products', body) : await api.patch(`/products/${p.id}`, body);
+      let saved = isNew ? await api.post('/products', body) : await api.patch(`/products/${p.id}`, body);
       setChanged(true);
+      if (publish) {
+        try {
+          saved = await api.post(`/products/${p.id}/publish`);
+        } catch (e) {
+          fromServer(saved);
+          toast(`Saved, not published yet: ${e.message}`, 'err');
+          return;
+        }
+        toast('Published: the AI can sell it now');
+        onClose(true);
+        return;
+      }
       if (isNew) {
         fromServer(saved);
         toast(`Saved as ${saved.sku}. Now add photos.`);
@@ -259,13 +271,18 @@ export function ProductEditor({ initial, onClose, startTab }) {
           <button className="btn" onClick={() => navigate(`/marketing?product=${p.id}`)}>📣 Marketing post</button>
         )}
         <button className="btn" onClick={() => onClose(changed)}>Close</button>
-        <button className="btn primary" disabled={!!busy || !p.name} onClick={save}>{busy === 'save' ? 'Saving…' : isNew ? 'Save product' : 'Save'}</button>
+        <button className={`btn ${p.is_draft ? '' : 'primary'}`} disabled={!!busy || !p.name} onClick={() => save()}>{busy === 'save' ? 'Saving…' : isNew ? 'Save product' : p.is_draft ? 'Save draft' : 'Save'}</button>
+        {p.is_draft && (
+          <button className="btn primary" disabled={!!busy || !p.name} onClick={() => save({ publish: true })}>{busy === 'publish' ? 'Publishing…' : '✓ Save & publish'}</button>
+        )}
       </>}>
       <div className="stack">
         <div className="spread wrap">
           <Segmented value={sales} onChange={(c) => setP((x) => ({ ...x, ...flags(c) }))} options={SALES} />
-          <Switch checked={p.active} onChange={(v) => set('active', v)} label={p.active ? 'Published: AI can sell it' : 'Hidden from the AI'} />
+          {p.is_draft ? <Badge tone="warn">Draft: not live yet</Badge>
+            : <Switch checked={p.active} onChange={(v) => set('active', v)} label={p.active ? 'Published: AI can sell it' : 'Hidden from the AI'} />}
         </div>
+        {p.is_draft && <DraftSource source={p.source} />}
         <div className="tabs">
           {TABS.map(([k, label]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>)}
         </div>
@@ -432,5 +449,27 @@ export function ProductEditor({ initial, onClose, startTab }) {
         </ConfirmDialog>
       )}
     </Modal>
+  );
+}
+
+const PLATFORM = { facebook: 'Facebook', instagram: 'Instagram' };
+
+/** Where an imported draft came from, and which facts the owner still has to check. */
+function DraftSource({ source }) {
+  if (!source) return null;
+  const fc = source.from_caption || {};
+  return (
+    <div className="alert info">
+      <div>
+        Made by the AI from a {PLATFORM[source.platform] || 'social media'} post
+        {source.posted_at ? ` of ${new Date(source.posted_at).toLocaleDateString()}` : ''}
+        {source.permalink && <> · <a href={source.permalink} target="_blank" rel="noreferrer">open the post</a></>}.
+      </div>
+      <div className="small" style={{ marginTop: 4 }}>
+        {fc.price ? 'The price was read from the caption: check it. ' : 'Add the price. '}
+        {fc.sizes ? 'The sizes were read from the caption: check them. ' : 'Add the size. '}
+        Check the stock quantity and condition, then press Save & publish. Drafts are never shown to customers.
+      </div>
+    </div>
   );
 }
