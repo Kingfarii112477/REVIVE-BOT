@@ -352,6 +352,7 @@ ul.tight li { margin: 2px 0; }
 .status-invalid, .status-duplicate { color: #fca5a5; }
 tr.row-bad td { background: rgba(239, 68, 68, 0.04); }
 .spread.wrap { flex-wrap: wrap; }
+.text-warn { color: var(--warn); }
 .btn.disabled { opacity: 0.55; pointer-events: none; }
 a.stat-chip { display: block; }
 @media (max-width: 760px) {

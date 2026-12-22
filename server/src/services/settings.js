@@ -53,6 +53,10 @@ const TYPES = {
   array: ['handover_keywords', 'opt_out_keywords', 'opt_in_keywords'],
 };
 
+/** Character limits for text settings; anything not listed allows DEFAULT_TEXT_MAX. */
+export const DEFAULT_TEXT_MAX = 4000;
+export const TEXT_MAX = { ai_extra_instructions: 20000 };
+
 let cache = null;
 let cacheAt = 0;
 const CACHE_MS = 15000;
@@ -93,7 +97,8 @@ export function validateSettingsPatch(patch) {
       if (!Array.isArray(value)) errors.push(`${key} must be a list`);
       else clean[key] = value.map((v) => String(v).trim().toLowerCase()).filter(Boolean).slice(0, 50);
     } else {
-      if (typeof value !== 'string' || value.length > 4000) errors.push(`${key} must be text (max 4000 chars)`);
+      const max = TEXT_MAX[key] || DEFAULT_TEXT_MAX;
+      if (typeof value !== 'string' || value.length > max) errors.push(`${key} must be text (max ${max} chars)`);
       else clean[key] = value;
     }
   }

@@ -160,6 +160,20 @@ describe('settings & integrations', () => {
     const integ = await api('GET', '/api/integrations');
     assert.equal(integ.data.whatsapp.accessToken.includes('test-wa-token'), false, 'token is masked');
   });
+
+  test('AI extra instructions allow up to 20000 characters; other texts stay at 4000', async () => {
+    const api = await t.login();
+    const long = 'ردّ ہمیشہ مختصر رکھیں۔ Keep replies short. '.repeat(500).slice(0, 20000);
+    assert.equal(long.length, 20000);
+    const ok = await api('PATCH', '/api/settings', { ai_extra_instructions: long });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.settings.ai_extra_instructions, long, 'saved in full, Urdu included');
+    const tooLong = await api('PATCH', '/api/settings', { ai_extra_instructions: `${long}x` });
+    assert.equal(tooLong.status, 400);
+    assert.match(JSON.stringify(tooLong.data), /max 20000 chars/);
+    assert.equal((await api('PATCH', '/api/settings', { business_info: 'x'.repeat(4001) })).status, 400);
+    await api('PATCH', '/api/settings', { ai_extra_instructions: '' });
+  });
 });
 
 describe('public privacy policy', () => {

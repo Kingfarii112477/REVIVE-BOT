@@ -1,12 +1,15 @@
 import { useSettings } from '../lib/useSettings.js';
 import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
+// Must match TEXT_MAX.ai_extra_instructions in server/src/services/settings.js.
+const EXTRA_MAX = 20000;
 const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'delivery_info', 'bank_details', 'ai_extra_instructions'];
 
 export default function AISettings() {
   const s = useSettings(KEYS);
   if (!s.loaded) return <Spinner />;
   const d = s.draft;
+  const extraLen = (d.ai_extra_instructions || '').length;
   return (
     <>
       <PageHead title="AI configuration" sub="How the Gemini sales agent behaves. Product facts always come from your inventory, never from these texts.">
@@ -34,8 +37,16 @@ export default function AISettings() {
           <Field label="Bank transfer details" hint="Sent automatically after a bank-transfer order is confirmed. Leave empty to have the team share them.">
             <textarea className="textarea" rows={3} placeholder={'Bank: …\nAccount title: …\nIBAN: …'} value={d.bank_details} onChange={(e) => s.set('bank_details', e.target.value)} />
           </Field>
-          <Field label="Extra instructions for the AI" hint="e.g. current offers your team has approved, tone preferences, return policy.">
-            <textarea className="textarea" rows={5} value={d.ai_extra_instructions} onChange={(e) => s.set('ai_extra_instructions', e.target.value)} />
+          <Field
+            label="Extra instructions for the AI"
+            hint={
+              <span className="spread">
+                <span>e.g. current offers your team has approved, tone preferences, return policy.</span>
+                <span className={extraLen > EXTRA_MAX * 0.95 ? 'text-warn' : ''}>{extraLen.toLocaleString()} / {EXTRA_MAX.toLocaleString()}</span>
+              </span>
+            }
+          >
+            <textarea className="textarea" rows={10} maxLength={EXTRA_MAX} value={d.ai_extra_instructions} onChange={(e) => s.set('ai_extra_instructions', e.target.value)} />
           </Field>
         </div>
         <div className="alert info">
