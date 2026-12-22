@@ -5,7 +5,8 @@ import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
 // Must match TEXT_MAX.ai_extra_instructions in server/src/services/settings.js.
 const EXTRA_MAX = 20000;
-const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'delivery_info', 'ai_extra_instructions'];
+const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'delivery_info', 'ai_extra_instructions',
+  'bundle_enabled', 'bundle_two_pairs_percent', 'bundle_three_pairs_percent', 'min_profit_margin_percent'];
 
 export default function AISettings() {
   const s = useSettings(KEYS);
@@ -53,6 +54,26 @@ export default function AISettings() {
           >
             <textarea className="textarea" rows={10} maxLength={EXTRA_MAX} value={d.ai_extra_instructions} onChange={(e) => s.set('ai_extra_instructions', e.target.value)} />
           </Field>
+        </div>
+        <div className="card stack">
+          <h3>🎁 Bundle offer</h3>
+          <p className="muted small">
+            Customers who buy several pairs in one order get a discount on the shoes' price. The system works out the discount for each order
+            and lowers it, or gives none, when it would take the order's profit margin under your minimum. Pairs without a purchase (cost) price
+            in the inventory never get a bundle discount, because their margin can't be checked. The advance delivery charge is not discounted.
+          </p>
+          <Switch checked={d.bundle_enabled} onChange={(v) => s.set('bundle_enabled', v)} label={d.bundle_enabled ? 'Bundle offer is ON: the AI offers it' : 'Bundle offer is OFF'} />
+          <div className="form-grid">
+            <Field label="2 pairs: discount %" hint="0–30. Up to this much off the shoes' total.">
+              <input className="input" type="number" min="0" max="30" value={d.bundle_two_pairs_percent} onChange={(e) => s.set('bundle_two_pairs_percent', Number(e.target.value))} />
+            </Field>
+            <Field label="3 or more pairs: discount %" hint="0–30.">
+              <input className="input" type="number" min="0" max="30" value={d.bundle_three_pairs_percent} onChange={(e) => s.set('bundle_three_pairs_percent', Number(e.target.value))} />
+            </Field>
+            <Field label="Minimum profit margin %" hint="10–90. Margin = (price paid − purchase price) ÷ price paid.">
+              <input className="input" type="number" min="10" max="90" value={d.min_profit_margin_percent} onChange={(e) => s.set('min_profit_margin_percent', Number(e.target.value))} />
+            </Field>
+          </div>
         </div>
         <div className="alert info">
           Built-in safety rules always apply: the AI never invents prices, sizes, stock, discounts or delivery dates; never marks payments as received;

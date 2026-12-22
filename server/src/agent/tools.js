@@ -245,6 +245,7 @@ function orderView(order) {
     items: order.items.map((i) => ({ product_id: i.sku, name: i.product_name, size: i.size, quantity: i.quantity, price_pkr: Number(i.line_total) })),
     amounts: {
       product_total_pkr: Number(order.subtotal),
+      bundle_discount_pkr: Number(order.bundle_discount) || 0,
       advance_delivery_charge_pkr: Number(order.advance_amount),
       cash_on_delivery_pkr: Number(order.cod_amount),
     },

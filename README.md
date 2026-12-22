@@ -120,6 +120,7 @@ Each integration reports its status on **Dashboard → WhatsApp API**. When some
 ## How the AI stays honest
 
 - The system prompt has hard rules: never invent products, sizes, prices, discounts, urgency, delivery times or dates, never claim a payment was received, and never ask for PINs or OTPs. Anything the inventory and the business texts don't say (the box, accessories, warranty, opening the parcel before paying) is left for the team to confirm.
+- The only discount the AI may offer is the owner's bundle offer, and the server calculates it. It never takes an order under the minimum profit margin, and pairs without a purchase price get none. See [Orders & payments](docs/ORDERS_PAYMENTS.md#bundle-offer).
 - Sizes are never converted by the AI. When a customer says a size such as 42 and the pairs are listed as UK sizes, the search tool tells the AI to ask for the customer's UK size instead of saying the size is unavailable.
 - Product facts reach the model only through tool results read from the database. Photo captions (the *PRODUCT SPOTLIGHT* card) are generated from the database, not by the model.
 - `update_order` rejects unknown product IDs, wrong sizes, insufficient stock and items without a price. The model gets the error back and must tell the customer.

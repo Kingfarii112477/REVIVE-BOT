@@ -6,6 +6,7 @@ import {
   validateWhatsApp,
 } from '../lib/pakistan.js';
 import { normalizePhone } from '../lib/phone.js';
+import { bundleOffer } from './bundles.js';
 
 /**
  * Order workflow (payment_method 'cod_advance'):
@@ -255,11 +256,24 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
     // Amounts: product price paid in cash on delivery, delivery charge paid in advance.
     const items = (await c.query('select * from order_items where order_id = $1 order by id', [order.id])).rows;
     const subtotal = items.reduce((s, i) => s + Number(i.line_total), 0);
-    const advance = order.terms_sent_at && !itemsChanged ? Number(order.advance_amount) : Number(settings.advance_delivery_charge);
+    const keepTerms = order.terms_sent_at && !itemsChanged;
+    const advance = keepTerms ? Number(order.advance_amount) : Number(settings.advance_delivery_charge);
+    // Bundle offer: fixed once the payment terms went out, recalculated whenever the items change.
+    let bundle = { discount: Number(order.bundle_discount) || 0, percent: order.bundle_percent === null ? null : Number(order.bundle_percent) };
+    if (!keepTerms) {
+      const priced = (await c.query(
+        `select oi.unit_price, oi.quantity, p.purchase_price, o.order_type from order_items oi
+           join orders o on o.id = oi.order_id left join products p on p.id = oi.product_id where oi.order_id = $1`,
+        [order.id],
+      )).rows;
+      const offer = bundleOffer(priced.some((r) => r.order_type === 'wholesale') ? [] : priced, settings);
+      bundle = { discount: offer.discount, percent: offer.discount ? offer.percent : null };
+    }
     await c.query(
-      `update orders set subtotal = $2::numeric, cod_amount = $2::numeric, advance_amount = $3::numeric, delivery_charge = $3::numeric,
-              total = $2::numeric + $3::numeric where id = $1`,
-      [order.id, subtotal, advance],
+      `update orders set subtotal = $2::numeric, bundle_discount = $4::numeric, bundle_percent = $5,
+              cod_amount = $2::numeric - $4::numeric, advance_amount = $3::numeric, delivery_charge = $3::numeric,
+              total = $2::numeric - $4::numeric + $3::numeric where id = $1`,
+      [order.id, subtotal, advance, bundle.discount, bundle.percent],
     );
     order = (await c.query('select * from orders where id = $1', [order.id])).rows[0];
 
@@ -578,7 +592,7 @@ export async function updateOrderDetails(orderId, data) {
   await tx(async (c) => {
     await c.query(
       `update orders set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')}
-              ${cols.includes('delivery_charge') ? ', total = subtotal + coalesce(delivery_charge, 0)' : ''} where id = $1`,
+              ${cols.includes('delivery_charge') ? ', total = subtotal - bundle_discount + coalesce(delivery_charge, 0)' : ''} where id = $1`,
       [orderId, ...cols.map((k) => (k === 'phone' ? normalizePhone(set[k]) : set[k]))],
     );
     // Changing delivery details after the summary went out: the customer must approve a fresh summary.

@@ -21,6 +21,7 @@ const T = {
     termsTitle: (n) => `🧾 *Order ${n} – payment terms*`,
     termsAdvance: (a, m) => `🚚 Delivery charge: *${pkr(a)}* – paid *in advance* via ${m}`,
     termsCod: (c) => `💵 Product price: *${pkr(c)}* – paid in *cash on delivery (COD)* to the rider`,
+    bundle: (d, n) => `🎁 Bundle offer (${n} pairs together): −${pkr(d)}`,
     termsTotal: (t, a, c) => `Total: ${pkr(t)} (${pkr(a)} now + ${pkr(c)} on delivery)`,
     termsAsk: (m) => `Do you agree? Tap *✅ I AGREE* to get the ${m} payment details.`,
     detailsTitle: (m, n) => `💳 *${m} payment details* – Order ${n}`,
@@ -64,6 +65,7 @@ const T = {
     termsTitle: (n) => `🧾 *Order ${n} – payment ki tafseel*`,
     termsAdvance: (a, m) => `🚚 Delivery charges: *${pkr(a)}* – *advance* mein ${m} se`,
     termsCod: (c) => `💵 Joote ki qeemat: *${pkr(c)}* – parcel milne par rider ko *cash (COD)*`,
+    bundle: (d, n) => `🎁 Bundle offer (${n} joote ek saath): −${pkr(d)}`,
     termsTotal: (t, a, c) => `Total: ${pkr(t)} (abhi ${pkr(a)} + delivery par ${pkr(c)})`,
     termsAsk: (m) => `Kya aap mutafiq hain? *✅ I AGREE* dabayein, ${m} ki payment details bhej di jayengi.`,
     detailsTitle: (m, n) => `💳 *${m} payment details* – Order ${n}`,
@@ -107,6 +109,7 @@ const T = {
     termsTitle: (n) => `🧾 *آرڈر ${n} – ادائیگی کی تفصیل*`,
     termsAdvance: (a, m) => `🚚 ڈیلیوری چارجز: *${pkr(a)}* – ${m} کے ذریعے *ایڈوانس*`,
     termsCod: (c) => `💵 جوتے کی قیمت: *${pkr(c)}* – پارسل ملنے پر رائیڈر کو *کیش (COD)*`,
+    bundle: (d, n) => `🎁 بنڈل آفر (${n} جوڑے ایک ساتھ): −${pkr(d)}`,
     termsTotal: (t, a, c) => `کل رقم: ${pkr(t)} (ابھی ${pkr(a)} + ڈیلیوری پر ${pkr(c)})`,
     termsAsk: (m) => `کیا آپ متفق ہیں؟ *✅ I AGREE* دبائیں، ${m} کی پیمنٹ تفصیلات بھیج دی جائیں گی۔`,
     detailsTitle: (m, n) => `💳 *${m} پیمنٹ کی تفصیلات* – آرڈر ${n}`,
@@ -151,6 +154,12 @@ export function t(lang) {
   return T[lang] || T.en;
 }
 
+const pairCount = (order) => order.items.reduce((n, i) => n + Number(i.quantity || 0), 0);
+/** The bundle-offer line, or null when the order has no bundle discount. */
+function bundleLine(order, L) {
+  return Number(order.bundle_discount) > 0 ? L.bundle(order.bundle_discount, pairCount(order)) : null;
+}
+
 function itemLine(i, L) {
   return `👟 ${i.product_name} (${i.sku})${i.size ? ` – ${L.size} ${i.size}` : ''} × ${i.quantity}`;
 }
@@ -159,12 +168,13 @@ export function paymentTermsText(order, account, lang) {
   const L = t(lang);
   return [
     L.termsTitle(order.order_number), '',
-    ...order.items.map((i) => itemLine(i, L)), '',
+    ...order.items.map((i) => itemLine(i, L)),
+    bundleLine(order, L), '',
     L.termsAdvance(order.advance_amount, account.method),
     L.termsCod(order.cod_amount), '',
     L.termsTotal(order.total, order.advance_amount, order.cod_amount), '',
     L.termsAsk(account.method),
-  ].join('\n');
+  ].filter((x) => x !== null).join('\n');
 }
 
 export const TERMS_BUTTONS = (order) => [
@@ -201,6 +211,7 @@ export function summaryText(order, lang) {
   return [
     L.summaryTitle(order.order_number), '',
     ...items,
+    ...(bundleLine(order, L) ? [bundleLine(order, L)] : []),
     L.shippingPaid(order.advance_amount),
     L.codPayable(order.cod_amount), '',
     `👤 ${L.name}: ${order.customer_name}`,
@@ -222,11 +233,12 @@ export function dispatchSlipText(order, payment) {
   return [
     `📦 *CONFIRMED ORDER ${order.order_number}* – ready for dispatch`,
     ...order.items.map((i) => `• ${i.product_name} (${i.sku})${i.size ? ` size ${i.size}` : ''} × ${i.quantity}`),
+    Number(order.bundle_discount) > 0 ? `🎁 Bundle discount: −${pkr(order.bundle_discount)} (already taken off the COD amount)` : null,
     `💵 Collect on delivery (COD): ${pkr(order.cod_amount)}`,
     `🚚 Advance ${pkr(order.advance_amount)}: verified${payment?.transaction_ref_norm ? ` (TID ${payment.transaction_ref_norm})` : ''}`,
     `👤 ${order.customer_name} · 📞 ${formatPhone(order.phone)}${order.whatsapp_number && order.whatsapp_number !== order.phone ? ` · WhatsApp ${formatPhone(order.whatsapp_number)}` : ''}`,
     `📍 ${address}`,
-  ].join('\n');
+  ].filter((x) => x !== null).join('\n');
 }
 
 export function statusUpdateText(order, lang) {

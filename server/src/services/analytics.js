@@ -28,8 +28,8 @@ export async function getOverview() {
                 count(*) filter (where status in ('dispatched','in_transit')) as dispatched,
                 count(*) filter (where status = 'delivered') as delivered,
                 count(*) filter (where status = 'cancelled') as cancelled,
-                coalesce(sum(subtotal) filter (where status in ${REVENUE_STATUSES}), 0) as revenue,
-                coalesce(sum(subtotal) filter (where status in ${REVENUE_STATUSES} and confirmed_at > now() - interval '30 days'), 0) as revenue_30d,
+                coalesce(sum(subtotal - bundle_discount) filter (where status in ${REVENUE_STATUSES}), 0) as revenue,
+                coalesce(sum(subtotal - bundle_discount) filter (where status in ${REVENUE_STATUSES} and confirmed_at > now() - interval '30 days'), 0) as revenue_30d,
                 coalesce(sum(advance_amount) filter (where payment_status = 'paid'), 0) as revenue_paid
            from orders`),
     one(`select count(*) as total, count(*) filter (where status = 'new') as new from wholesale_leads`),
@@ -53,7 +53,7 @@ export async function getAnalytics(days = 30) {
               coalesce(c.new_customers, 0) as new_customers, coalesce(m.inbound, 0) as inbound_messages
          from days
          left join (select (coalesce(confirmed_at, created_at) at time zone 'Asia/Karachi')::date as day, count(*) as orders,
-                           sum(subtotal) as revenue
+                           sum(subtotal - bundle_discount) as revenue
                       from orders where status in ${REVENUE_STATUSES} group by 1) o on o.day = days.day
          left join (select (created_at at time zone 'Asia/Karachi')::date as day, count(*) as new_customers from customers group by 1) c on c.day = days.day
          left join (select (created_at at time zone 'Asia/Karachi')::date as day, count(*) as inbound
@@ -61,7 +61,7 @@ export async function getAnalytics(days = 30) {
         order by days.day`,
       [d],
     ),
-    many(`select status, count(*) as count, coalesce(sum(subtotal),0) as value from orders
+    many(`select status, count(*) as count, coalesce(sum(subtotal - bundle_discount),0) as value from orders
            where created_at > now() - make_interval(days => $1::int) group by status order by count desc`, [d]),
     many(
       `select i.sku, i.product_name, sum(i.quantity) as units, sum(i.line_total) as revenue
@@ -71,7 +71,7 @@ export async function getAnalytics(days = 30) {
       [d],
     ),
     many(
-      `select initcap(trim(city)) as city, count(*) as orders, coalesce(sum(subtotal),0) as revenue from orders
+      `select initcap(trim(city)) as city, count(*) as orders, coalesce(sum(subtotal - bundle_discount),0) as revenue from orders
         where status in ${REVENUE_STATUSES} and created_at > now() - make_interval(days => $1::int)
         group by 1 order by orders desc limit 10`,
       [d],
@@ -144,9 +144,9 @@ async function salesIntelligence(d) {
     ),
     one(
       `select count(*) filter (where order_type = 'retail' and status in ${REVENUE_STATUSES}) as retail_orders,
-              coalesce(sum(subtotal) filter (where order_type = 'retail' and status in ${REVENUE_STATUSES}), 0) as retail_sales,
+              coalesce(sum(subtotal - bundle_discount) filter (where order_type = 'retail' and status in ${REVENUE_STATUSES}), 0) as retail_sales,
               count(*) filter (where order_type = 'wholesale' and status in ${REVENUE_STATUSES}) as wholesale_orders,
-              coalesce(sum(subtotal) filter (where order_type = 'wholesale' and status in ${REVENUE_STATUSES}), 0) as wholesale_sales,
+              coalesce(sum(subtotal - bundle_discount) filter (where order_type = 'wholesale' and status in ${REVENUE_STATUSES}), 0) as wholesale_sales,
               (select count(*) from wholesale_leads where created_at > ${since}) as wholesale_inquiries
          from orders where coalesce(confirmed_at, created_at) > ${since}`,
       [d],

@@ -274,7 +274,7 @@ export async function confirmOrderApproval(ctx, order, { version, channel }) {
     await addCustomerTags(ctx.customer.id, ['customer']);
     await send(ctx, T.confirmed(confirmed.order_number, confirmed.advance_amount, confirmed.cod_amount), { order_number: confirmed.order_number, kind: 'order_confirmed' });
     await notifyDispatch(ctx, confirmed);
-    await logActivity({ type: 'order_confirmed', conversationId: ctx.conversation.id, customerId: ctx.customer.id, orderId: order.id, value: confirmed.subtotal, detail: { channel, order_type: confirmed.order_type } });
+    await logActivity({ type: 'order_confirmed', conversationId: ctx.conversation.id, customerId: ctx.customer.id, orderId: order.id, value: Number(confirmed.subtotal) - Number(confirmed.bundle_discount || 0), detail: { channel, order_type: confirmed.order_type } });
     return { ok: true, order: confirmed };
   } catch (err) {
     if (!(err instanceof OrderError)) throw err;

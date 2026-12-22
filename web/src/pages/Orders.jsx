@@ -252,6 +252,9 @@ function Items({ o }) {
           <tr key={i.id}><td>{i.product_name}<div className="faint small mono">{i.sku}{i.size ? ` · size ${i.size}` : ''}</div></td><td>×{i.quantity}</td><td className="right nowrap">{pkr(i.line_total)}</td></tr>
         ))}
         <tr><td colSpan={2} className="muted">Product price</td><td className="right">{pkr(o.subtotal)}</td></tr>
+        {Number(o.bundle_discount) > 0 && (
+          <tr><td colSpan={2} className="muted">🎁 Bundle offer{o.bundle_percent ? ` (${Number(o.bundle_percent)}%)` : ''}</td><td className="right">−{pkr(o.bundle_discount)}</td></tr>
+        )}
         {advance ? (
           <>
             <tr><td colSpan={2} className="muted">Delivery charge (paid in advance)</td><td className="right">{pkr(o.advance_amount)}</td></tr>

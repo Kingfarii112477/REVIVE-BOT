@@ -10,6 +10,7 @@ import { normalizeReference, referenceProblem } from '../src/services/payments.j
 import { orderedPhotos, sellingPoints, spotlightCaption } from '../src/services/spotlight.js';
 import { toneWav } from './helpers.js';
 import { sizeSystemHint } from '../src/agent/tools.js';
+import { bundleOffer } from '../src/services/bundles.js';
 
 describe('language detection', () => {
   test('scripts and Roman Urdu', () => {
@@ -138,4 +139,21 @@ test('a size without UK/EU/US is never called unavailable when our pairs use ano
   assert.equal(sizeSystemHint('10', items), null, 'a UK-looking size against UK stock');
   assert.equal(sizeSystemHint('41', [{ sizes: ['41', '42'] }]), null, 'stock without a size system');
   assert.equal(sizeSystemHint('large', items), null);
+});
+
+test("bundle discount: the owner's percentage, capped by the minimum profit margin", () => {
+  const S = { bundle_enabled: true, bundle_two_pairs_percent: 10, bundle_three_pairs_percent: 15, min_profit_margin_percent: 35 };
+  const two = [{ unit_price: 6000, quantity: 1, purchase_price: 3000 }, { unit_price: 4000, quantity: 1, purchase_price: 2000 }];
+  assert.deepEqual(bundleOffer(two, S), { pairs: 2, discount: 1000, percent: 10, reason: 'ok' });
+  const thin = [{ unit_price: 6000, quantity: 1, purchase_price: 3800 }, { unit_price: 4000, quantity: 1, purchase_price: 2600 }];
+  const capped = bundleOffer(thin, S);
+  assert.equal(capped.reason, 'capped_by_margin');
+  assert.equal(capped.discount, 150, '10000 − 6400/0.65 = 153.8, rounded down to PKR 10');
+  assert.ok((10000 - capped.discount - 6400) / (10000 - capped.discount) >= 0.35);
+  assert.equal(bundleOffer([{ unit_price: 5000, quantity: 2, purchase_price: 3400 }], S).reason, 'margin', 'already under 35%');
+  assert.equal(bundleOffer([{ unit_price: 5000, quantity: 3, purchase_price: 1000 }], S).discount, 2250, '15% for 3 pairs');
+  assert.equal(bundleOffer([{ unit_price: 5000, quantity: 1, purchase_price: 1000 }], S).reason, 'one_pair');
+  assert.equal(bundleOffer([{ unit_price: 5000, quantity: 2, purchase_price: null }], S).reason, 'missing_purchase_price');
+  assert.equal(bundleOffer(two, { ...S, bundle_enabled: false }).reason, 'off');
+  assert.equal(bundleOffer(two, { ...S, min_profit_margin_percent: 50 }).discount, 0, '50% margin: no room at a 50% margin');
 });

@@ -42,6 +42,28 @@ The dashboard only offers the moves the server allows from the current status. S
 - Orders that stay unpaid for *N* days (Settings → *Abandon unpaid orders after*, 1–30, default 3) are cancelled, and no stock is touched.
 - Screenshot images are deleted after the retention period (7–365 days, default 90). Their fingerprints and the verification record stay, so an old screenshot still cannot be reused.
 
+## Bundle offer
+
+Customers who buy several pairs in one order can get a discount on the shoes' price. Set it in **AI configuration → Bundle offer**:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Bundle offer | Off | When on, the AI may mention the offer. When off, the AI says there is no multi-pair discount. |
+| 2 pairs: discount % | 5 | Up to this much off the shoes' total for 2 pairs in one order. |
+| 3 or more pairs: discount % | 10 | Up to this much off for 3 or more pairs. |
+| Minimum profit margin % | 35 | The discount is lowered, or not given, if it would take the order under this margin. |
+
+How the system calculates it, for every order:
+
+- Margin = (price the customer pays for the shoes − purchase price) ÷ price paid.
+- The discount is the percentage above, rounded down to PKR 10, but never more than what keeps the order's margin at the minimum.
+- **Every pair needs a purchase (cost) price** in the inventory. If one pair in the order has none, the order gets no bundle discount, because its margin can't be checked.
+- Only the shoes' price is discounted. The advance delivery charge stays the same.
+- Wholesale orders don't get the bundle offer; their prices are set by the team.
+- The discount is shown in the payment terms, the order summary, the dispatch slip and the order in the dashboard. It is taken off the cash-on-delivery amount. Reports count what the customer actually pays.
+- Once the payment terms went out, the discount stays fixed for that order. If the items change, it is recalculated and the customer gets new terms.
+- The AI never promises an exact amount before the system has calculated it.
+
 ## Payment settings
 
 *Dashboard → Configuration → Payments & orders*

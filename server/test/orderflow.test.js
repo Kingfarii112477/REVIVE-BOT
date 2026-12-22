@@ -3,7 +3,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, PHONE_ID, say, setupApp, toneWav } from './helpers.js';
-import { button, configurePayment, confirmedOrder, PASSWORD, PAYMENT, payAdvance, placeOrder, verify } from './flow.js';
+import { button, configurePayment, confirmedOrder, customerRows, PASSWORD, PAYMENT, payAdvance, placeOrder, verify } from './flow.js';
 
 let t;
 let api;
@@ -410,5 +410,74 @@ describe('repeat-customer payment protection', () => {
     assert.equal(rows[0].n, 0);
     assert.equal((await orderRow()).status, 'payment_pending');
     assert.equal(lastText(), 'Ye bhi achha joota hai! Kya aap is jaisa dekhna chahenge?');
+  });
+});
+
+describe('bundle offer', () => {
+  const draft = async (items, wa = C) => {
+    const { rows } = await t.pool.query('select 1 from customers where wa_id = $1', [wa]);
+    if (!rows.length) await t.sendWebhook(t.text(wa, 'hi'));
+    const { saveOrderDraft, getOrder } = await import('../src/services/orders.js');
+    const { getSettings } = await import('../src/services/settings.js');
+    const { customer, conversation } = await customerRows(t, wa);
+    const r = await saveOrderDraft({
+      customer, conversation, settings: await getSettings({ fresh: true }), createdBy: 'ai',
+      input: { items, customer_name: 'Zain Ahmed', phone: `0${wa.slice(2)}`, address: 'House 5, Block C, Johar Town', city: 'Lahore', new_order: true },
+    });
+    assert.deepEqual(r.problems, []);
+    return getOrder(r.order.id);
+  };
+  const pair = [{ product_id: 'RV-9', size: '42', quantity: 1 }, { product_id: 'RV-10', size: '41', quantity: 1 }];
+
+  test('two pairs get the owner\'s discount, never below the minimum profit margin, and every text shows it', async () => {
+    await t.pool.query(`update products set purchase_price = case sku when 'RV-9' then 2000 when 'RV-10' then 3500 end`);
+    await api('PATCH', '/api/settings', { bundle_enabled: true, bundle_two_pairs_percent: 10, min_profit_margin_percent: 35 });
+    let o = await draft(pair);
+    assert.equal(Number(o.subtotal), 10500);
+    assert.equal(Number(o.bundle_discount), 1050, '10% of 10,500');
+    assert.equal(Number(o.cod_amount), 9450);
+    assert.equal(Number(o.advance_amount), 520, 'the advance is never discounted');
+    assert.equal(Number(o.total), 9970);
+
+    const { paymentTermsText, summaryText, dispatchSlipText } = await import('../src/services/orderMessages.js');
+    const account = { method: 'Easypaisa', title: 'X', number: '1' };
+    assert.match(paymentTermsText(o, account, 'en'), /🎁 Bundle offer \(2 pairs together\): −PKR 1,050/);
+    assert.match(paymentTermsText(o, account, 'en'), /Product price: \*PKR 9,450\*/);
+    assert.match(paymentTermsText(o, account, 'roman_urdu'), /Bundle offer \(2 joote ek saath\)/);
+    assert.match(summaryText({ ...o, phone: '03009998877' }, 'en'), /Bundle offer[\s\S]*Payable on delivery \(COD\): \*PKR 9,450\*/);
+    assert.match(dispatchSlipText(o, null), /Bundle discount: −PKR 1,050 \(already taken off the COD amount\)/);
+
+    // 30% would cut the margin under 35%: capped at what keeps it (rounded down to PKR 10).
+    await api('PATCH', '/api/settings', { bundle_two_pairs_percent: 30 });
+    o = await draft(pair, C2);
+    assert.equal(Number(o.bundle_discount), 2030);
+    const margin = (Number(o.cod_amount) - 5500) / Number(o.cod_amount);
+    assert.ok(margin >= 0.35, `margin ${margin}`);
+
+    // A pair without a purchase price: the margin can't be checked, so no discount.
+    await t.pool.query(`update products set purchase_price = null where sku = 'RV-10'`);
+    o = await draft([{ product_id: 'RV-9', size: '42', quantity: 1 }, { product_id: 'RV-10', size: '42', quantity: 1 }], '923001234000');
+    assert.equal(Number(o.bundle_discount), 0);
+    assert.equal(Number(o.cod_amount), 10500);
+    assert.doesNotMatch(paymentTermsText(o, account, 'en'), /Bundle/);
+  });
+
+  test('one pair, or the offer switched off, means no discount; the AI is told only what is allowed', async () => {
+    await t.pool.query(`update products set purchase_price = 1000`);
+    let o = await draft([{ product_id: 'RV-10', size: '41', quantity: 1 }]);
+    assert.equal(Number(o.bundle_discount), 0, 'the offer is off by default');
+    await api('PATCH', '/api/settings', { bundle_enabled: true, bundle_two_pairs_percent: 5, bundle_three_pairs_percent: 10 });
+    o = await draft([{ product_id: 'RV-10', size: '41', quantity: 3 }], C2);
+    assert.equal(Number(o.bundle_discount), 1950, '10% for 3 pairs of 6,500');
+
+    const { buildSystemPrompt } = await import('../src/agent/prompt.js');
+    const { getSettings } = await import('../src/services/settings.js');
+    const base = { customer: { wa_id: C, tags: [], preferences: {} }, conversation: { context: {} }, draftOrder: null, recentOrders: [] };
+    const on = buildSystemPrompt({ ...base, settings: await getSettings({ fresh: true }) });
+    assert.match(on, /2 pairs bought together get up to 5% off[\s\S]*3 or more pairs up to 10%/);
+    assert.match(on, /The only offer allowed is the bundle offer above/);
+    await api('PATCH', '/api/settings', { bundle_enabled: false });
+    const off = buildSystemPrompt({ ...base, settings: await getSettings({ fresh: true }) });
+    assert.match(off, /Bundle offer: none/);
   });
 });

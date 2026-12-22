@@ -23,6 +23,10 @@ export const DEFAULT_SETTINGS = {
     'Every pair is used and is sold in the condition described in our inventory (condition grade and notes). ' +
     'We sell single pairs to retail customers and bulk stock to wholesale buyers such as shops and resellers. ' +
     'Customers order on WhatsApp, and we deliver all over Pakistan by courier.',
+  bundle_enabled: false,
+  bundle_two_pairs_percent: 5,
+  bundle_three_pairs_percent: 10,
+  min_profit_margin_percent: 35,
   delivery_info:
     'We deliver all over Pakistan by courier. Every order has a delivery charge that is paid in advance; ' +
     'the price of the shoes is paid in cash to the rider on delivery (COD). ' +
@@ -119,6 +123,9 @@ const NUMBER_RANGES = {
   order_abandon_days: [1, 30],
   payment_proof_retention_days: [7, 365],
   photo_max_per_product: [1, 20],
+  bundle_two_pairs_percent: [0, 30],
+  bundle_three_pairs_percent: [0, 30],
+  min_profit_margin_percent: [10, 90],
 };
 
 /** Settings that change what customers are asked to pay, or where. */
@@ -134,7 +141,7 @@ export function settingPermission(key) {
 
 const TYPES = {
   boolean: ['welcome_enabled', 'ai_enabled', 'notify_admin_whatsapp', 'followup_enabled', 'order_update_notifications',
-    'voice_enabled', 'voice_transcribe_incoming'],
+    'voice_enabled', 'voice_transcribe_incoming', 'bundle_enabled'],
   number: Object.keys(NUMBER_RANGES),
   array: ['handover_keywords', 'opt_out_keywords', 'opt_in_keywords'],
 };
