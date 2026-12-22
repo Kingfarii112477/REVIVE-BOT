@@ -23,6 +23,27 @@ export async function saveInbound({ conversation, customer, waMessageId, type, b
 }
 
 /**
+ * Store a message the business sent from the WhatsApp Business app on the same number
+ * (coexistence "message echo"). Returns null when this message id was already stored.
+ */
+export async function saveOwnerEcho({ conversation, customer, waMessageId, type, body, mediaId, metadata, timestamp }) {
+  const row = await one(
+    `insert into messages (conversation_id, customer_id, direction, sender, type, body, media_id, wa_message_id, status, metadata)
+     values ($1, $2, 'outbound', 'admin', $3, $4, $5, $6, 'sent', $7)
+     on conflict (wa_message_id) do nothing returning *`,
+    [conversation.id, customer.id, type, body, mediaId || null, waMessageId,
+      JSON.stringify({ ...(metadata || {}), source: 'whatsapp_business_app', ...(timestamp ? { wa_timestamp: timestamp } : {}) })],
+  );
+  if (!row) return null;
+  await query(
+    `update conversations set last_message_at = now(), last_outbound_at = now(),
+            admin_message_count = admin_message_count + 1, unread_count = 0 where id = $1`,
+    [conversation.id],
+  );
+  return row;
+}
+
+/**
  * Send a message to a customer through the WhatsApp Cloud API and record it.
  * kind: text | image | buttons | template
  * Never records a fake success: when the API is unavailable the message is stored as failed.

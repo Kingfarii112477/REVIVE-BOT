@@ -1,10 +1,11 @@
 import { config } from '../config.js';
 import { one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
+import { normalizePhone } from '../lib/phone.js';
 import { runAgent } from '../agent/agent.js';
 import { addCustomerTags, upsertCustomerAndConversation } from '../services/customers.js';
 import { activateHandover } from '../services/handover.js';
-import { applyStatusUpdate, saveInbound, sendToCustomer } from '../services/messaging.js';
+import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '../services/messaging.js';
 import { notifyAdmin } from '../services/notifications.js';
 import { changeOrderStatus, getOrderByNumber, orderConfirmedText, OrderError } from '../services/orders.js';
 import { getSettings } from '../services/settings.js';
@@ -51,10 +52,16 @@ async function processPayload(payload) {
   if (payload?.object !== 'whatsapp_business_account') return;
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
-      if (change.field !== 'messages') continue;
+      if (change.field !== 'messages' && change.field !== 'smb_message_echoes') continue;
       const value = change.value || {};
       const phoneId = value.metadata?.phone_number_id;
       if (config.whatsapp.phoneNumberId && phoneId && phoneId !== config.whatsapp.phoneNumberId) continue;
+      if (change.field === 'smb_message_echoes') {
+        for (const echo of value.message_echoes || value.messages || []) {
+          await handleOwnerEcho(echo).catch((err) => logger.error('webhook.echo', err, { id: echo?.id }));
+        }
+        continue;
+      }
       for (const status of value.statuses || []) {
         await applyStatusUpdate(status).catch((err) => logger.error('webhook.status', err));
       }
@@ -113,6 +120,42 @@ function matchesKeyword(text, keywords, { exact = false } = {}) {
   return keywords.some((k) => (exact ? t === k : new RegExp(`(^|\\s)${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|\\s|[!.?,])`, 'i').test(t)));
 }
 
+/**
+ * A reply the owner sent from the WhatsApp Business app on this number (coexistence).
+ * Record it in the chat and pause the AI for this customer so both don't answer.
+ */
+async function handleOwnerEcho(echo) {
+  const to = normalizePhone(echo?.to);
+  if (!to || !echo?.id) return;
+  const parsed = parseInbound(echo);
+  const { customer, conversation } = await upsertCustomerAndConversation(to, null);
+  const saved = await saveOwnerEcho({
+    conversation,
+    customer,
+    waMessageId: echo.id,
+    type: parsed.type,
+    body: parsed.body,
+    mediaId: parsed.mediaId,
+    metadata: parsed.metadata,
+    timestamp: echo.timestamp ? new Date(Number(echo.timestamp) * 1000) : null,
+  });
+  if (!saved || parsed.type === 'reaction') return;
+  const active = await one(`select 1 from human_handover where conversation_id = $1 and status = 'active'`, [conversation.id]);
+  if (!active) {
+    await activateHandover({
+      conversation,
+      customer,
+      reason: 'Replied from the WhatsApp Business app',
+      category: 'admin',
+      triggeredBy: 'phone',
+    });
+  } else {
+    await query(`update conversations set mode = 'human' where id = $1`, [conversation.id]);
+  }
+  // The owner is handling it on the phone; no dashboard alert needed.
+  await query(`update conversations set needs_attention = false where id = $1`, [conversation.id]);
+}
+
 async function handleInbound(msg, profileName) {
   if (!msg?.from || !msg?.id) return;
   if (msg.type === 'unsupported' || msg.type === 'system' || msg.type === 'ephemeral') return;
@@ -168,7 +211,11 @@ async function handleInbound(msg, profileName) {
         conversationId: conversation.id,
       });
     }
-    if (settings.human_mode_auto_reply) {
+    const byPhone = await one(
+      `select 1 from human_handover where conversation_id = $1 and status = 'active' and triggered_by = 'phone'`,
+      [conversation.id],
+    );
+    if (settings.human_mode_auto_reply && !byPhone) {
       await sendToCustomer({ ...ctx, sender: 'system', text: settings.human_mode_auto_reply });
     }
     return;

@@ -28,6 +28,8 @@ export const DEFAULT_SETTINGS = {
   human_mode_auto_reply: '',
   admin_whatsapp_number: '',
   notify_admin_whatsapp: false,
+  // Hours after your last reply from the WhatsApp Business app before the AI answers that chat again (0 = stay paused until resumed in the dashboard).
+  owner_reply_pause_hours: 3,
   followup_enabled: true,
   followup_delay_hours: 6,
   followup_max_count: 1,
@@ -45,7 +47,7 @@ export const DEFAULT_SETTINGS = {
 
 const TYPES = {
   boolean: ['welcome_enabled', 'ai_enabled', 'notify_admin_whatsapp', 'followup_enabled', 'order_update_notifications'],
-  number: ['ai_temperature', 'followup_delay_hours', 'followup_max_count'],
+  number: ['ai_temperature', 'followup_delay_hours', 'followup_max_count', 'owner_reply_pause_hours'],
   array: ['handover_keywords', 'opt_out_keywords', 'opt_in_keywords'],
 };
 
@@ -82,6 +84,7 @@ export function validateSettingsPatch(patch) {
       const n = Number(value);
       if (!Number.isFinite(n) || n < 0) errors.push(`${key} must be a non-negative number`);
       else if (key === 'ai_temperature' && n > 2) errors.push('ai_temperature must be between 0 and 2');
+      else if (key === 'owner_reply_pause_hours' && n > 72) errors.push('owner_reply_pause_hours must be 0-72');
       else if (key === 'followup_delay_hours' && (n < 1 || n > 23)) errors.push('followup_delay_hours must be 1-23 (inside the 24h window)');
       else clean[key] = n;
     } else if (TYPES.array.includes(key)) {

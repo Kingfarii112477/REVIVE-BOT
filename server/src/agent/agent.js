@@ -100,6 +100,8 @@ export async function runAgent(conversationId) {
       const calls = extractFunctionCalls(content);
       if (!calls.length) {
         const text = toWhatsAppFormat(extractText(content));
+        // The owner may have taken over (e.g. replied from the phone) while the model was thinking.
+        if (text && (await takenOver(conversationId))) return { replied: false, reason: 'human_mode' };
         if (text && !ctx.effects.suppressReply) {
           await sendToCustomer({ conversation, customer: ctx.customer, sender: 'ai', text });
           return { replied: true };
@@ -129,6 +131,11 @@ export async function runAgent(conversationId) {
     if (!ctx.effects.autoSent) await escalateOnFailure({ conversation, customer, settings, reason: `AI error: ${err.message}` });
     return { replied: false, reason: 'error' };
   }
+}
+
+async function takenOver(conversationId) {
+  const row = await one('select mode from conversations where id = $1', [conversationId]);
+  return row?.mode === 'human';
 }
 
 /** When the AI cannot answer, never leave the customer hanging: hand over to a human. */

@@ -2,7 +2,7 @@ import { useSettings } from '../lib/useSettings.js';
 import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
 const KEYS = [
-  'welcome_enabled', 'welcome_message', 'handover_message', 'human_mode_auto_reply', 'handover_keywords', 'opt_out_keywords',
+  'welcome_enabled', 'welcome_message', 'handover_message', 'human_mode_auto_reply', 'handover_keywords', 'opt_out_keywords', 'owner_reply_pause_hours',
   'followup_enabled', 'followup_delay_hours', 'followup_max_count', 'followup_message', 'followup_template_name', 'followup_template_language',
   'order_update_notifications', 'order_update_template_name', 'order_update_template_language', 'admin_whatsapp_number', 'notify_admin_whatsapp',
 ];
@@ -30,6 +30,9 @@ export default function AutomationSettings() {
           <h2>Human handover</h2>
           <Field label="Message sent when a chat is handed to the team"><textarea className="textarea" rows={2} value={d.handover_message} onChange={(e) => s.set('handover_message', e.target.value)} /></Field>
           <Field label="Auto-reply while a human is handling the chat (optional)" hint="Leave empty to stay silent until your team replies."><textarea className="textarea" rows={2} value={d.human_mode_auto_reply} onChange={(e) => s.set('human_mode_auto_reply', e.target.value)} /></Field>
+          <Field label="Pause the AI after you reply from the WhatsApp Business app (hours)" hint="When you answer a customer from your phone, the AI stops replying to that chat. It takes over again after this many hours without a reply from you. 0 keeps it paused until you resume it here.">
+            <input className="input" type="number" min="0" max="72" value={d.owner_reply_pause_hours} onChange={(e) => s.set('owner_reply_pause_hours', Number(e.target.value))} />
+          </Field>
           <Field label="Keywords that request a human" hint="Comma separated. The AI also detects complaints, refunds and payment checks on its own.">
             <input className="input" value={d.handover_keywords.join(', ')} onChange={(e) => s.set('handover_keywords', list(e.target.value))} />
           </Field>

@@ -175,7 +175,7 @@ function Bubble({ m }) {
       {m.body || (m.type !== 'text' && !m.media_url ? <span className="faint">[{m.type}]</span> : null)}
       {buttons && <div className="bubble-btns">{buttons.map((b) => <span key={b.id}>{b.title}</span>)}</div>}
       <div className="bubble-meta">
-        {out && <span>{m.sender === 'ai' ? '🤖 AI' : m.sender === 'admin' ? '👤 Team' : '⚙ Auto'}</span>}
+        {out && <span>{m.sender === 'ai' ? '🤖 AI' : m.sender === 'admin' ? (m.metadata?.source === 'whatsapp_business_app' ? '📱 You (phone)' : '👤 Team') : '⚙ Auto'}</span>}
         <span>{dateTime(m.created_at)}</span>
         {out && <span title={m.status}>{STATUS_ICON[m.status]}</span>}
       </div>

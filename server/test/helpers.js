@@ -60,10 +60,11 @@ export async function startMocks() {
     res.end('{}');
   });
 
-  const gemini = { requests: [], script: [], failWith: null };
+  const gemini = { requests: [], script: [], failWith: null, beforeRespond: null };
   const geminiServer = await listen(async (req, res) => {
     const body = JSON.parse(await readBody(req));
     gemini.requests.push({ url: req.url, key: req.headers['x-goog-api-key'], body });
+    if (gemini.beforeRespond) await gemini.beforeRespond(body);
     res.setHeader('content-type', 'application/json');
     if (gemini.failWith) {
       res.statusCode = gemini.failWith;
@@ -138,6 +139,7 @@ export async function setupApp() {
     mocks.gemini.requests.length = 0;
     mocks.gemini.script.length = 0;
     mocks.gemini.failWith = null;
+    mocks.gemini.beforeRespond = null;
   }
 
   let seq = 0;
