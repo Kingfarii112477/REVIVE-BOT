@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { one, query } from '../db/pool.js';
 import { asyncHandler, HttpError } from '../lib/errors.js';
 import { clearSession, issueSession, requireAuth } from '../middleware/auth.js';
+import { effectivePermissions } from '../middleware/permissions.js';
 
 export const authRouter = express.Router();
 
@@ -20,9 +21,10 @@ authRouter.post('/login', loginLimiter, asyncHandler(async (req, res) => {
   const admin = await one('select * from admin_users where email = $1', [body.email.trim().toLowerCase()]);
   const ok = await bcrypt.compare(body.password, admin?.password_hash || DUMMY_HASH);
   if (!admin || !ok) throw new HttpError(401, 'Invalid email or password');
+  if (!admin.active) throw new HttpError(401, 'This account has been disabled by the owner');
   await query('update admin_users set last_login_at = now() where id = $1', [admin.id]);
   issueSession(res, admin);
-  res.json({ admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role } });
+  res.json({ admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role, permissions: effectivePermissions(admin) } });
 }));
 
 authRouter.post('/logout', (req, res) => {

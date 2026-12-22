@@ -95,6 +95,32 @@ export const whatsapp = {
       },
     });
   },
+  /** Voice note / audio by uploaded media id. voice: true marks it as a voice message (Ogg/Opus, mono). */
+  sendAudio(to, mediaId, { voice = true } = {}) {
+    return sendMessage({ to, type: 'audio', audio: { id: mediaId, ...(voice ? { voice: true } : {}) } });
+  },
+  /** Upload media (e.g. a generated voice note) to WhatsApp. Returns the media id (kept by WhatsApp for 30 days). */
+  async uploadMedia(buffer, mimeType, filename = 'voice.ogg') {
+    if (!config.whatsapp.accessToken || !config.whatsapp.phoneNumberId) {
+      throw new ExternalApiError('WhatsApp', 0, 'WhatsApp is not configured');
+    }
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', mimeType);
+    form.append('file', new Blob([buffer], { type: mimeType }), filename);
+    const res = await fetch(`${base()}/${config.whatsapp.phoneNumberId}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.whatsapp.accessToken}` },
+      body: form,
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.id) {
+      const e = data?.error || {};
+      throw new ExternalApiError('WhatsApp', res.status, e.message || 'media upload failed', { code: e.code, fbtrace_id: e.fbtrace_id });
+    }
+    return data.id;
+  },
   markRead(messageId) {
     return graph('POST', `/${config.whatsapp.phoneNumberId}/messages`, {
       messaging_product: 'whatsapp',
@@ -102,15 +128,17 @@ export const whatsapp = {
       message_id: messageId,
     });
   },
-  /** Download inbound media (customer photos). Returns { buffer, mimeType }. */
-  async downloadMedia(mediaId) {
+  /** Download media by id (customer photos and voice notes, or uploaded media). Returns { buffer, mimeType }. */
+  async downloadMedia(mediaId, { maxBytes = 16 * 1024 * 1024 } = {}) {
     const meta = await graph('GET', `/${mediaId}`);
+    if (meta.file_size && Number(meta.file_size) > maxBytes) throw new ExternalApiError('WhatsApp', 413, 'media file is too large');
     const res = await fetch(meta.url, {
       headers: { Authorization: `Bearer ${config.whatsapp.accessToken}` },
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) throw new ExternalApiError('WhatsApp', res.status, 'media download failed');
     const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length > maxBytes) throw new ExternalApiError('WhatsApp', 413, 'media file is too large');
     return { buffer, mimeType: meta.mime_type || res.headers.get('content-type') || 'application/octet-stream' };
   },
   phoneNumberInfo() {

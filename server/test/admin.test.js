@@ -1,6 +1,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupApp } from './helpers.js';
+import { confirmedOrder, configurePayment } from './flow.js';
 
 let t;
 before(async () => { t = await setupApp(); });
@@ -68,63 +69,76 @@ describe('products', () => {
 });
 
 describe('orders', () => {
-  async function makeConfirmedOrder() {
+  async function makeConfirmedOrder(api) {
     await t.pool.query(`insert into products (sku, name, sizes, price, quantity) values ('RV-9', 'Shoe', '{42}', 4000, 5)`);
-    await t.sendWebhook(t.text('923009998877', 'hi'));
-    const { createOrderDraft, changeOrderStatus } = await import('../src/services/orders.js');
-    const { rows: [customer] } = await t.pool.query('select * from customers');
+    await configurePayment(api);
+    const order = await confirmedOrder(t, api, { quantity: 2 });
     const { rows: [conversation] } = await t.pool.query('select * from conversations');
-    const o = await createOrderDraft({ customer, conversation, createdBy: 'admin', input: {
-      items: [{ product_id: 'RV-9', size: '42', quantity: 2 }], customer_name: 'Zain', phone: '03009998877',
-      address: 'Block C, Johar Town', city: 'Lahore', payment_method: 'cod' } });
-    return { order: await changeOrderStatus(o.id, 'confirmed', { by: 'test' }), conversation };
+    return { order, conversation };
   }
 
   test('status transitions are enforced and customers are notified', async () => {
     const api = await t.login();
-    const { order } = await makeConfirmedOrder();
+    const { order } = await makeConfirmedOrder(api);
     let { rows: [p] } = await t.pool.query(`select quantity from products where sku = 'RV-9'`);
-    assert.equal(p.quantity, 3);
+    assert.equal(p.quantity, 3, 'stock reserved on approval');
 
-    const illegal = await api('POST', `/api/orders/${order.id}/status`, { status: 'pending_confirmation' });
+    const illegal = await api('POST', `/api/orders/${order.id}/status`, { status: 'payment_pending' });
     assert.equal(illegal.status, 422);
+    const noCourier = await api('POST', `/api/orders/${order.id}/status`, { status: 'dispatched' });
+    assert.equal(noCourier.status, 400, 'tracking comes from the team: courier required');
 
     const disp = await api('POST', `/api/orders/${order.id}/status`, { status: 'dispatched', courier: 'TCS', tracking_number: 'TCS123' });
     assert.equal(disp.status, 200);
     assert.equal(disp.data.order.status, 'dispatched');
     assert.equal(disp.data.notification.ok, true);
-    assert.match(t.mocks.graph.sent.at(-1).text.body, /dispatched via TCS[\s\S]*TCS123/);
+    assert.match(t.mocks.graph.sent.at(-1).text.body, /dispatched via TCS[\s\S]*TCS123[\s\S]*PKR 8,000/);
 
-    const deliveredToPending = await api('POST', `/api/orders/${order.id}/status`, { status: 'delivered' });
-    assert.equal(deliveredToPending.data.order.status, 'delivered');
+    const transit = await api('POST', `/api/orders/${order.id}/status`, { status: 'in_transit' });
+    assert.equal(transit.data.order.status, 'in_transit');
+    const delivered = await api('POST', `/api/orders/${order.id}/status`, { status: 'delivered' });
+    assert.equal(delivered.data.order.status, 'delivered');
     const after = await api('POST', `/api/orders/${order.id}/status`, { status: 'cancelled' });
     assert.equal(after.status, 422, 'delivered orders cannot be cancelled');
     const detail = await api('GET', `/api/orders/${order.id}`);
-    assert.deepEqual(detail.data.history.map((h) => h.to_status), ['pending_confirmation', 'confirmed', 'dispatched', 'delivered']);
+    const path = detail.data.history.map((h) => h.to_status);
+    assert.equal(path[0], 'new_inquiry');
+    assert.ok(path.includes('payment_verification') && path.includes('payment_verified') && path.includes('summary_sent'));
+    assert.deepEqual(path.slice(-4), ['confirmed', 'dispatched', 'in_transit', 'delivered']);
+    assert.deepEqual(detail.data.transitions, ['returned']);
   });
 
   test('cancelling a confirmed order restores stock', async () => {
     const api = await t.login();
-    const { order } = await makeConfirmedOrder();
-    await api('POST', `/api/orders/${order.id}/status`, { status: 'cancelled', notify_customer: false });
+    const { order } = await makeConfirmedOrder(api);
+    const noReason = await api('POST', `/api/orders/${order.id}/status`, { status: 'cancelled', notify_customer: false });
+    assert.equal(noReason.status, 400, 'a paid order needs the reason and refund plan');
+    const r = await api('POST', `/api/orders/${order.id}/status`, { status: 'cancelled', notify_customer: false, note: 'Out of stock after damage check; refunding PKR 520' });
+    assert.equal(r.status, 200);
     const { rows: [p] } = await t.pool.query(`select quantity from products where sku = 'RV-9'`);
     assert.equal(p.quantity, 5);
   });
 
-  test('payment can only be marked paid by an admin (recorded verifier)', async () => {
+  test('payments are verified only by an admin, with the transaction ID, and recorded', async () => {
     const api = await t.login();
-    const { order } = await makeConfirmedOrder();
+    const { order } = await makeConfirmedOrder(api);
     const { setPaymentStatus } = await import('../src/services/orders.js');
     await assert.rejects(() => setPaymentStatus(order.id, 'paid', { by: 'ai' }), /Only an admin/);
-    await assert.rejects(() => t.pool.query(`update orders set payment_status = 'paid' where id = $1`, [order.id]), /check constraint/);
-    const r = await api('POST', `/api/orders/${order.id}/payment`, { payment_status: 'paid' });
-    assert.equal(r.data.payment_status, 'paid');
-    assert.equal(r.data.paid_verified_by, 1);
+    // The database itself refuses a "paid" order without the verifying admin.
+    await assert.rejects(() => t.pool.query('update orders set paid_verified_by = null where id = $1', [order.id]), /check constraint/);
+    const manual = await api('POST', `/api/orders/${order.id}/payment`, { payment_status: 'paid' });
+    assert.equal(manual.status, 422, 'advance payments use the verification panel');
+    const { rows: [pay] } = await t.pool.query('select * from payments where order_id = $1', [order.id]);
+    assert.equal(pay.status, 'verified');
+    assert.equal(Number(pay.verified_by), 1);
+    assert.equal(pay.transaction_ref_norm, '0451234567');
+    const refund = await api('POST', `/api/orders/${order.id}/payment`, { payment_status: 'refunded' });
+    assert.equal(refund.data.payment_status, 'refunded');
   });
 
   test('admin free-form messages are blocked outside the 24h window', async () => {
     const api = await t.login();
-    const { conversation } = await makeConfirmedOrder();
+    const { conversation } = await makeConfirmedOrder(api);
     await t.pool.query(`update customers set last_inbound_at = now() - interval '25 hours'`);
     const r = await api('POST', `/api/conversations/${conversation.id}/messages`, { text: 'Hello' });
     assert.equal(r.status, 409);
@@ -135,14 +149,20 @@ describe('orders', () => {
 
   test('dashboard overview and analytics reflect recorded orders only', async () => {
     const api = await t.login();
-    await makeConfirmedOrder();
+    await makeConfirmedOrder(api);
     const ov = await api('GET', '/api/overview');
-    assert.equal(ov.data.orders.confirmed, 1);
-    assert.equal(ov.data.orders.revenue, 8000);
-    assert.equal(ov.data.customers.total, 1);
+    assert.equal(Number(ov.data.orders.confirmed), 1);
+    assert.equal(Number(ov.data.orders.revenue), 8000, 'product sales, delivery charge excluded');
+    assert.equal(Number(ov.data.orders.revenue_paid), 520, 'verified advance payments');
+    assert.equal(Number(ov.data.customers.total), 1);
     const an = await api('GET', '/api/analytics?days=7');
     assert.equal(an.data.daily.length, 7);
-    assert.equal(an.data.topProducts[0].units, 2);
+    assert.equal(Number(an.data.topProducts[0].units), 2);
+    assert.equal(Number(an.data.funnel.orders_started), 1);
+    assert.equal(Number(an.data.funnel.payment_verified), 1);
+    assert.equal(Number(an.data.funnel.confirmed), 1);
+    assert.equal(Number(an.data.payments.verified), 1);
+    assert.equal(Number(an.data.channels.retail_orders), 1);
   });
 });
 

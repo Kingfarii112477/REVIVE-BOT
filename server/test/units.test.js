@@ -1,0 +1,110 @@
+// Pure functions: language detection, speech text, Pakistani address validation, Ogg/Opus, captions and photo order.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { decodeOggOpus, encodeOggOpus, oggOpusDuration, oggPackets, opusInfo, parseWav, pcmRms } from '../src/lib/audio.js';
+import { detectLanguage, normalizeLanguage, speechLanguage, speechText, textSimilarity } from '../src/lib/language.js';
+import {
+  provinceForCity, validateAddress, validateMobile, validateName, validatePostalCode, validateProvince,
+} from '../src/lib/pakistan.js';
+import { normalizeReference, referenceProblem } from '../src/services/payments.js';
+import { orderedPhotos, sellingPoints, spotlightCaption } from '../src/services/spotlight.js';
+import { toneWav } from './helpers.js';
+
+describe('language detection', () => {
+  test('scripts and Roman Urdu', () => {
+    assert.equal(detectLanguage('مجھے Nike کا سائز 42 والا جوتا چاہیے').language, 'ur');
+    assert.equal(detectLanguage('mujhe nike ka 42 size chahiye').language, 'roman_urdu');
+    assert.equal(detectLanguage('I want size 42 please').language, 'en');
+    assert.equal(detectLanguage('मुझे साइज़ 42 का जूता चाहिए').language, 'hi');
+    assert.equal(detectLanguage('زه د 42 نمبر بوټ غواړم').language, 'ps');
+    assert.equal(detectLanguage('من یک کفش سایز 42 می‌خواهم').language, 'fa');
+    assert.equal(normalizeLanguage('Farsi'), 'fa');
+    assert.equal(normalizeLanguage('roman urdu'), 'roman_urdu');
+    assert.equal(speechLanguage('roman_urdu'), 'ur', 'Roman Urdu is spoken as Urdu');
+  });
+  test('speech text and similarity', () => {
+    assert.equal(speechText('*Price:* Rs. 5,500 👟\nhttps://x.y/z'), 'Price: PKR 5500.');
+    assert.ok(textSimilarity('جی بالکل، یہ جوتا سائز 8 میں دستیاب ہے', 'جی بالکل یہ جوتا سائز ۸ میں دستیاب ہے') > 0.95, 'Urdu digits and punctuation ignored');
+    assert.ok(textSimilarity('size 42 available', 'something else entirely') < 0.5);
+  });
+});
+
+describe('customer details (Pakistan)', () => {
+  test('validation and province inference', () => {
+    assert.deepEqual(validateMobile('0300-1234567'), { ok: true, value: '923001234567' });
+    assert.equal(validateMobile('12345').ok, false);
+    assert.equal(validateName('Ali').ok, false, 'full name needed');
+    assert.equal(validateName('Ali Khan').ok, true);
+    assert.equal(validateAddress('DHA', 'Lahore').ok, false);
+    assert.equal(validateAddress('Lahore', 'Lahore').ok, false, 'the city alone is not an address');
+    assert.equal(validateAddress('House 12, Street 4, DHA Phase 5', 'Lahore').ok, true);
+    assert.equal(provinceForCity('Peshawar'), 'Khyber Pakhtunkhwa');
+    assert.equal(provinceForCity('quetta'), 'Balochistan');
+    assert.equal(validateProvince('kpk').value, 'Khyber Pakhtunkhwa');
+    assert.equal(validatePostalCode('54000').ok, true);
+    assert.equal(validatePostalCode('5400').ok, false);
+  });
+  test('transaction IDs', () => {
+    assert.equal(normalizeReference('TID: 0459-998-887'), '0459998887');
+    assert.equal(normalizeReference('trx id ٠٤٥١٢٣٤٥٦٧'), '0451234567', 'Arabic-Indic digits');
+    assert.match(referenceProblem('03001234567'), /phone number/);
+    assert.match(referenceProblem('03450000001', { accountNumber: '0345-0000001' }), /our account number/);
+    assert.match(referenceProblem('123'), /does not look like/);
+    assert.equal(referenceProblem('0451234567'), null);
+  });
+});
+
+describe('Ogg/Opus voice notes', () => {
+  test('WAV from TTS is encoded to a valid mono Ogg/Opus file and decodes back', () => {
+    const w = parseWav(toneWav(2, 24000));
+    const { ogg, durationSec } = encodeOggOpus(w.pcm, w.sampleRate);
+    assert.ok(Math.abs(durationSec - 2) < 0.001);
+    assert.ok(ogg.subarray(0, 4).equals(Buffer.from('OggS')));
+    const info = opusInfo(ogg);
+    assert.deepEqual([info.channels, info.inputRate, info.preSkip], [1, 24000, 312]);
+    assert.ok(Math.abs(oggOpusDuration(ogg) - 2) < 0.001);
+    const packets = oggPackets(ogg);
+    assert.equal(packets[0].subarray(0, 8).toString(), 'OpusHead');
+    assert.equal(packets[1].subarray(0, 8).toString(), 'OpusTags');
+    assert.equal(packets.length, 2 + Math.ceil((2 * 48000 + 312) / 960), '20 ms frames, plus the 312-sample encoder pre-skip');
+    assert.ok(ogg.length < 16 * 1024 * 1024 && ogg.length < 20000, 'small enough for WhatsApp');
+    const back = decodeOggOpus(ogg, { sampleRate: 16000 });
+    assert.ok(Math.abs(back.durationSec - 2) < 0.05);
+    assert.ok(pcmRms(back.pcm) > 1000, 'not silent');
+  });
+});
+
+describe('product spotlight', () => {
+  const p = {
+    sku: 'RV-21', name: 'Nike Air Max 270', brand: 'Nike', model: 'Air Max 270', sizes: ['42', '43'], price: 6500, condition_grade: 'A+ grade',
+    color: 'Black', material: 'mesh', quantity: 1, stock_status: 'low_stock', is_retail: true, is_wholesale: true, wholesale_price: 5000,
+    selling_points: ['Big Air cushioning', '100% original guaranteed', 'Lightweight daily wear'],
+  };
+  test('caption follows the template and drops claims the shop cannot prove', () => {
+    const c = spotlightCaption(p);
+    assert.equal(c.split('\n')[0], '👟 *REVIVE PK – PRODUCT SPOTLIGHT*');
+    assert.match(c, /🔥 \*Nike Air Max 270\*/);
+    assert.match(c, /✨ \*WHY YOU'LL LOVE IT:\*\n✅ Big Air cushioning\n✅ Lightweight daily wear\n✅ Colour: Black/);
+    assert.ok(!/original/i.test(c), 'no authenticity claim');
+    assert.match(c, /📏 Size: 42, 43\n💰 Price: PKR 6,500\n📦 Quality: A\+ grade/);
+    assert.match(c, /⚡ Only 1 left in stock/);
+    assert.match(c, /♻️ Premium Imported Pre-Loved Footwear\.\n\nWould you like to reserve this pair\?$/);
+    assert.ok(!c.includes('5,000'), 'retail caption has no wholesale price');
+    assert.match(spotlightCaption(p, { audience: 'wholesale' }), /PKR 5,000 per pair \(wholesale\)/);
+    assert.match(spotlightCaption({ ...p, quantity: 0, stock_status: 'out_of_stock' }), /out of stock[\s\S]*show similar pairs/);
+    assert.match(spotlightCaption({ ...p, price: null }), /Price: confirmed by our team/);
+    assert.deepEqual(sellingPoints({ name: 'x', selling_points: [] }), []);
+  });
+  test('photos: cover first, then by angle; excluded and repeated files are skipped; batches', () => {
+    const imgs = [
+      { id: 1, position: 0, url: 'a', public_id: 'a', angle: 'side' },
+      { id: 2, position: 1, url: 'b', public_id: 'b', angle: 'sole' },
+      { id: 3, position: 2, url: 'c', public_id: 'c', angle: 'front' },
+      { id: 4, position: 3, url: 'd', public_id: 'd', angle: 'pair', excluded: true },
+      { id: 5, position: 4, url: 'c', public_id: 'c', angle: 'front' },
+      { id: 6, position: 5, url: 'e', public_id: 'e', angle: null },
+    ];
+    assert.deepEqual(orderedPhotos(imgs).photos.map((i) => i.id), [1, 3, 2, 6]);
+    assert.deepEqual(orderedPhotos(imgs, 2), { photos: [imgs[0], imgs[2]], remaining: 2 });
+  });
+});

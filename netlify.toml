@@ -11,4 +11,5 @@
   NPM_CONFIG_INCLUDE = "dev"
 
 [server]
-  includedFiles = ["db/migrations/**", "web/dist/**"]
+  # opusscript is loaded at runtime (not bundled) so its WebAssembly file sits next to it.
+  includedFiles = ["db/migrations/**", "web/dist/**", "node_modules/opusscript/**"]

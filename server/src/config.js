@@ -63,6 +63,22 @@ export const config = {
     serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
   },
 
+  // Default payment details for the advance delivery charge. Kept in private environment variables
+  // (not in the code repository); the owner can change them in Dashboard → Payment settings.
+  payment: {
+    methodName: env.PAYMENT_METHOD_NAME || 'Easypaisa',
+    bankName: env.PAYMENT_BANK_NAME || 'EASYPAISA',
+    accountTitle: env.PAYMENT_ACCOUNT_TITLE || '',
+    accountNumber: env.PAYMENT_ACCOUNT_NUMBER || '',
+    advanceCharge: int(env.ADVANCE_DELIVERY_CHARGE, 520),
+  },
+
+  voice: {
+    ttsModel: env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
+    ttsFallbackModel: env.GEMINI_TTS_FALLBACK_MODEL ?? 'gemini-3.8-flash-lite-tts',
+    sttModel: env.GEMINI_STT_MODEL || '',
+  },
+
   inboundDebounceMs: int(env.INBOUND_DEBOUNCE_MS, 2500),
   schedulerIntervalMs: int(env.SCHEDULER_INTERVAL_MS, 10 * 60 * 1000),
   enableScheduler: bool(env.ENABLE_SCHEDULER, true),

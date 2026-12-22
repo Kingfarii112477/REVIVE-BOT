@@ -23,8 +23,9 @@ export async function runFollowups({ now = new Date() } = {}) {
         and conv.last_outbound_at > conv.last_inbound_at                -- we answered, customer went quiet
         and conv.last_message_at < $2::timestamptz - make_interval(hours => $3)
         and conv.last_inbound_at > $2::timestamptz - interval '7 days'
+        -- no generic nudge once an order reached the payment step (that order has its own messages)
         and not exists (select 1 from orders o where o.customer_id = c.id and o.created_at > conv.last_inbound_at - interval '1 day'
-                          and o.status <> 'cancelled' and o.status <> 'pending_confirmation')
+                          and o.status not in ('cancelled', 'new_inquiry', 'product_selected', 'details_pending'))
       order by conv.last_message_at asc limit 50`,
     [settings.followup_max_count, now.toISOString(), delayH],
   );

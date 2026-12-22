@@ -10,21 +10,57 @@ function listen(handler) {
   });
 }
 
-function readBody(req) {
+function readBody(req, { binary = false } = {}) {
   return new Promise((resolve) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(binary ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8')));
   });
 }
 
+/** A short spoken-like test tone as a 24 kHz mono 16-bit WAV (what Gemini TTS returns). */
+export function toneWav(seconds = 1, rate = 24000) {
+  const n = Math.round(seconds * rate);
+  const data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 8000 * (0.6 + 0.4 * Math.sin(i / 900))), i * 2);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8); h.write('fmt ', 12);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
 export async function startMocks() {
-  const graph = { sent: [], reads: [], failNext: 0, cloudinary: [] };
+  // media: { [mediaId]: { mimeType, buffer } } served by the media download endpoints.
+  const graph = { sent: [], reads: [], failNext: 0, cloudinary: [], uploads: [], media: {}, failUpload: 0 };
   let outId = 0;
   let cldId = 0;
+  let upId = 0;
   const graphServer = await listen(async (req, res) => {
-    const raw = await readBody(req);
+    const bin = await readBody(req, { binary: true });
+    const raw = bin.toString('utf8');
     res.setHeader('content-type', 'application/json');
+    // Media upload (multipart) for outgoing voice notes.
+    if (req.method === 'POST' && req.url.endsWith('/media')) {
+      if (req.headers.authorization !== 'Bearer test-wa-token') {
+        res.statusCode = 401;
+        return res.end(JSON.stringify({ error: { message: 'bad token', code: 190 } }));
+      }
+      if (graph.failUpload > 0) {
+        graph.failUpload--;
+        res.statusCode = 400;
+        return res.end(JSON.stringify({ error: { message: 'Upload failed', code: 131053 } }));
+      }
+      upId++;
+      const type = /name="type"\r\n\r\n([^\r]+)/.exec(raw)?.[1];
+      const fileStart = bin.indexOf('\r\n\r\n', bin.indexOf('name="file"')) + 4;
+      const boundary = raw.slice(0, raw.indexOf('\r\n'));
+      const fileEnd = bin.indexOf(`\r\n${boundary}`, fileStart);
+      const file = bin.subarray(fileStart, fileEnd);
+      graph.uploads.push({ id: `upmedia-${upId}`, type, bytes: file.length, file, contentType: req.headers['content-type'] });
+      graph.media[`upmedia-${upId}`] = { mimeType: type, buffer: file };
+      return res.end(JSON.stringify({ id: `upmedia-${upId}` }));
+    }
     // Stand-in for the Cloudinary upload/destroy API (CLOUDINARY_API_BASE=<mock>/cld).
     if (req.url.startsWith('/cld/')) {
       graph.cloudinary.push({ method: req.method, url: req.url, raw });
@@ -58,6 +94,16 @@ export async function startMocks() {
       res.setHeader('content-type', 'image/jpeg');
       return res.end(Buffer.from('fake-jpeg-bytes'));
     }
+    const fileMatch = /\/media-file\/([\w.-]+)$/.exec(req.url);
+    if (req.method === 'GET' && fileMatch && graph.media[fileMatch[1]]) {
+      res.setHeader('content-type', graph.media[fileMatch[1]].mimeType);
+      return res.end(graph.media[fileMatch[1]].buffer);
+    }
+    const metaMatch = /\/([\w-]+)$/.exec(req.url);
+    if (req.method === 'GET' && metaMatch && graph.media[metaMatch[1]]) {
+      const m = graph.media[metaMatch[1]];
+      return res.end(JSON.stringify({ url: `${graph.base}/media-file/${metaMatch[1]}`, mime_type: m.mimeType, file_size: m.buffer.length, id: metaMatch[1] }));
+    }
     if (req.method === 'GET' && /\/media-\w+$/.test(req.url)) {
       return res.end(JSON.stringify({ url: `${graph.base}/media-file`, mime_type: 'image/jpeg', id: 'media-1' }));
     }
@@ -71,12 +117,23 @@ export async function startMocks() {
     res.end('{}');
   });
 
-  const gemini = { requests: [], script: [], failWith: null, beforeRespond: null };
+  // tts: speech requests (Interactions API); ttsFail: [status, ...] answered in order before succeeding.
+  const gemini = { requests: [], script: [], failWith: null, beforeRespond: null, tts: [], ttsFail: [], ttsAudio: null };
   const geminiServer = await listen(async (req, res) => {
     const body = JSON.parse(await readBody(req));
+    res.setHeader('content-type', 'application/json');
+    if (req.url.endsWith('/interactions')) {
+      gemini.tts.push({ url: req.url, key: req.headers['x-goog-api-key'], body });
+      const fail = gemini.ttsFail.shift();
+      if (fail) {
+        res.statusCode = fail;
+        return res.end(JSON.stringify({ error: { message: fail === 429 ? 'Resource exhausted' : 'mock tts failure' } }));
+      }
+      const wav = gemini.ttsAudio || toneWav(1.2);
+      return res.end(JSON.stringify({ id: 'int-1', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'audio', data: wav.toString('base64'), mime_type: 'audio/wav' }] }] }));
+    }
     gemini.requests.push({ url: req.url, key: req.headers['x-goog-api-key'], body });
     if (gemini.beforeRespond) await gemini.beforeRespond(body);
-    res.setHeader('content-type', 'application/json');
     if (gemini.failWith) {
       res.statusCode = gemini.failWith;
       return res.end(JSON.stringify({ error: { message: 'mock failure' } }));
@@ -142,13 +199,21 @@ export async function setupApp({ extraEnv } = {}) {
 
   async function reset() {
     await pool.query(`truncate products, product_images, customers, conversations, messages, orders, order_items,
-      order_status_history, wholesale_leads, human_handover, automation_settings, admin_notifications, error_logs restart identity cascade`);
+      order_status_history, wholesale_leads, human_handover, automation_settings, admin_notifications, error_logs,
+      payments, payment_proofs, payment_events, activity_events, voice_language_tests, settings_audit restart identity cascade`);
+    await pool.query(`delete from admin_users where role <> 'owner'`);
     await pool.query(`select setval('order_number_seq', 1001, false)`);
     settings.invalidateSettings();
     mocks.graph.sent.length = 0;
     mocks.graph.reads.length = 0;
     mocks.graph.cloudinary.length = 0;
     mocks.graph.failNext = 0;
+    mocks.graph.uploads.length = 0;
+    mocks.graph.media = {};
+    mocks.graph.failUpload = 0;
+    mocks.gemini.tts.length = 0;
+    mocks.gemini.ttsFail.length = 0;
+    mocks.gemini.ttsAudio = null;
     mocks.gemini.requests.length = 0;
     mocks.gemini.script.length = 0;
     mocks.gemini.failWith = null;
@@ -190,12 +255,13 @@ export async function setupApp({ extraEnv } = {}) {
 
   const text = (from, body, opts) => inbound(from, { type: 'text', text: { body } }, opts);
 
-  async function login() {
+  async function login({ email = 'owner@test.pk', password = 'correct-horse-battery' } = {}) {
     const res = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: 'owner@test.pk', password: 'correct-horse-battery' }),
+      body: JSON.stringify({ email, password }),
     });
+    if (!res.ok) throw new Error(`login failed ${res.status}`);
     const cookie = res.headers.get('set-cookie').split(';')[0];
     const api = async (method, path, body) => {
       const r = await fetch(`${base}${path}`, {

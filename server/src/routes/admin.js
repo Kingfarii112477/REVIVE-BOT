@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -7,6 +8,9 @@ import { asyncHandler, HttpError } from '../lib/errors.js';
 import { ORDER_STATUS_LABELS } from '../lib/format.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
+import {
+  assertPermission, effectivePermissions, hasPermission, PERMISSION_KEYS, PERMISSIONS, requireOwner, requirePermission,
+} from '../middleware/permissions.js';
 import { summarizeConversation } from '../agent/agent.js';
 import { keepAlive } from '../lib/runtime.js';
 import { scheduleAgent, whenIdle } from '../webhook/processor.js';
@@ -19,15 +23,26 @@ import { productPatchSchema, productSchema } from '../services/productSchema.js'
 import { getCustomer, listCustomers, updateCustomer, within24hWindow } from '../services/customers.js';
 import { activateHandover, listHandovers, resolveHandover } from '../services/handover.js';
 import { sendBusinessInitiated, sendToCustomer } from '../services/messaging.js';
-import { listNotifications, markNotificationsRead } from '../services/notifications.js';
+import { listNotifications, markNotificationsRead, notifyAdmin } from '../services/notifications.js';
 import {
-  changeOrderStatus, getOrder, listOrders, orderStatusUpdateText, setPaymentStatus, updateOrderDetails,
+  afterPaymentRejected, afterPaymentVerified, notifyStatusChange, sendOrderSummary,
+} from '../services/orderFlow.js';
+import {
+  ADMIN_TRANSITIONS, changeOrderStatus, DISPATCH_STATUSES, getOrder, listOrders, orderCounts, PRE_CONFIRM_STATUSES,
+  setPaymentStatus, updateOrderDetails,
 } from '../services/orders.js';
+import { getProofImage, paymentQueue, proofWarnings, rejectPayment, verifyPayment } from '../services/payments.js';
+import { detectPhotoAngles } from '../services/photoMatch.js';
 import {
   addProductImage, addProductVideo, createProduct, deleteProduct, getProduct, productFiltersFromQuery, removeProductImage,
   searchProducts, setPrimaryImage, updateProduct,
 } from '../services/products.js';
-import { DEFAULT_SETTINGS, getSettings, updateSettings, validateSettingsPatch } from '../services/settings.js';
+import {
+  DEFAULT_SETTINGS, getSettings, listSettingsAudit, PAYMENT_KEYS, settingPermission, updateSettings, validateSettingsPatch, VOICE_NAMES,
+} from '../services/settings.js';
+import { languageTests, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
+import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
+import { opusStatus } from '../lib/audio.js';
 import { listWholesaleLeads, updateWholesaleLead } from '../services/wholesale.js';
 import { whatsapp } from '../services/whatsapp.js';
 
@@ -42,7 +57,7 @@ const id = (v) => {
 
 // ---------------------------------------------------------------- overview
 adminRouter.get('/overview', asyncHandler(async (_req, res) => res.json(await getOverview())));
-adminRouter.get('/analytics', asyncHandler(async (req, res) => res.json(await getAnalytics(req.query.days))));
+adminRouter.get('/analytics', requirePermission('analytics'), asyncHandler(async (req, res) => res.json(await getAnalytics(req.query.days))));
 
 // ---------------------------------------------------------------- products
 adminRouter.get('/products', asyncHandler(async (req, res) => {
@@ -57,13 +72,21 @@ adminRouter.get('/products/:id', asyncHandler(async (req, res) => {
   if (!p) throw new HttpError(404, 'Product not found');
   res.json(p);
 }));
-adminRouter.post('/products', asyncHandler(async (req, res) => {
-  res.status(201).json(await createProduct(productSchema.parse(req.body)));
+const PRICE_FIELDS = ['price', 'wholesale_price', 'purchase_price', 'wholesale_min_qty'];
+adminRouter.post('/products', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const data = productSchema.parse(req.body);
+  if (PRICE_FIELDS.some((k) => data[k] != null)) assertPermission(req.admin, 'pricing', 'set prices');
+  res.status(201).json(await createProduct(data));
 }));
-adminRouter.patch('/products/:id', asyncHandler(async (req, res) => {
-  res.json(await updateProduct(id(req.params.id), productPatchSchema.parse(req.body)));
+adminRouter.patch('/products/:id', requirePermission('inventory', 'pricing'), asyncHandler(async (req, res) => {
+  const data = productPatchSchema.parse(req.body);
+  const priceChange = PRICE_FIELDS.some((k) => data[k] !== undefined);
+  const otherChange = Object.keys(data).some((k) => !PRICE_FIELDS.includes(k));
+  if (priceChange) assertPermission(req.admin, 'pricing', 'change prices');
+  if (otherChange) assertPermission(req.admin, 'inventory', 'edit products');
+  res.json(await updateProduct(id(req.params.id), data));
 }));
-adminRouter.delete('/products/:id', asyncHandler(async (req, res) => {
+adminRouter.delete('/products/:id', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const r = await deleteProduct(id(req.params.id));
   for (const pid of r.images || []) await deleteImage(pid).catch((e) => logger.error('cloudinary.delete', e));
   for (const pid of r.videos || []) await deleteMedia(pid, 'video').catch((e) => logger.error('cloudinary.delete', e));
@@ -75,7 +98,7 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024, files: 10 },
   fileFilter: (_req, file, cb) => cb(null, /^image\/(jpeg|png|webp|heic|heif)$/.test(file.mimetype)),
 });
-adminRouter.post('/products/:id/images', upload.array('files', 10), asyncHandler(async (req, res) => {
+adminRouter.post('/products/:id/images', requirePermission('inventory'), upload.array('files', 10), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   const added = [];
   if (req.files?.length) {
@@ -92,21 +115,49 @@ adminRouter.post('/products/:id/images', upload.array('files', 10), asyncHandler
   }
   res.status(201).json({ added, product: await getProduct(productId) });
 }));
-adminRouter.delete('/products/:id/images/:imageId', asyncHandler(async (req, res) => {
+adminRouter.delete('/products/:id/images/:imageId', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const img = await removeProductImage(id(req.params.id), id(req.params.imageId));
   if (!img) throw new HttpError(404, 'Image not found');
   if (img.public_id) await deleteImage(img.public_id).catch((e) => logger.error('cloudinary.delete', e));
   res.json({ ok: true });
 }));
 
-adminRouter.post('/products/:id/images/:imageId/primary', asyncHandler(async (req, res) => {
+adminRouter.post('/products/:id/images/:imageId/primary', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   await setPrimaryImage(productId, id(req.params.imageId));
   res.json(await getProduct(productId));
 }));
+// Viewing angle (photos are sent in angle order) and "do not send" for photos of another item or repeats.
+adminRouter.patch('/products/:id/images/:imageId', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  const body = z.object({
+    angle: z.enum(['pair', 'side', 'front', 'back', 'top', 'sole', 'inside', 'detail', 'label', 'box', 'other']).nullable().optional(),
+    excluded: z.boolean().optional(),
+  }).strict().parse(req.body);
+  const sets = Object.keys(body);
+  if (!sets.length) throw new HttpError(400, 'Nothing to change');
+  const img = await one(
+    `update product_images set ${sets.map((k, i) => `${k} = $${i + 3}`).join(', ')} where id = $1 and product_id = $2 returning *`,
+    [id(req.params.imageId), productId, ...sets.map((k) => body[k])],
+  );
+  if (!img) throw new HttpError(404, 'Image not found');
+  res.json(await getProduct(productId));
+}));
+/** AI suggestion of each photo's angle, plus photos that look like another item or a repeat. Nothing is saved. */
+adminRouter.post('/products/:id/images/detect-angles', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const product = await getProduct(id(req.params.id));
+  if (!product) throw new HttpError(404, 'Product not found');
+  if (!product.images.length) throw new HttpError(400, 'This product has no photos yet');
+  const settings = await getSettings();
+  try {
+    res.json({ suggestions: await detectPhotoAngles({ product, model: settings.ai_model || undefined }) });
+  } catch (err) {
+    throw new HttpError(502, `Photo check failed: ${err.message}`);
+  }
+}));
 
 // Videos go straight from the browser to Cloudinary with a short-lived signature, then get recorded here.
-adminRouter.post('/products/:id/videos/sign', asyncHandler(async (req, res) => {
+adminRouter.post('/products/:id/videos/sign', requirePermission('inventory'), asyncHandler(async (req, res) => {
   if (!isCloudinaryConfigured()) {
     throw new HttpError(400, 'Video upload needs Cloudinary. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify.');
   }
@@ -114,7 +165,7 @@ adminRouter.post('/products/:id/videos/sign', asyncHandler(async (req, res) => {
   if (!p) throw new HttpError(404, 'Product not found');
   res.json(signVideoUpload({ eager: `${VIDEO_TRANSFORMATION}/mp4` }));
 }));
-adminRouter.post('/products/:id/videos', asyncHandler(async (req, res) => {
+adminRouter.post('/products/:id/videos', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   const body = z.object({
     public_id: z.string().max(300).regex(/^[A-Za-z0-9_\-/.]+$/),
@@ -132,13 +183,13 @@ adminRouter.post('/products/:id/videos', asyncHandler(async (req, res) => {
   });
   res.status(201).json({ video, product: await getProduct(productId) });
 }));
-adminRouter.post('/products/:id/videos/url', asyncHandler(async (req, res) => {
+adminRouter.post('/products/:id/videos/url', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   const url = z.string().url().startsWith('https://', 'Video link must start with https://').max(1000).parse(req.body?.url);
   const video = await addProductVideo(productId, { url, original_url: url });
   res.status(201).json({ video, product: await getProduct(productId) });
 }));
-adminRouter.delete('/products/:id/videos/:videoId', asyncHandler(async (req, res) => {
+adminRouter.delete('/products/:id/videos/:videoId', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   const v = await one('delete from product_videos where id = $1 and product_id = $2 returning *', [id(req.params.videoId), productId]);
   if (!v) throw new HttpError(404, 'Video not found');
@@ -147,10 +198,10 @@ adminRouter.delete('/products/:id/videos/:videoId', asyncHandler(async (req, res
 }));
 
 // ---------------------------------------------------------------- customers
-adminRouter.get('/customers', asyncHandler(async (req, res) => {
+adminRouter.get('/customers', requirePermission('customers'), asyncHandler(async (req, res) => {
   res.json(await listCustomers({ q: req.query.q, type: req.query.type, tag: req.query.tag, limit: req.query.limit, offset: req.query.offset }));
 }));
-adminRouter.get('/customers/:id', asyncHandler(async (req, res) => {
+adminRouter.get('/customers/:id', requirePermission('customers'), asyncHandler(async (req, res) => {
   const customer = await getCustomer(id(req.params.id));
   if (!customer) throw new HttpError(404, 'Customer not found');
   const [conversation, orders, leads] = await Promise.all([
@@ -160,7 +211,7 @@ adminRouter.get('/customers/:id', asyncHandler(async (req, res) => {
   ]);
   res.json({ customer, conversation, orders, leads, within24h: within24hWindow(customer) });
 }));
-adminRouter.patch('/customers/:id', asyncHandler(async (req, res) => {
+adminRouter.patch('/customers/:id', requirePermission('customers'), asyncHandler(async (req, res) => {
   const body = z.object({
     name: z.string().max(200).nullish(), phone: z.string().max(30).nullish(), city: z.string().max(100).nullish(),
     address: z.string().max(500).nullish(), customer_type: z.enum(['unknown', 'retail', 'wholesale', 'general']).optional(),
@@ -173,7 +224,7 @@ adminRouter.patch('/customers/:id', asyncHandler(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- conversations
-adminRouter.get('/conversations', asyncHandler(async (req, res) => {
+adminRouter.get('/conversations', requirePermission('customers'), asyncHandler(async (req, res) => {
   const where = [];
   const params = [];
   const p = (v) => { params.push(v); return `$${params.length}`; };
@@ -192,7 +243,7 @@ adminRouter.get('/conversations', asyncHandler(async (req, res) => {
   );
   res.json(rows);
 }));
-adminRouter.get('/conversations/:id', asyncHandler(async (req, res) => {
+adminRouter.get('/conversations/:id', requirePermission('customers'), asyncHandler(async (req, res) => {
   const convId = id(req.params.id);
   const conversation = await one('select * from conversations where id = $1', [convId]);
   if (!conversation) throw new HttpError(404, 'Conversation not found');
@@ -206,7 +257,7 @@ adminRouter.get('/conversations/:id', asyncHandler(async (req, res) => {
   const orders = await many('select id, order_number, status, payment_status, total, created_at from orders where conversation_id = $1 order by created_at desc limit 10', [convId]);
   res.json({ conversation, customer, messages, handover, orders, within24h: within24hWindow(customer) });
 }));
-adminRouter.post('/conversations/:id/read', asyncHandler(async (req, res) => {
+adminRouter.post('/conversations/:id/read', requirePermission('customers'), asyncHandler(async (req, res) => {
   await query('update conversations set unread_count = 0 where id = $1', [id(req.params.id)]);
   await query('update admin_notifications set read_at = now() where conversation_id = $1 and read_at is null', [id(req.params.id)]);
   res.json({ ok: true });
@@ -219,7 +270,7 @@ async function loadConv(convId) {
   return { conversation, customer };
 }
 
-adminRouter.post('/conversations/:id/messages', asyncHandler(async (req, res) => {
+adminRouter.post('/conversations/:id/messages', requirePermission('customers'), asyncHandler(async (req, res) => {
   const body = z.object({
     text: z.string().trim().min(1).max(4096).optional(),
     template_name: z.string().trim().min(1).max(512).optional(),
@@ -245,13 +296,13 @@ adminRouter.post('/conversations/:id/messages', asyncHandler(async (req, res) =>
   if (!r.ok) throw new HttpError(502, `WhatsApp did not accept the message: ${r.error}`);
   res.status(201).json(r);
 }));
-adminRouter.post('/conversations/:id/takeover', asyncHandler(async (req, res) => {
+adminRouter.post('/conversations/:id/takeover', requirePermission('customers'), asyncHandler(async (req, res) => {
   const { conversation, customer } = await loadConv(id(req.params.id));
   await activateHandover({ conversation, customer, reason: `Taken over by ${req.admin.email}`, category: 'admin', triggeredBy: 'admin' });
   await query('update conversations set needs_attention = false where id = $1', [conversation.id]);
   res.json({ ok: true, mode: 'human' });
 }));
-adminRouter.post('/conversations/:id/resume', asyncHandler(async (req, res) => {
+adminRouter.post('/conversations/:id/resume', requirePermission('customers'), asyncHandler(async (req, res) => {
   const convId = id(req.params.id);
   const conv = await resolveHandover(convId, req.admin.id);
   if (!conv) throw new HttpError(404, 'Conversation not found');
@@ -262,32 +313,87 @@ adminRouter.post('/conversations/:id/resume', asyncHandler(async (req, res) => {
   }
   res.json({ ok: true, mode: 'ai' });
 }));
-adminRouter.post('/conversations/:id/summarize', asyncHandler(async (req, res) => {
+adminRouter.post('/conversations/:id/summarize', requirePermission('customers'), asyncHandler(async (req, res) => {
   try {
     res.json({ summary: await summarizeConversation(id(req.params.id)) });
   } catch (err) {
     throw new HttpError(502, `Could not summarise: ${err.message}`);
   }
 }));
+/**
+ * Play a voice note / show a photo of this chat in the dashboard. Streamed from WhatsApp for signed-in
+ * team members only; nothing is stored (WhatsApp keeps media for about 30 days).
+ */
+adminRouter.get('/conversations/:id/messages/:messageId/media', requirePermission('customers'), asyncHandler(async (req, res) => {
+  const m = await one('select media_id, type, metadata from messages where id = $1 and conversation_id = $2', [id(req.params.messageId), id(req.params.id)]);
+  if (!m?.media_id || !['audio', 'image', 'video', 'document', 'sticker'].includes(m.type)) throw new HttpError(404, 'No media on this message');
+  // Our own voice replies are uploaded by us: WhatsApp gives them a media id we can fetch the same way.
+  let media;
+  try {
+    media = await whatsapp.downloadMedia(m.media_id, { maxBytes: 16 * 1024 * 1024 });
+  } catch (err) {
+    throw new HttpError(502, `WhatsApp no longer has this file (${err.message})`);
+  }
+  res.setHeader('content-type', media.mimeType || 'application/octet-stream');
+  res.setHeader('cache-control', 'private, no-store');
+  res.setHeader('content-disposition', 'inline');
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.send(media.buffer);
+}));
 
 // ---------------------------------------------------------------- orders
-adminRouter.get('/orders', asyncHandler(async (req, res) => {
-  res.json(await listOrders({ status: req.query.status, q: req.query.q, customerId: req.query.customer_id, limit: req.query.limit, offset: req.query.offset }));
+const ORDER_GROUPS = {
+  open: PRE_CONFIRM_STATUSES,
+  payments: ['payment_pending', 'payment_verification'],
+  approval: ['payment_verified', 'summary_sent', 'awaiting_approval'],
+  dispatch: ['confirmed', 'preparing_dispatch'],
+  shipping: ['dispatched', 'in_transit'],
+  done: ['delivered', 'cancelled', 'returned'],
+};
+const canSeeOrders = requirePermission('orders', 'approve_payments', 'dispatch');
+
+adminRouter.get('/orders', canSeeOrders, asyncHandler(async (req, res) => {
+  const statuses = ORDER_GROUPS[req.query.group] || null;
+  res.json(await listOrders({
+    status: req.query.status, statuses, q: req.query.q, customerId: req.query.customer_id, limit: req.query.limit, offset: req.query.offset,
+  }));
 }));
-adminRouter.get('/orders/:id', asyncHandler(async (req, res) => {
+adminRouter.get('/orders/counts', canSeeOrders, asyncHandler(async (_req, res) => {
+  const counts = await orderCounts();
+  const groups = Object.fromEntries(Object.entries(ORDER_GROUPS).map(([g, list]) => [g, list.reduce((n, st) => n + (counts[st] || 0), 0)]));
+  res.json({ counts, groups });
+}));
+adminRouter.get('/orders/payment-queue', requirePermission('approve_payments'), asyncHandler(async (_req, res) => res.json(await paymentQueue())));
+adminRouter.get('/orders/:id', canSeeOrders, asyncHandler(async (req, res) => {
   const o = await getOrder(id(req.params.id));
   if (!o) throw new HttpError(404, 'Order not found');
-  res.json(o);
+  const transitions = (ADMIN_TRANSITIONS[o.status] || []).filter((st) => (st === 'cancelled' ? hasPermission(req.admin, 'orders') : hasPermission(req.admin, 'dispatch')));
+  res.json({ ...o, warnings: o.payment ? proofWarnings(o.payment, o.proofs) : [], transitions });
 }));
-adminRouter.patch('/orders/:id', asyncHandler(async (req, res) => {
+/** The payment screenshot, only for team members who handle payments or orders. */
+adminRouter.get('/orders/:id/proofs/:proofId/image', requirePermission('approve_payments', 'orders'), asyncHandler(async (req, res) => {
+  const proof = await getProofImage(id(req.params.proofId));
+  if (!proof || Number(proof.order_id) !== id(req.params.id)) throw new HttpError(404, 'Screenshot not found');
+  if (!proof.image) throw new HttpError(410, 'This screenshot was deleted after the retention period');
+  res.setHeader('content-type', /^image\/(jpeg|png|webp)$/.test(proof.mime_type) ? proof.mime_type : 'application/octet-stream');
+  res.setHeader('cache-control', 'private, no-store');
+  res.setHeader('content-disposition', 'inline');
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.send(proof.image);
+}));
+adminRouter.patch('/orders/:id', requirePermission('orders', 'dispatch'), asyncHandler(async (req, res) => {
   const body = z.object({
     notes: z.string().max(4000).nullish(), courier: z.string().max(100).nullish(), tracking_number: z.string().max(100).nullish(),
-    delivery_charge: z.coerce.number().min(0).max(100000).nullish(), address: z.string().min(5).max(500).optional(),
-    city: z.string().min(2).max(100).optional(), phone: z.string().min(7).max(30).optional(), customer_name: z.string().min(2).max(200).optional(),
-  }).parse(req.body);
+    delivery_charge: z.coerce.number().min(0).max(100000).nullish(), address: z.string().max(500).optional(),
+    city: z.string().max(100).optional(), province: z.string().max(60).optional(), postal_code: z.string().max(10).nullish(),
+    phone: z.string().max(30).optional(), whatsapp_number: z.string().max(30).optional(), customer_name: z.string().max(200).optional(),
+  }).strict().parse(req.body);
+  const detailKeys = Object.keys(body).filter((k) => !['courier', 'tracking_number', 'notes'].includes(k));
+  if (detailKeys.length) assertPermission(req.admin, 'orders', 'change order details');
   res.json(await updateOrderDetails(id(req.params.id), body));
 }));
-adminRouter.post('/orders/:id/status', asyncHandler(async (req, res) => {
+/** Dispatch steps (dispatch permission) and cancellations (orders permission). */
+adminRouter.post('/orders/:id/status', requirePermission('orders', 'dispatch'), asyncHandler(async (req, res) => {
   const body = z.object({
     status: z.enum(Object.keys(ORDER_STATUS_LABELS)),
     note: z.string().max(1000).optional(),
@@ -295,41 +401,70 @@ adminRouter.post('/orders/:id/status', asyncHandler(async (req, res) => {
     tracking_number: z.string().max(100).optional(),
     notify_customer: z.boolean().default(true),
   }).parse(req.body);
+  if (body.status === 'cancelled') {
+    assertPermission(req.admin, 'orders', 'cancel orders');
+    // Money was sent for this order: cancelling it is a refund decision.
+    const pay = await one(
+      'select p.status, o.status as order_status from payments p join orders o on o.id = p.order_id where p.order_id = $1', [id(req.params.id)],
+    );
+    if (pay && ['submitted', 'verified'].includes(pay.status) && (ADMIN_TRANSITIONS[pay.order_status] || []).includes('cancelled')) {
+      assertPermission(req.admin, 'approve_payments', 'cancel an order whose advance payment was sent (refund decision)');
+      if (!body.note?.trim()) throw new HttpError(400, 'Write the reason and the refund plan to cancel an order that has a payment');
+    }
+  } else assertPermission(req.admin, 'dispatch', 'update dispatch status');
+  if (['dispatched', 'in_transit'].includes(body.status) && !body.courier && !body.tracking_number) {
+    const cur = await one('select courier, tracking_number from orders where id = $1', [id(req.params.id)]);
+    if (cur && !cur.courier) throw new HttpError(400, 'Enter the courier (and tracking number) before marking the order dispatched');
+  }
   const order = await changeOrderStatus(id(req.params.id), body.status, {
     by: req.admin.email, note: body.note, courier: body.courier, trackingNumber: body.tracking_number,
   });
   let notification = { ok: false, reason: 'not requested' };
-  const settings = await getSettings();
-  const text = orderStatusUpdateText(order);
-  if (body.notify_customer && settings.order_update_notifications && text) {
-    const { conversation, customer } = await loadConvByCustomer(order.customer_id);
-    if (customer.opted_out && !['dispatched', 'delivered', 'cancelled'].includes(order.status)) {
-      notification = { ok: false, reason: 'customer opted out' };
-    } else {
-      notification = await sendBusinessInitiated({
-        conversation, customer, sender: 'system', text,
-        templateName: settings.order_update_template_name, templateLanguage: settings.order_update_template_language,
-        templateParams: [order.customer_name, order.order_number, ORDER_STATUS_LABELS[order.status]],
-        metadata: { order_number: order.order_number, order_status: order.status },
-      });
-    }
+  if (body.notify_customer && (DISPATCH_STATUSES.includes(order.status) || order.status === 'cancelled')) {
+    notification = await notifyStatusChange(order);
   }
   res.json({ order, notification });
 }));
-adminRouter.post('/orders/:id/payment', asyncHandler(async (req, res) => {
+/** Verify the advance payment after checking the Easypaisa account (transaction ID required). Sends the order summary. */
+adminRouter.post('/orders/:id/payment/verify', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
+  const body = z.object({
+    transaction_ref: z.string().trim().min(6).max(40),
+    amount: z.coerce.number().min(0).max(1_000_000),
+    note: z.string().trim().max(500).optional(),
+  }).parse(req.body);
+  const orderId = id(req.params.id);
+  await verifyPayment({ orderId, adminId: req.admin.id, adminName: req.admin.email, transactionRef: body.transaction_ref, amount: body.amount, note: body.note });
+  let summary;
+  try {
+    summary = await afterPaymentVerified(orderId);
+  } catch (err) {
+    await logger.error('order.summary_after_verify', err, { orderId });
+    summary = { sent: false, reason: err.message };
+  }
+  res.json({ order: await getOrder(orderId), summary });
+}));
+adminRouter.post('/orders/:id/payment/reject', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
+  const body = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
+  const orderId = id(req.params.id);
+  await rejectPayment({ orderId, adminId: req.admin.id, adminName: req.admin.email, reason: body.reason });
+  const notification = await afterPaymentRejected(orderId, body.reason).catch((err) => ({ ok: false, reason: err.message }));
+  res.json({ order: await getOrder(orderId), notification });
+}));
+/** Refunds, and the manual payment status of orders from before the advance-payment workflow. */
+adminRouter.post('/orders/:id/payment', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
   const body = z.object({ payment_status: z.enum(['unpaid', 'awaiting_verification', 'paid', 'refunded']) }).parse(req.body);
   res.json(await setPaymentStatus(id(req.params.id), body.payment_status, { adminId: req.admin.id, by: req.admin.email }));
 }));
-
-async function loadConvByCustomer(customerId) {
-  const customer = await getCustomer(customerId);
-  const conversation = await one('select * from conversations where customer_id = $1', [customerId]);
-  return { customer, conversation };
-}
+/** Send the order summary again (e.g. after the team corrected the address). Only after payment verification. */
+adminRouter.post('/orders/:id/summary', requirePermission('orders'), asyncHandler(async (req, res) => {
+  const r = await sendOrderSummary(id(req.params.id), { by: req.admin.email });
+  if (!r.sent && !r.queued) throw new HttpError(409, r.reason || 'The summary could not be sent');
+  res.json({ ...r, order: await getOrder(id(req.params.id)) });
+}));
 
 // ---------------------------------------------------------------- wholesale & handover
-adminRouter.get('/wholesale-leads', asyncHandler(async (req, res) => res.json(await listWholesaleLeads({ status: req.query.status }))));
-adminRouter.patch('/wholesale-leads/:id', asyncHandler(async (req, res) => {
+adminRouter.get('/wholesale-leads', requirePermission('customers'), asyncHandler(async (req, res) => res.json(await listWholesaleLeads({ status: req.query.status }))));
+adminRouter.patch('/wholesale-leads/:id', requirePermission('customers'), asyncHandler(async (req, res) => {
   const body = z.object({
     status: z.enum(['new', 'contacted', 'negotiating', 'won', 'lost']).optional(), notes: z.string().max(4000).nullish(),
     business_name: z.string().max(200).nullish(), contact_name: z.string().max(200).nullish(), city: z.string().max(100).nullish(),
@@ -339,20 +474,115 @@ adminRouter.patch('/wholesale-leads/:id', asyncHandler(async (req, res) => {
   if (!lead) throw new HttpError(404, 'Lead not found');
   res.json(lead);
 }));
-adminRouter.get('/handovers', asyncHandler(async (req, res) => res.json(await listHandovers(req.query.status === 'all' ? null : req.query.status || 'active'))));
+adminRouter.get('/handovers', requirePermission('customers'), asyncHandler(async (req, res) => res.json(await listHandovers(req.query.status === 'all' ? null : req.query.status || 'active'))));
 
 // ---------------------------------------------------------------- settings & integrations
 adminRouter.get('/settings', asyncHandler(async (_req, res) => {
   res.json({ settings: await getSettings({ fresh: true }), defaults: DEFAULT_SETTINGS, envModel: config.gemini.model });
 }));
 adminRouter.patch('/settings', asyncHandler(async (req, res) => {
-  const { clean, errors } = validateSettingsPatch(req.body);
+  const { confirm_password: password, ...patch } = req.body || {};
+  const { clean, errors } = validateSettingsPatch(patch);
   if (errors.length) throw new HttpError(400, errors.join('; '));
-  res.json({ settings: await updateSettings(clean, req.admin.id) });
+  for (const key of Object.keys(clean)) {
+    const perm = settingPermission(key);
+    if (!hasPermission(req.admin, perm)) throw new HttpError(403, `You do not have permission to change ${key.replace(/_/g, ' ')} (${perm.replace(/_/g, ' ')}). Ask the owner.`);
+  }
+  const current = await getSettings({ fresh: true });
+  const paymentChanged = Object.keys(clean).filter((k) => PAYMENT_KEYS.includes(k) && JSON.stringify(clean[k]) !== JSON.stringify(current[k]));
+  // Changing where customers send money needs the password again, so an open session alone cannot redirect payments.
+  if (paymentChanged.length) {
+    if (!password) throw new HttpError(428, 'Enter your password to change payment details');
+    const me = await one('select password_hash from admin_users where id = $1', [req.admin.id]);
+    if (!(await bcrypt.compare(String(password), me.password_hash))) throw new HttpError(403, 'Password is wrong; payment details were not changed');
+  }
+  const settings = await updateSettings(clean, req.admin.id);
+  if (paymentChanged.length) {
+    await notifyAdmin({
+      type: 'payment_settings_changed',
+      title: 'Payment details changed',
+      body: `${req.admin.email} changed ${paymentChanged.map((k) => k.replace(/_/g, ' ')).join(', ')}. New orders use the new details.`,
+    });
+  }
+  res.json({ settings });
+}));
+adminRouter.get('/settings/audit', requirePermission('payment_settings', 'ai_settings', 'voice_settings'), asyncHandler(async (req, res) => {
+  const keys = req.query.group === 'payment' ? PAYMENT_KEYS : undefined;
+  if (keys) assertPermission(req.admin, 'payment_settings', 'see payment setting changes');
+  res.json(await listSettingsAudit({ keys, limit: req.query.limit }));
+}));
+
+// ---------------------------------------------------------------- voice agent
+adminRouter.get('/voice', asyncHandler(async (_req, res) => {
+  const settings = await getSettings({ fresh: true });
+  res.json({
+    tests: await languageTests(),
+    languages: VOICE_LANGUAGES.map((code) => ({ code, ...LANGUAGES[code], sample: TEST_SAMPLES[code] || null })),
+    voices: VOICE_NAMES,
+    tts_models: ttsModels(settings),
+    stt_model: settings.voice_stt_model || config.voice.sttModel || settings.ai_model || config.gemini.model,
+    gemini_configured: Boolean(config.gemini.apiKey),
+    whatsapp_configured: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
+    encoder: opusStatus(),
+  });
+}));
+/** Real provider round trip for one language with the saved voice settings: speak → voice note → transcribe → compare. */
+adminRouter.post('/voice/test', requirePermission('voice_settings'), asyncHandler(async (req, res) => {
+  const body = z.object({ language: z.enum(VOICE_LANGUAGES), text: z.string().trim().max(300).optional() }).parse(req.body);
+  const settings = await getSettings({ fresh: true });
+  res.json(await testLanguage({ language: body.language, settings, sampleText: body.text, adminId: req.admin.id }));
+}));
+
+// ---------------------------------------------------------------- team (owner only)
+const teamMember = (r) => ({
+  id: r.id, email: r.email, name: r.name, role: r.role, active: r.active, permissions: effectivePermissions(r),
+  last_login_at: r.last_login_at, created_at: r.created_at,
+});
+adminRouter.get('/team', requireOwner, asyncHandler(async (_req, res) => {
+  const rows = await many('select * from admin_users order by (role = \'owner\') desc, created_at');
+  res.json({ members: rows.map(teamMember), permissions: PERMISSIONS });
+}));
+const permList = z.array(z.enum(PERMISSION_KEYS)).max(PERMISSION_KEYS.length);
+adminRouter.post('/team', requireOwner, asyncHandler(async (req, res) => {
+  const body = z.object({
+    email: z.string().trim().toLowerCase().email().max(200),
+    name: z.string().trim().min(2).max(100),
+    role: z.enum(['admin', 'agent']),
+    permissions: permList.min(1, 'Choose at least one permission'),
+    password: z.string().min(10, 'Password must be at least 10 characters').max(200),
+  }).parse(req.body);
+  const exists = await one('select 1 from admin_users where email = $1', [body.email]);
+  if (exists) throw new HttpError(409, 'A team member with this email already exists');
+  const row = await one(
+    `insert into admin_users (email, password_hash, name, role, permissions, created_by) values ($1,$2,$3,$4,$5,$6) returning *`,
+    [body.email, await bcrypt.hash(body.password, 12), body.name, body.role, [...new Set(body.permissions)], req.admin.id],
+  );
+  res.status(201).json(teamMember(row));
+}));
+adminRouter.patch('/team/:id', requireOwner, asyncHandler(async (req, res) => {
+  const memberId = id(req.params.id);
+  const body = z.object({
+    name: z.string().trim().min(2).max(100).optional(),
+    role: z.enum(['admin', 'agent']).optional(),
+    permissions: permList.min(1, 'Choose at least one permission').optional(),
+    active: z.boolean().optional(),
+    password: z.string().min(10, 'Password must be at least 10 characters').max(200).optional(),
+  }).strict().parse(req.body);
+  const member = await one('select * from admin_users where id = $1', [memberId]);
+  if (!member) throw new HttpError(404, 'Team member not found');
+  if (member.role === 'owner') throw new HttpError(400, 'The owner account cannot be changed here (use Change password)');
+  const set = {};
+  for (const k of ['name', 'role', 'active']) if (body[k] !== undefined) set[k] = body[k];
+  if (body.permissions) set.permissions = [...new Set(body.permissions)];
+  if (body.password) set.password_hash = await bcrypt.hash(body.password, 12);
+  const cols = Object.keys(set);
+  if (!cols.length) throw new HttpError(400, 'Nothing to change');
+  const row = await one(`update admin_users set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1 returning *`, [memberId, ...cols.map((k) => set[k])]);
+  res.json(teamMember(row));
 }));
 
 const mask = (s) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : null);
-adminRouter.get('/integrations', asyncHandler(async (_req, res) => {
+adminRouter.get('/integrations', requirePermission('ai_settings'), asyncHandler(async (_req, res) => {
   res.json({
     status: integrationStatus(),
     webhookUrl: `${config.appBaseUrl}/webhook/whatsapp`,
@@ -370,14 +600,14 @@ adminRouter.get('/integrations', asyncHandler(async (_req, res) => {
     supabase: { url: config.supabase.url || null },
   });
 }));
-adminRouter.post('/integrations/whatsapp/test', asyncHandler(async (_req, res) => {
+adminRouter.post('/integrations/whatsapp/test', requirePermission('ai_settings'), asyncHandler(async (_req, res) => {
   try {
     res.json({ ok: true, phone: await whatsapp.phoneNumberInfo() });
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
   }
 }));
-adminRouter.get('/integrations/whatsapp/templates', asyncHandler(async (_req, res) => {
+adminRouter.get('/integrations/whatsapp/templates', requirePermission('ai_settings'), asyncHandler(async (_req, res) => {
   try {
     res.json({ ok: true, templates: await whatsapp.listTemplates() });
   } catch (err) {
@@ -396,6 +626,6 @@ adminRouter.post('/notifications/read', asyncHandler(async (req, res) => {
   await markNotificationsRead(ids);
   res.json({ ok: true });
 }));
-adminRouter.get('/logs/errors', asyncHandler(async (_req, res) => {
+adminRouter.get('/logs/errors', requirePermission('ai_settings'), asyncHandler(async (_req, res) => {
   res.json(await many('select * from error_logs order by created_at desc limit 200'));
 }));

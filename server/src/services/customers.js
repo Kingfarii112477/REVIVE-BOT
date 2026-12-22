@@ -57,7 +57,7 @@ export async function listCustomers({ q, type, tag, limit = 50, offset = 0 }) {
     `select c.*, conv.id as conversation_id, conv.mode, conv.last_message_at,
             (select count(*) from orders o where o.customer_id = c.id and o.status <> 'cancelled') as order_count,
             (select coalesce(sum(o.total),0) from orders o where o.customer_id = c.id
-               and o.status in ('confirmed','processing','dispatched','delivered')) as lifetime_value,
+               and o.status in ('confirmed','preparing_dispatch','dispatched','in_transit','delivered')) as lifetime_value,
             count(*) over() as total_count
        from customers c left join conversations conv on conv.customer_id = c.id
        ${where.length ? `where ${where.join(' and ')}` : ''}

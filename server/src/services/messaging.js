@@ -2,6 +2,7 @@ import { many, one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
 import { whatsapp } from './whatsapp.js';
 import { within24hWindow } from './customers.js';
+import { onSummaryDelivered } from './orders.js';
 
 /** Store an inbound message. Returns null when this WhatsApp message id was already processed. */
 export async function saveInbound({ conversation, customer, waMessageId, type, body, mediaId, metadata, timestamp }) {
@@ -43,12 +44,23 @@ export async function saveOwnerEcho({ conversation, customer, waMessageId, type,
   return row;
 }
 
+const RETRYABLE_CODES = new Set([4, 80007, 130429, 131056, 131000]);
+
+/** Rate limits and temporary server errors are worth another try; bad requests are not. */
+export function isRetryableSendError(err) {
+  const status = Number(err?.status);
+  return status === 429 || status >= 500 || RETRYABLE_CODES.has(Number(err?.details?.code));
+}
+
 /**
  * Send a message to a customer through the WhatsApp Cloud API and record it.
- * kind: text | image | buttons | template
+ * kind: text | image | video | buttons | template | audio (audio: { mediaId, voice } of uploaded media)
+ * retries: extra attempts on rate limits / temporary errors (same message row, never duplicated on success).
  * Never records a fake success: when the API is unavailable the message is stored as failed.
  */
-export async function sendToCustomer({ conversation, customer, sender, kind = 'text', text, imageUrl, videoUrl, buttons, template, metadata = {} }) {
+export async function sendToCustomer({
+  conversation, customer, sender, kind = 'text', text, imageUrl, videoUrl, buttons, template, audio, metadata = {}, retries = 0,
+}) {
   const row = await one(
     `insert into messages (conversation_id, customer_id, direction, sender, type, body, media_url, status, metadata)
      values ($1, $2, 'outbound', $3, $4, $5, $6, 'queued', $7) returning *`,
@@ -59,16 +71,26 @@ export async function sendToCustomer({ conversation, customer, sender, kind = 't
       kind === 'buttons' ? 'interactive' : kind,
       kind === 'template' ? `[template:${template.name}] ${(template.params || []).join(' | ')}` : text,
       imageUrl || videoUrl || null,
-      JSON.stringify({ ...metadata, ...(buttons ? { buttons } : {}) }),
+      JSON.stringify({ ...metadata, ...(buttons ? { buttons } : {}), ...(audio ? { voice: audio.voice !== false, ...audio.meta } : {}) }),
     ],
   );
+  if (audio?.mediaId) await query('update messages set media_id = $2 where id = $1', [row.id, audio.mediaId]);
   try {
     let result;
-    if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
-    else if (kind === 'video') result = await whatsapp.sendVideo(customer.wa_id, videoUrl, text);
-    else if (kind === 'buttons') result = await whatsapp.sendButtons(customer.wa_id, text, buttons);
-    else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params);
-    else result = await whatsapp.sendText(customer.wa_id, text);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
+        else if (kind === 'video') result = await whatsapp.sendVideo(customer.wa_id, videoUrl, text);
+        else if (kind === 'buttons') result = await whatsapp.sendButtons(customer.wa_id, text, buttons);
+        else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params);
+        else if (kind === 'audio') result = await whatsapp.sendAudio(customer.wa_id, audio.mediaId, { voice: audio.voice !== false });
+        else result = await whatsapp.sendText(customer.wa_id, text);
+        break;
+      } catch (err) {
+        if (attempt >= retries || !isRetryableSendError(err)) throw err;
+        await new Promise((r) => setTimeout(r, process.env.NODE_ENV === 'test' ? 5 : 1500 * (attempt + 1)));
+      }
+    }
 
     const counterCol = sender === 'ai' ? 'ai_message_count' : sender === 'admin' ? 'admin_message_count' : null;
     await query(`update messages set status = 'sent', wa_message_id = $2 where id = $1`, [row.id, result.waMessageId]);
@@ -118,6 +140,8 @@ export async function applyStatusUpdate(status) {
   if (rank[next] <= (rank[msg.status] ?? 0) && next !== 'failed') return;
   const err = status.errors?.[0] ? `${status.errors[0].code}: ${status.errors[0].title || status.errors[0].message || ''}` : null;
   await query('update messages set status = $2, error = coalesce($3, error) where id = $1', [msg.id, next, err]);
+  // The order summary reached the customer: the order now waits for their approval.
+  if (next === 'delivered' || next === 'read') await onSummaryDelivered(status.id);
 }
 
 export async function getHistory(conversationId, limit) {

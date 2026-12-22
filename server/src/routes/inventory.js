@@ -4,6 +4,7 @@ import { many } from '../db/pool.js';
 import { asyncHandler, HttpError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
+import { assertPermission, requirePermission } from '../middleware/permissions.js';
 import { deleteMedia } from '../services/cloudinary.js';
 import {
   CSV_COLUMNS, exportCsv, importRows, mapHeaders, templateCsv, validateImport,
@@ -40,7 +41,7 @@ inventoryRouter.post('/import/headers', asyncHandler(async (req, res) => {
   res.json({ ...mapHeaders(headers), columns: CSV_COLUMNS });
 }));
 
-inventoryRouter.post('/import/validate', asyncHandler(async (req, res) => {
+inventoryRouter.post('/import/validate', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const body = importBody.parse(req.body);
   const results = await validateImport(body.rows, {
     mapping: body.mapping, mode: body.mode, defaultSalesCategory: body.default_sales_category,
@@ -48,7 +49,9 @@ inventoryRouter.post('/import/validate', asyncHandler(async (req, res) => {
   res.json({ results });
 }));
 
-inventoryRouter.post('/import', asyncHandler(async (req, res) => {
+// Imported rows carry prices, so importing needs both inventory and pricing permission.
+inventoryRouter.post('/import', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  assertPermission(req.admin, 'pricing', 'import products with prices');
   const body = importBody.extend({ rows: importBody.shape.rows.max(250) }).parse(req.body);
   const out = await importRows(body.rows, {
     mapping: body.mapping, mode: body.mode, defaultSalesCategory: body.default_sales_category,
@@ -102,9 +105,12 @@ const bulkBody = z.discriminatedUnion('action', [
   }),
 ]);
 
-inventoryRouter.post('/bulk', asyncHandler(async (req, res) => {
+inventoryRouter.post('/bulk', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const body = bulkBody.parse(req.body);
   if (body.action === 'update') {
+    if (['price', 'wholesale_price', 'wholesale_min_qty'].some((k) => body.patch[k] !== undefined)) {
+      assertPermission(req.admin, 'pricing', 'change prices');
+    }
     const { sales_category: cat, ...rest } = body.patch;
     const patch = { ...rest, ...(cat ? channelFlags(cat) : {}) };
     for (const k of ['category', 'shoe_type', 'color']) if (patch[k] === '') patch[k] = null;

@@ -1,6 +1,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, say, setupApp } from './helpers.js';
+import { button, configurePayment, placeOrder } from './flow.js';
 
 let t;
 before(async () => { t = await setupApp(); });
@@ -61,22 +62,35 @@ describe('human handover', () => {
     assert.equal(h.triggered_by, 'keyword');
   });
 
-  test('AI-initiated handover for payment verification marks payment as awaiting verification', async () => {
-    await t.pool.query(`insert into products (sku, name, sizes, price, quantity) values ('RV-1', 'Test Shoe', '{40}', 3000, 2)`);
-    t.mocks.gemini.script.push(call('create_order_draft', {
-      items: [{ product_id: 'RV-1', quantity: 1 }], customer_name: 'Hina', phone: '03005556677', address: 'Street 9, Model Town', city: 'Multan', payment_method: 'bank_transfer',
-    }), say(''));
-    await t.sendWebhook(t.text(C, 'order'));
-    await t.sendWebhook(t.inbound(C, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'confirm_order:RV-1001', title: 'Confirm' } } }));
-    t.mocks.gemini.script.push(call('request_human_handover', { reason: 'Customer sent payment screenshot', category: 'payment_verification', order_number: 'RV-1001' }));
-    await t.sendWebhook(t.inbound(C, { type: 'image', image: { id: 'media-1', mime_type: 'image/jpeg', caption: 'payment kar di' } }));
-    const { rows: [o] } = await t.pool.query('select payment_status from orders');
-    assert.equal(o.payment_status, 'awaiting_verification');
+  test('a payment dispute is handed to the team; a screenshot sent during the handover is still stored for verification', async () => {
+    const api = await t.login();
+    await configurePayment(api);
+    await t.pool.query(`insert into products (sku, name, sizes, price, quantity) values ('RV-9', 'Test Shoe', '{42}', 3000, 2)`);
+    const order = await placeOrder(t, { wa: C });
+    await t.sendWebhook(button(t, C, `agree_terms:${order.order_number}`));
+    t.mocks.gemini.script.push(call('request_human_handover', { reason: 'Customer says they paid twice', category: 'payment_dispute', order_number: order.order_number }));
+    await t.sendWebhook(t.text(C, 'maine do baar payment kar di hai'));
     const { rows: [conv] } = await t.pool.query('select mode from conversations');
     assert.equal(conv.mode, 'human');
     const { rows: [h] } = await t.pool.query('select * from human_handover');
-    assert.equal(h.category, 'payment_verification');
+    assert.equal(h.category, 'payment_dispute');
     assert.equal(h.triggered_by, 'ai');
+    assert.match(h.reason, /RV-1001/);
+
+    // In human mode the AI stays silent, but the screenshot is still fingerprinted and queued for the team.
+    const sentBefore = t.mocks.graph.sent.length;
+    t.mocks.graph.media['shot-x'] = { mimeType: 'image/jpeg', buffer: Buffer.from('jpeg:x') };
+    t.mocks.gemini.script.push(say(JSON.stringify({ is_payment_receipt: true, amount: 520, transaction_id: '0457776665', looks_edited: false })));
+    await t.sendWebhook(t.inbound(C, { type: 'image', image: { id: 'shot-x', mime_type: 'image/jpeg', caption: 'TID 0457776665' } }));
+    const { rows: [o] } = await t.pool.query('select status, payment_status from orders');
+    assert.equal(o.status, 'payment_verification');
+    assert.equal(o.payment_status, 'awaiting_verification');
+    const { rows: [proof] } = await t.pool.query('select status, length(image) as bytes from payment_proofs');
+    assert.equal(proof.status, 'received');
+    assert.ok(proof.bytes > 0);
+    assert.ok(t.mocks.graph.sent.slice(sentBefore).every((m) => !/screenshot .* received/i.test(m.text?.body || '')), 'no automatic reply in human mode');
+    const n = await api('GET', '/api/notifications');
+    assert.ok(n.data.items.some((x) => x.type === 'payment_submitted'));
   });
 
   test('admin takeover from the dashboard pauses the AI', async () => {

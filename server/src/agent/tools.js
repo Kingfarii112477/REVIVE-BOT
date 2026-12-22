@@ -1,14 +1,34 @@
-import { many, query } from '../db/pool.js';
-import { formatPKR } from '../lib/format.js';
+import { many, one, query } from '../db/pool.js';
+import { logger } from '../lib/logger.js';
+import { ORDER_STATUS_LABELS } from '../lib/format.js';
+import { normalizeLanguage } from '../lib/language.js';
+import { whatsappImageUrl } from '../lib/media.js';
+import { formatPhone } from '../lib/phone.js';
+import { logActivity } from '../services/activity.js';
 import { addCustomerTags, getCustomer } from '../services/customers.js';
 import { activateHandover } from '../services/handover.js';
 import { sendToCustomer } from '../services/messaging.js';
 import {
-  changeOrderStatus, createOrderDraft, getOrderByNumber, OrderError, orderConfirmedText, orderSummaryText,
+  acceptPaymentTerms, confirmOrderApproval, sendOrderSummary, sendPaymentTerms, submitCustomerReference,
+} from '../services/orderFlow.js';
+import {
+  cancelDraft, getOrder, getOrderByNumber, OrderError, PRE_CONFIRM_STATUSES, saveOrderDraft, SUMMARY_STATUSES,
 } from '../services/orders.js';
-import { whatsappImageUrl } from '../lib/media.js';
+import { matchCustomerPhoto } from '../services/photoMatch.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
+import { orderedPhotos, spotlightCaption } from '../services/spotlight.js';
 import { createWholesaleLead } from '../services/wholesale.js';
+import { whatsapp, isWhatsAppConfigured } from '../services/whatsapp.js';
+
+const ORDER_FIELDS = {
+  customer_name: { type: 'string', description: 'Full name (first and last name) for the parcel' },
+  contact_number: { type: 'string', description: 'Pakistani mobile number for the courier, e.g. 03001234567' },
+  whatsapp_number: { type: 'string', description: 'Only if different from the current WhatsApp number' },
+  address: { type: 'string', description: 'Complete delivery address: house/flat, street, area/mohalla' },
+  city: { type: 'string' },
+  province: { type: 'string', description: 'Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Islamabad, Gilgit-Baltistan or AJK' },
+  postal_code: { type: 'string', description: 'Optional 5-digit postal code' },
+};
 
 /** Gemini function declarations (OpenAPI schema subset). */
 export const TOOL_DECLARATIONS = [
@@ -35,18 +55,20 @@ export const TOOL_DECLARATIONS = [
   },
   {
     name: 'get_product_details',
-    description: 'Get full verified details of one product by its product ID (e.g. RV-1023).',
+    description: 'Get full verified details of one product by its product ID / SKU (e.g. RV-1023). Also marks it as the selected product.',
     parameters: { type: 'object', properties: { product_id: { type: 'string' } }, required: ['product_id'] },
   },
   {
     name: 'send_product_photos',
     description:
-      'Send real product photos to the customer on WhatsApp, each captioned with name, ID, size, price and availability from the database.',
+      'Send the real product photos on WhatsApp with the PRODUCT SPOTLIGHT caption (verified name, size, price, quality). ' +
+      'One product: all its photos, ordered by viewing angle. Several products (max 4): the cover photo of each.',
     parameters: {
       type: 'object',
       properties: {
         product_ids: { type: 'array', items: { type: 'string' }, description: '1 to 4 product IDs' },
-        all_photos: { type: 'boolean', description: 'Send every photo of a single product (customer wants more pictures)' },
+        all_photos: { type: 'boolean', description: 'For one product: false sends only the cover photo (default true)' },
+        start_from: { type: 'integer', description: 'Skip this many photos (to send the next batch when more are available)' },
       },
       required: ['product_ids'],
     },
@@ -57,8 +79,17 @@ export const TOOL_DECLARATIONS = [
     parameters: { type: 'object', properties: { product_id: { type: 'string' } }, required: ['product_id'] },
   },
   {
+    name: 'match_product_photo',
+    description: "Compare the customer's latest shoe photo with the real photos of up to 4 inventory products (from search_products).",
+    parameters: {
+      type: 'object',
+      properties: { product_ids: { type: 'array', items: { type: 'string' }, description: '1 to 4 candidate product IDs' } },
+      required: ['product_ids'],
+    },
+  },
+  {
     name: 'save_customer_details',
-    description: 'Save what you learned about the customer to the CRM (name, city, address, type, language, tags).',
+    description: 'Save what you learned about the customer to the CRM (name, city, address, type, language, tags, preferences).',
     parameters: {
       type: 'object',
       properties: {
@@ -66,7 +97,7 @@ export const TOOL_DECLARATIONS = [
         city: { type: 'string' },
         address: { type: 'string' },
         customer_type: { type: 'string', enum: ['retail', 'wholesale', 'general'] },
-        language: { type: 'string', enum: ['english', 'urdu', 'roman_urdu'] },
+        language: { type: 'string', enum: ['en', 'ur', 'roman_urdu', 'hi', 'ps', 'fa', 'brh'], description: 'Language the customer writes or speaks' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Short interest tags, e.g. "sneakers", "size-42", "budget-5000"' },
         preferences: {
           type: 'object',
@@ -83,44 +114,62 @@ export const TOOL_DECLARATIONS = [
     },
   },
   {
-    name: 'create_order_draft',
+    name: 'update_order',
     description:
-      'Create (or replace) the order awaiting confirmation once ALL details are collected. Automatically sends the summary with Confirm/Change buttons.',
+      'Create or update the order this customer is placing: the product(s) and/or delivery details, as soon as you learn them. ' +
+      'The system validates everything, tells you what is missing, and automatically sends the payment terms once all details are complete.',
     parameters: {
       type: 'object',
       properties: {
         items: {
           type: 'array',
+          description: 'The complete list of items (replaces earlier items)',
           items: {
             type: 'object',
             properties: { product_id: { type: 'string' }, size: { type: 'string' }, quantity: { type: 'integer' } },
             required: ['product_id', 'quantity'],
           },
         },
-        customer_name: { type: 'string' },
-        phone: { type: 'string', description: 'Contact number; use the WhatsApp number if the customer agreed' },
-        address: { type: 'string', description: 'Complete delivery address' },
-        city: { type: 'string' },
-        payment_method: { type: 'string', enum: ['cod', 'bank_transfer'] },
+        ...ORDER_FIELDS,
         order_type: { type: 'string', enum: ['retail', 'wholesale'] },
         notes: { type: 'string' },
+        order_number: { type: 'string', description: 'Only to change a specific earlier order that is not confirmed yet' },
+        new_order: { type: 'boolean', description: 'true only when the customer wants another, separate order' },
       },
-      required: ['items', 'customer_name', 'phone', 'address', 'city', 'payment_method'],
     },
   },
   {
-    name: 'confirm_order',
-    description: 'Confirm the pending order ONLY after the customer explicitly confirmed the summary. Sends confirmation automatically.',
+    name: 'accept_payment_terms',
+    description: 'The customer clearly agreed (in text) to the payment terms of their order. The system then sends the payment account details.',
     parameters: { type: 'object', properties: { order_number: { type: 'string' } }, required: ['order_number'] },
   },
   {
-    name: 'cancel_order_draft',
-    description: 'Cancel an order that is still awaiting confirmation (customer changed their mind).',
+    name: 'submit_payment_reference',
+    description: 'Record the transaction ID (TID) the customer TYPED for their advance payment. The team verifies it; you never do.',
+    parameters: {
+      type: 'object',
+      properties: { order_number: { type: 'string' }, transaction_id: { type: 'string' } },
+      required: ['order_number', 'transaction_id'],
+    },
+  },
+  {
+    name: 'send_order_summary',
+    description: 'Send a fresh order summary with CONFIRM / CHANGE buttons, after the customer finished changing details. Only works once the payment is verified.',
     parameters: { type: 'object', properties: { order_number: { type: 'string' } }, required: ['order_number'] },
+  },
+  {
+    name: 'confirm_order',
+    description: 'The customer explicitly approved the LATEST order summary in a typed message (not a voice note). Confirms and reserves stock.',
+    parameters: { type: 'object', properties: { order_number: { type: 'string' } }, required: ['order_number'] },
+  },
+  {
+    name: 'cancel_order',
+    description: 'Cancel an order that is not paid yet (customer no longer wants it).',
+    parameters: { type: 'object', properties: { order_number: { type: 'string' }, reason: { type: 'string' } }, required: ['order_number'] },
   },
   {
     name: 'get_order_status',
-    description: "Look up this customer's orders (optionally one order number).",
+    description: "Look up this customer's orders (optionally one order number): status, payment and tracking entered by the team.",
     parameters: { type: 'object', properties: { order_number: { type: 'string' } } },
   },
   {
@@ -148,7 +197,8 @@ export const TOOL_DECLARATIONS = [
         reason: { type: 'string', description: 'Short explanation for the team' },
         category: {
           type: 'string',
-          enum: ['customer_request', 'complaint', 'refund_exchange', 'missing_info', 'wholesale_negotiation', 'payment_verification', 'other'],
+          enum: ['customer_request', 'complaint', 'refund_exchange', 'missing_info', 'wholesale_negotiation', 'payment_verification',
+            'payment_dispute', 'order_issue', 'other'],
         },
         order_number: { type: 'string' },
       },
@@ -157,24 +207,55 @@ export const TOOL_DECLARATIONS = [
   },
 ];
 
-function photoCaption(p, audience = 'retail') {
-  const price = audience === 'wholesale' && p.is_wholesale
-    ? `${formatPKR(p.wholesale_price)} per pair (wholesale)${p.wholesale_min_qty ? `, min ${p.wholesale_min_qty} pairs` : ''}`
-    : p.is_retail ? formatPKR(p.price) : 'Wholesale only';
-  const avail = p.quantity <= 0 ? '❌ Out of stock' : p.stock_status === 'low_stock' ? `⚡ Only ${p.quantity} left` : '✅ Available';
-  return [
-    `*${p.name}*${p.brand ? ` (${p.brand})` : ''}`,
-    `ID: ${p.sku}`,
-    p.sizes.length ? `Size: ${p.sizes.join(', ')}` : null,
-    p.color ? `Colour: ${p.color}` : null,
-    `Condition: ${p.condition_grade}`,
-    `Price: ${price}`,
-    avail,
-  ].filter(Boolean).join('\n');
+const FIELD_LABELS = {
+  items: 'product and size', customer_name: 'full name', phone: 'contact number', whatsapp_number: 'WhatsApp number',
+  address: 'complete address', city: 'city', province: 'province',
+};
+
+function orderView(order) {
+  return {
+    order_number: order.order_number,
+    status: order.status,
+    status_label: ORDER_STATUS_LABELS[order.status],
+    items: order.items.map((i) => ({ product_id: i.sku, name: i.product_name, size: i.size, quantity: i.quantity, price_pkr: Number(i.line_total) })),
+    amounts: {
+      product_total_pkr: Number(order.subtotal),
+      advance_delivery_charge_pkr: Number(order.advance_amount),
+      cash_on_delivery_pkr: Number(order.cod_amount),
+    },
+    delivery_details: {
+      customer_name: order.customer_name, contact_number: order.phone ? formatPhone(order.phone) : null,
+      whatsapp_number: order.whatsapp_number ? formatPhone(order.whatsapp_number) : null, address: order.address, city: order.city,
+      province: order.province, postal_code: order.postal_code,
+    },
+    payment: order.payment ? { status: order.payment.status, transaction_id_received: Boolean(order.payment.transaction_ref_norm) } : null,
+  };
+}
+
+async function latestCustomerImage(conversationId) {
+  return one(
+    `select id, media_id from messages where conversation_id = $1 and direction = 'inbound' and type = 'image' and media_id is not null
+      order by id desc limit 1`,
+    [conversationId],
+  );
+}
+
+async function setSelectedProduct(conversationId, p) {
+  await query(`update conversations set context = context || $2::jsonb where id = $1`, [
+    conversationId, JSON.stringify({ selected_product: { sku: p.sku, name: p.name, at: new Date().toISOString() } }),
+  ]);
+}
+
+const voiceOnly = (ctx) => ctx.lastInbound?.type === 'audio';
+
+async function customerOrder(ctx, orderNumber) {
+  const order = await getOrderByNumber(orderNumber);
+  if (!order || order.customer_id !== ctx.customer.id) return null;
+  return order;
 }
 
 /**
- * Execute one tool call. ctx = { customer, conversation, settings, effects }
+ * Execute one tool call. ctx = { customer, conversation, settings, effects, lastInbound }
  * effects collects side effects the agent loop must know about (handover, auto-sent messages).
  */
 export async function executeTool(name, args, ctx) {
@@ -226,11 +307,17 @@ export async function executeTool(name, args, ctx) {
       case 'get_product_details': {
         const p = await getProductBySku(args.product_id);
         if (!p || !p.active) return { error: `No product with ID ${args.product_id}` };
+        await setSelectedProduct(conversation.id, p);
+        await logActivity({ type: 'product_viewed', conversationId: conversation.id, customerId: ctx.customer.id, productId: p.id });
         return { product: productForAI(p, { audience }) };
       }
 
       case 'send_product_photos': {
-        const ids = [...new Set(args.product_ids || [])].slice(0, 4);
+        const ids = [...new Set((args.product_ids || []).map((s) => String(s).trim()).filter(Boolean))].slice(0, 4);
+        const single = ids.length === 1;
+        const all = single && args.all_photos !== false;
+        const max = Number(settings.photo_max_per_product) || 10;
+        const start = all ? Math.max(0, Number.parseInt(args.start_from, 10) || 0) : 0;
         const sent = [];
         const problems = [];
         for (const id of ids) {
@@ -239,56 +326,98 @@ export async function executeTool(name, args, ctx) {
             problems.push(`${id}: not found`);
             continue;
           }
-          const images = args.all_photos && ids.length === 1 ? p.images.slice(0, 6) : p.images.slice(0, 1);
-          if (!images.length) {
-            await sendToCustomer({ ...ctx, sender: 'ai', text: photoCaption(p, audience), metadata: { product_sku: p.sku } });
-            problems.push(`${p.sku}: no photo uploaded yet (details sent as text)`);
-            effects.autoSent = true;
+          const caption = spotlightCaption(p, { audience });
+          const ordered = orderedPhotos(p.images, 1000).photos;
+          const batch = all ? ordered.slice(start, start + max) : ordered.slice(0, 1);
+          const remaining = Math.max(0, ordered.length - (all ? start + batch.length : 1));
+          if (single) await setSelectedProduct(conversation.id, p);
+          if (!batch.length) {
+            if (start === 0) {
+              await sendToCustomer({ ...ctx, sender: 'ai', text: caption, metadata: { product_sku: p.sku } });
+              effects.autoSent = true;
+            }
+            problems.push(start ? `${p.sku}: no more photos` : `${p.sku}: no photo uploaded yet (details sent as text)`);
             continue;
           }
-          for (let i = 0; i < images.length; i++) {
+          let ok = 0;
+          let failed = 0;
+          let captionDelivered = start > 0;
+          for (let i = 0; i < batch.length; i++) {
+            const withCaption = i === 0 && start === 0;
             const r = await sendToCustomer({
-              ...ctx,
-              sender: 'ai',
-              kind: 'image',
-              imageUrl: whatsappImageUrl(images[i].url),
-              text: i === 0 ? photoCaption(p, audience) : undefined,
-              metadata: { product_sku: p.sku },
+              ...ctx, sender: 'ai', kind: 'image', imageUrl: whatsappImageUrl(batch[i].url), text: withCaption ? caption : undefined,
+              metadata: { product_sku: p.sku, photo_id: batch[i].id, angle: batch[i].angle || null }, retries: 2,
             });
-            if (r.ok) effects.autoSent = true;
-            else problems.push(`${p.sku}: sending failed`);
+            if (r.ok) {
+              ok += 1;
+              if (withCaption) captionDelivered = true;
+            } else failed += 1;
           }
-          sent.push(p.sku);
+          // Never lose the product details because the captioned photo failed.
+          if (!captionDelivered) await sendToCustomer({ ...ctx, sender: 'ai', text: caption, metadata: { product_sku: p.sku } });
+          if (ok || !captionDelivered) effects.autoSent = true;
+          if (failed) problems.push(`${p.sku}: ${failed} photo(s) could not be delivered`);
+          await logActivity({
+            type: 'photos_sent', conversationId: conversation.id, customerId: ctx.customer.id, productId: p.id, ok: failed === 0, value: ok,
+            detail: { failed, requested: batch.length },
+          });
+          sent.push({ product_id: p.sku, photos_sent: ok, more_photos_available: remaining });
         }
-        return { sent, problems, note: 'Photos with captions are already delivered. Do not repeat the details; ask a short follow-up question.' };
+        const more = sent.find((s) => s.more_photos_available > 0 && single);
+        return {
+          sent,
+          problems,
+          note: 'Photos with the PRODUCT SPOTLIGHT caption are already delivered. Do not repeat the details; ask one short question.' +
+            (more ? ` ${more.more_photos_available} more photos are available: offer them (send_product_photos with start_from=${start + more.photos_sent}).` : ''),
+        };
       }
 
       case 'send_product_video': {
         const p = await getProductBySku(args.product_id);
         if (!p || !p.active) return { error: `No product with ID ${args.product_id}` };
         if (!p.videos.length) {
-          return { sent: false, note: 'No video uploaded for this product. Offer more photos instead (send_product_photos with all_photos).' };
+          return { sent: false, note: 'No video uploaded for this product. Offer the photos instead (send_product_photos).' };
         }
         const r = await sendToCustomer({
-          ...ctx,
-          sender: 'ai',
-          kind: 'video',
-          videoUrl: p.videos[0].url,
-          text: `🎥 ${p.name} (${p.sku})`,
-          metadata: { product_sku: p.sku },
+          ...ctx, sender: 'ai', kind: 'video', videoUrl: p.videos[0].url, text: `🎥 ${p.name} (${p.sku})`, metadata: { product_sku: p.sku }, retries: 1,
         });
+        await logActivity({ type: 'video_sent', conversationId: conversation.id, customerId: ctx.customer.id, productId: p.id, ok: r.ok });
         if (!r.ok) return { sent: false, error: 'Sending the video failed. Offer photos instead.' };
         effects.autoSent = true;
         return { sent: true, note: 'Video delivered. Ask a short follow-up question.' };
+      }
+
+      case 'match_product_photo': {
+        const msg = await latestCustomerImage(conversation.id);
+        if (!msg) return { error: 'The customer has not sent a photo in this chat' };
+        if (!isWhatsAppConfigured()) return { error: 'Photos cannot be downloaded right now' };
+        const candidates = [];
+        for (const id of [...new Set(args.product_ids || [])].slice(0, 4)) {
+          const p = await getProductBySku(id);
+          if (p?.active) candidates.push(p);
+        }
+        if (!candidates.length) return { error: 'None of these product IDs exist; search the inventory first' };
+        const media = await whatsapp.downloadMedia(msg.media_id, { maxBytes: 5 * 1024 * 1024 });
+        const result = await matchCustomerPhoto({ image: media, candidates, model: settings.ai_model || undefined });
+        const best = result.matches?.find((m) => m.same_model === 'yes' && m.same_colour === 'yes' && m.confidence === 'high');
+        await logActivity({ type: 'photo_match', conversationId: conversation.id, customerId: ctx.customer.id, ok: Boolean(best), detail: { candidates: candidates.map((c) => c.sku), best: best?.product_id || null } });
+        return {
+          ...result,
+          note: best
+            ? `The photos match ${best.product_id}. You may say we have this item; send its photos.`
+            : 'No certain match. Do not say it is the same item; describe the closest ones as similar and show their photos.',
+        };
       }
 
       case 'save_customer_details': {
         const cols = [];
         const vals = [];
         for (const k of ['name', 'city', 'address', 'customer_type', 'language']) {
-          if (args[k]) {
+          let v = args[k];
+          if (k === 'language') v = normalizeLanguage(v);
+          if (v) {
             cols.push(k);
-            vals.push(String(args[k]).slice(0, 500));
+            vals.push(String(v).slice(0, 500));
           }
         }
         if (cols.length) {
@@ -317,60 +446,121 @@ export async function executeTool(name, args, ctx) {
         return { saved: true };
       }
 
-      case 'create_order_draft': {
-        const order = await createOrderDraft({ customer: ctx.customer, conversation, input: args, createdBy: 'ai' });
-        const r = await sendToCustomer({
-          ...ctx,
-          sender: 'ai',
-          kind: 'buttons',
-          text: orderSummaryText(order),
-          buttons: [
-            { id: `confirm_order:${order.order_number}`, title: '✅ Confirm order' },
-            { id: `change_order:${order.order_number}`, title: '✏️ Change' },
-          ],
-          metadata: { order_number: order.order_number },
-        });
+      case 'update_order': {
+        const input = { ...args, phone: args.contact_number };
+        const result = await saveOrderDraft({ customer: ctx.customer, conversation, input, settings, createdBy: 'ai' });
+        ctx.customer = await getCustomer(ctx.customer.id);
+        if (!result.order) {
+          return {
+            order: null, problems: result.problems.map((p) => p.message), problem_codes: result.problems.map((p) => p.code),
+            note: result.problems.length ? 'Nothing was saved. Tell the customer what is not possible and offer real alternatives.' : 'Nothing saved yet: the product (ID and size) is needed first.',
+          };
+        }
+        const order = await getOrder(result.order.id);
+        const out = {
+          ...orderView(order),
+          missing: result.missing.map((k) => FIELD_LABELS[k] || k),
+          problems: result.problems.map((p) => p.message),
+          problem_codes: result.problems.map((p) => p.code),
+        };
+        if (result.created) await logActivity({ type: 'order_started', conversationId: conversation.id, customerId: ctx.customer.id, orderId: order.id });
+        if (result.becameReady) {
+          const terms = await sendPaymentTerms(ctx, order);
+          effects.autoSent = true;
+          effects.suppressReply = true;
+          if (terms.handover) effects.handover = true;
+          out.payment_terms_sent = terms.sent;
+          out.note = terms.sent
+            ? 'All details are valid. The payment terms (advance delivery charge + cash on delivery) were sent with an I AGREE button. Do not repeat them; wait for the customer.'
+            : 'Payment terms could not be sent; the team was alerted.';
+        } else if (out.problems.length) {
+          out.note = 'Tell the customer exactly what to correct (problems). Do not invent missing details.';
+        } else if (out.missing.length) {
+          out.note = `Ask for the missing details together in one short message: ${out.missing.join(', ')}.`;
+        } else if (order.status === 'payment_verified') {
+          out.note = 'Details updated. When the customer has nothing else to change, call send_order_summary.';
+        } else {
+          out.note = 'Saved.';
+        }
+        return out;
+      }
+
+      case 'accept_payment_terms': {
+        const order = await customerOrder(ctx, args.order_number);
+        if (!order) return { error: 'Order not found for this customer' };
+        const r = await acceptPaymentTerms(ctx, order, 'text');
         effects.autoSent = true;
         effects.suppressReply = true;
-        return {
-          order_number: order.order_number,
-          status: 'pending_confirmation',
-          total_pkr: order.total,
-          summary_sent: r.ok,
-          note: 'Summary with Confirm/Change buttons was sent. Wait for the customer to confirm.',
-        };
+        if (r.handover) effects.handover = true;
+        return r.ok
+          ? { payment_details_sent: true, note: 'The payment account details were sent. Wait for the screenshot and transaction ID.' }
+          : { payment_details_sent: false, reason: r.reason };
+      }
+
+      case 'submit_payment_reference': {
+        if (voiceOnly(ctx)) {
+          return { error: 'Transaction IDs are not taken from voice notes. Ask the customer to TYPE the transaction ID or send the payment screenshot.' };
+        }
+        const order = await customerOrder(ctx, args.order_number);
+        if (!order) return { error: 'Order not found for this customer' };
+        const r = await submitCustomerReference(ctx, order, args.transaction_id);
+        if (r.recorded || r.customer_informed) {
+          effects.autoSent = true;
+          effects.suppressReply = true;
+        }
+        return r;
+      }
+
+      case 'send_order_summary': {
+        const order = await customerOrder(ctx, args.order_number);
+        if (!order) return { error: 'Order not found for this customer' };
+        const r = await sendOrderSummary(order.id, { by: 'ai' });
+        if (r.sent) {
+          effects.autoSent = true;
+          effects.suppressReply = true;
+          return { summary_sent: true, note: 'The summary with CONFIRM / CHANGE buttons was sent. Wait for the customer.' };
+        }
+        return { summary_sent: false, reason: r.reason };
       }
 
       case 'confirm_order': {
-        const order = await getOrderByNumber(args.order_number);
-        if (!order || order.customer_id !== ctx.customer.id) return { error: 'Order not found for this customer' };
-        if (order.status !== 'pending_confirmation') return { error: `Order is already ${order.status}` };
-        const confirmed = await changeOrderStatus(order.id, 'confirmed', { by: 'ai', note: 'Customer confirmed on WhatsApp' });
-        await addCustomerTags(ctx.customer.id, ['customer']);
-        await sendToCustomer({ ...ctx, sender: 'ai', text: orderConfirmedText(confirmed, settings), metadata: { order_number: confirmed.order_number } });
+        const order = await customerOrder(ctx, args.order_number);
+        if (!order) return { error: 'Order not found for this customer' };
+        if (!SUMMARY_STATUSES.includes(order.status)) {
+          return { error: `Order is "${ORDER_STATUS_LABELS[order.status]}". Orders are confirmed only after the payment is verified and the customer approves the summary.` };
+        }
+        if (voiceOnly(ctx)) {
+          return { error: 'Orders are never confirmed from a voice note. Ask the customer to tap ✅ CONFIRM ORDER on the summary or type their confirmation.' };
+        }
+        const r = await confirmOrderApproval(ctx, order, { version: order.summary_version, channel: 'text' });
         effects.autoSent = true;
         effects.suppressReply = true;
-        return { order_number: confirmed.order_number, status: 'confirmed', confirmation_sent: true };
+        if (r.code === 'out_of_stock') effects.handover = true;
+        return r.ok ? { order_number: order.order_number, status: 'confirmed', confirmation_sent: true } : { error: r.error, code: r.code };
       }
 
-      case 'cancel_order_draft': {
-        const order = await getOrderByNumber(args.order_number);
-        if (!order || order.customer_id !== ctx.customer.id) return { error: 'Order not found for this customer' };
-        if (order.status !== 'pending_confirmation') {
-          return { error: 'Only unconfirmed orders can be cancelled by you. Hand over to a human for confirmed orders.' };
+      case 'cancel_order': {
+        const order = await customerOrder(ctx, args.order_number);
+        if (!order) return { error: 'Order not found for this customer' };
+        if (!PRE_CONFIRM_STATUSES.includes(order.status)) {
+          return { error: 'This order is already confirmed. Hand over to the team (request_human_handover, category order_issue).' };
         }
-        await changeOrderStatus(order.id, 'cancelled', { by: 'ai', note: 'Customer cancelled before confirming' });
+        await cancelDraft(order.id, { by: 'ai', note: args.reason ? `Customer: ${String(args.reason).slice(0, 200)}` : 'Customer cancelled in chat' });
         return { order_number: order.order_number, status: 'cancelled' };
       }
 
       case 'get_order_status': {
         const rows = await many(
-          `select order_number, status, payment_status, total, courier, tracking_number, created_at
-             from orders where customer_id = $1 ${args.order_number ? 'and upper(order_number) = upper($2)' : ''}
-            order by created_at desc limit 5`,
+          `select o.order_number, o.status, o.payment_status, o.subtotal, o.advance_amount, o.cod_amount, o.courier, o.tracking_number,
+                  o.created_at, p.status as advance_payment
+             from orders o left join payments p on p.order_id = o.id
+            where o.customer_id = $1 ${args.order_number ? 'and upper(o.order_number) = upper($2)' : ''}
+            order by o.created_at desc limit 5`,
           args.order_number ? [ctx.customer.id, args.order_number] : [ctx.customer.id],
         );
-        return rows.length ? { orders: rows } : { orders: [], note: 'No orders found for this WhatsApp number.' };
+        return rows.length
+          ? { orders: rows.map((r) => ({ ...r, status_label: ORDER_STATUS_LABELS[r.status] })), note: 'Tracking numbers come only from the team; never invent one.' }
+          : { orders: [], note: 'No orders found for this WhatsApp number.' };
       }
 
       case 'create_wholesale_lead': {
@@ -379,14 +569,7 @@ export async function executeTool(name, args, ctx) {
       }
 
       case 'request_human_handover': {
-        if (args.category === 'payment_verification' && args.order_number) {
-          await query(
-            `update orders set payment_status = 'awaiting_verification'
-              where upper(order_number) = upper($1) and customer_id = $2 and payment_status = 'unpaid'`,
-            [args.order_number, ctx.customer.id],
-          );
-        }
-        await activateHandover({ conversation, customer: ctx.customer, reason: args.reason || 'AI requested', category: args.category, triggeredBy: 'ai' });
+        await activateHandover({ conversation, customer: ctx.customer, reason: `${args.reason || 'AI requested'}${args.order_number ? ` (order ${args.order_number})` : ''}`, category: args.category, triggeredBy: 'ai' });
         await sendToCustomer({ ...ctx, sender: 'system', text: settings.handover_message });
         effects.handover = true;
         effects.suppressReply = true;
@@ -398,6 +581,10 @@ export async function executeTool(name, args, ctx) {
     }
   } catch (err) {
     if (err instanceof OrderError) return { error: err.message, code: err.code };
+    if (err?.service || err?.status) {
+      await logger.error(`agent.tool.${name}`, err, { conversationId: conversation.id });
+      return { error: 'That did not work right now. Continue without it or offer the team’s help.' };
+    }
     throw err;
   }
 }

@@ -1,6 +1,8 @@
 import { many, one } from '../db/pool.js';
 
-const REVENUE_STATUSES = `('confirmed','processing','dispatched','delivered')`;
+// Orders that count as sales: confirmed by the customer and not cancelled/returned.
+export const REVENUE_STATUSES = `('confirmed','preparing_dispatch','dispatched','in_transit','delivered')`;
+const OPEN_STATUSES = `('new_inquiry','product_selected','details_pending','payment_pending','payment_verification','payment_verified','summary_sent','awaiting_approval')`;
 
 export async function getOverview() {
   const [conv, cust, orders, leads, handovers, recent] = await Promise.all([
@@ -17,15 +19,18 @@ export async function getOverview() {
                 count(*) filter (where created_at > now() - interval '24 hours') as new_24h,
                 count(*) filter (where customer_type = 'wholesale') as wholesale
            from customers`),
-    one(`select count(*) filter (where status = 'pending_confirmation') as pending,
+    one(`select count(*) filter (where status in ${OPEN_STATUSES}) as pending,
+                count(*) filter (where status = 'payment_pending') as payment_pending,
+                count(*) filter (where status = 'payment_verification') as payment_verification,
+                count(*) filter (where status in ('payment_verified','summary_sent','awaiting_approval')) as awaiting_approval,
                 count(*) filter (where status = 'confirmed') as confirmed,
-                count(*) filter (where status = 'processing') as processing,
-                count(*) filter (where status = 'dispatched') as dispatched,
+                count(*) filter (where status = 'preparing_dispatch') as processing,
+                count(*) filter (where status in ('dispatched','in_transit')) as dispatched,
                 count(*) filter (where status = 'delivered') as delivered,
                 count(*) filter (where status = 'cancelled') as cancelled,
-                coalesce(sum(total) filter (where status in ${REVENUE_STATUSES}), 0) as revenue,
-                coalesce(sum(total) filter (where status in ${REVENUE_STATUSES} and created_at > now() - interval '30 days'), 0) as revenue_30d,
-                coalesce(sum(total) filter (where payment_status = 'paid'), 0) as revenue_paid
+                coalesce(sum(subtotal) filter (where status in ${REVENUE_STATUSES}), 0) as revenue,
+                coalesce(sum(subtotal) filter (where status in ${REVENUE_STATUSES} and confirmed_at > now() - interval '30 days'), 0) as revenue_30d,
+                coalesce(sum(advance_amount) filter (where payment_status = 'paid'), 0) as revenue_paid
            from orders`),
     one(`select count(*) as total, count(*) filter (where status = 'new') as new from wholesale_leads`),
     one(`select count(*) as active from human_handover where status = 'active'`),
@@ -47,16 +52,16 @@ export async function getAnalytics(days = 30) {
               coalesce(o.orders, 0) as orders, coalesce(o.revenue, 0) as revenue,
               coalesce(c.new_customers, 0) as new_customers, coalesce(m.inbound, 0) as inbound_messages
          from days
-         left join (select (created_at at time zone 'Asia/Karachi')::date as day, count(*) as orders,
-                           sum(total) filter (where status in ${REVENUE_STATUSES}) as revenue
-                      from orders where status <> 'pending_confirmation' group by 1) o on o.day = days.day
+         left join (select (coalesce(confirmed_at, created_at) at time zone 'Asia/Karachi')::date as day, count(*) as orders,
+                           sum(subtotal) as revenue
+                      from orders where status in ${REVENUE_STATUSES} group by 1) o on o.day = days.day
          left join (select (created_at at time zone 'Asia/Karachi')::date as day, count(*) as new_customers from customers group by 1) c on c.day = days.day
          left join (select (created_at at time zone 'Asia/Karachi')::date as day, count(*) as inbound
                       from messages where direction = 'inbound' and created_at > now() - make_interval(days => $1::int) group by 1) m on m.day = days.day
         order by days.day`,
       [d],
     ),
-    many(`select status, count(*) as count, coalesce(sum(total),0) as value from orders
+    many(`select status, count(*) as count, coalesce(sum(subtotal),0) as value from orders
            where created_at > now() - make_interval(days => $1::int) group by status order by count desc`, [d]),
     many(
       `select i.sku, i.product_name, sum(i.quantity) as units, sum(i.line_total) as revenue
@@ -66,7 +71,7 @@ export async function getAnalytics(days = 30) {
       [d],
     ),
     many(
-      `select initcap(trim(city)) as city, count(*) as orders, coalesce(sum(total),0) as revenue from orders
+      `select initcap(trim(city)) as city, count(*) as orders, coalesce(sum(subtotal),0) as revenue from orders
         where status in ${REVENUE_STATUSES} and created_at > now() - make_interval(days => $1::int)
         group by 1 order by orders desc limit 10`,
       [d],
@@ -88,5 +93,94 @@ export async function getAnalytics(days = 30) {
       [d],
     ),
   ]);
-  return { days: d, daily, statusBreakdown, topProducts, cities, messageStats, conversion };
+  const extra = await salesIntelligence(d);
+  return { days: d, daily, statusBreakdown, topProducts, cities, messageStats, conversion, ...extra };
+}
+
+/** Funnel, payments, photo delivery, voice, languages and errors for the last `d` days. */
+async function salesIntelligence(d) {
+  const since = `now() - make_interval(days => $1::int)`;
+  const [funnel, payments, media, interest, channels, dispatch, voice, voiceLanguages, languages, errors] = await Promise.all([
+    one(
+      `select (select count(distinct conversation_id) from messages where direction = 'inbound' and created_at > ${since}) as inquiries,
+              count(*) as orders_started,
+              count(*) filter (where terms_sent_at is not null) as details_complete,
+              count(*) filter (where payment_details_sent_at is not null) as payment_requested,
+              count(*) filter (where exists (select 1 from payments p where p.order_id = o.id and p.submitted_at is not null)) as payment_submitted,
+              count(*) filter (where payment_verified_at is not null) as payment_verified,
+              count(*) filter (where approved_at is not null) as confirmed,
+              count(*) filter (where status = 'delivered') as delivered
+         from orders o where o.created_at > ${since} and o.payment_method = 'cod_advance'`,
+      [d],
+    ),
+    one(
+      `select count(*) filter (where o.status = 'payment_pending' and o.payment_details_sent_at is not null) as pending,
+              count(*) filter (where o.status = 'payment_verification') as awaiting_verification,
+              (select count(*) from payments where verified_at > ${since}) as verified,
+              (select coalesce(sum(verified_amount), 0) from payments where verified_at > ${since}) as verified_amount,
+              (select count(*) from payments where rejected_at > ${since}) as rejected,
+              (select count(*) from payment_events where event in ('duplicate_reference_blocked','duplicate_proof_blocked') and created_at > ${since}) as duplicates_blocked
+         from orders o`,
+      [d],
+    ),
+    one(
+      `select coalesce(sum(value) filter (where type = 'photos_sent'), 0) as photos_sent,
+              coalesce(sum((detail->>'failed')::int) filter (where type = 'photos_sent'), 0) as photos_failed,
+              count(*) filter (where type = 'video_sent' and ok) as videos_sent,
+              count(*) filter (where type = 'video_sent' and not ok) as videos_failed,
+              count(*) filter (where type = 'photo_match') as photo_matches,
+              count(*) filter (where type = 'photo_match' and ok) as photo_matches_found
+         from activity_events where created_at > ${since}`,
+      [d],
+    ),
+    many(
+      `select p.sku, p.name, count(*) filter (where a.type = 'product_viewed') as views,
+              coalesce(sum(a.value) filter (where a.type = 'photos_sent'), 0) as photos_sent,
+              count(distinct a.customer_id) as customers
+         from activity_events a join products p on p.id = a.product_id
+        where a.created_at > ${since} and a.type in ('product_viewed','photos_sent')
+        group by p.sku, p.name order by customers desc, views desc limit 10`,
+      [d],
+    ),
+    one(
+      `select count(*) filter (where order_type = 'retail' and status in ${REVENUE_STATUSES}) as retail_orders,
+              coalesce(sum(subtotal) filter (where order_type = 'retail' and status in ${REVENUE_STATUSES}), 0) as retail_sales,
+              count(*) filter (where order_type = 'wholesale' and status in ${REVENUE_STATUSES}) as wholesale_orders,
+              coalesce(sum(subtotal) filter (where order_type = 'wholesale' and status in ${REVENUE_STATUSES}), 0) as wholesale_sales,
+              (select count(*) from wholesale_leads where created_at > ${since}) as wholesale_inquiries
+         from orders where coalesce(confirmed_at, created_at) > ${since}`,
+      [d],
+    ),
+    many(`select status, count(*)::int as count from orders where status in ('confirmed','preparing_dispatch','dispatched','in_transit','delivered','returned')
+            and status_changed_at > ${since} group by status`, [d]),
+    one(
+      `select count(*) filter (where type = 'voice_in') as received,
+              count(*) filter (where type = 'voice_in' and ok) as transcribed,
+              count(*) filter (where type = 'voice_out' and ok) as replies_sent,
+              count(*) filter (where type = 'voice_out' and not ok) as replies_failed,
+              count(*) filter (where type = 'voice_skipped') as replies_skipped,
+              coalesce(round(sum(value) filter (where type = 'voice_in' and ok)), 0) as seconds_received
+         from activity_events where created_at > ${since} and type in ('voice_in','voice_out','voice_skipped')`,
+      [d],
+    ),
+    many(`select coalesce(language, 'unknown') as language, count(*)::int as count from activity_events
+           where type = 'voice_in' and created_at > ${since} group by 1 order by count desc`, [d]),
+    many(`select coalesce(c.language, 'unknown') as language, count(*)::int as count
+            from customers c join conversations cv on cv.customer_id = c.id
+           where cv.last_inbound_at > ${since} group by 1 order by count desc`, [d]),
+    many(`select split_part(source, '.', 1) as area, source, count(*)::int as count, max(created_at) as last_at
+            from error_logs where created_at > ${since} group by source order by count desc limit 15`, [d]),
+  ]);
+  return {
+    funnel,
+    payments,
+    media: { ...media, photo_success_rate: Number(media.photos_sent) + Number(media.photos_failed)
+      ? Math.round((Number(media.photos_sent) / (Number(media.photos_sent) + Number(media.photos_failed))) * 1000) / 10 : null },
+    productInterest: interest,
+    channels,
+    dispatch: Object.fromEntries(dispatch.map((r) => [r.status, r.count])),
+    voice: { ...voice, languages: voiceLanguages },
+    languages,
+    errors,
+  };
 }

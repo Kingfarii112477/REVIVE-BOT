@@ -1,4 +1,6 @@
-import { many, one, query } from '../db/pool.js';
+import { config } from '../config.js';
+import { many, one, query, tx } from '../db/pool.js';
+import { VOICE_LANGUAGES } from '../lib/language.js';
 
 export const WELCOME_MESSAGE = `Assalam-o-Alaikum! 👋 Welcome to REVIVE PK ♻️
 
@@ -45,17 +47,102 @@ export const DEFAULT_SETTINGS = {
   handover_keywords: ['human', 'agent', 'representative', 'insaan', 'banda', 'manager', 'call me', 'delete my data'],
   opt_out_keywords: ['stop', 'unsubscribe', 'band karo', 'block'],
   opt_in_keywords: ['start', 'subscribe'],
+
+  // Advance payment (delivery charge paid before dispatch, product price paid in cash on delivery).
+  // Defaults come from private environment variables; changes need the payment_settings permission
+  // and the admin's password, and are recorded in settings_audit.
+  payment_method_name: config.payment.methodName,
+  payment_bank_name: config.payment.bankName,
+  payment_account_title: config.payment.accountTitle,
+  payment_account_number: config.payment.accountNumber,
+  advance_delivery_charge: config.payment.advanceCharge,
+  payment_instructions: '',
+  // WhatsApp number that gets the dispatch slip of every confirmed order (empty = dashboard only).
+  dispatch_whatsapp_number: '',
+  // Unpaid orders still being put together are cancelled after this many days of silence.
+  order_abandon_days: 3,
+  // Payment screenshots are deleted after this many days (their fingerprint is kept to block reuse).
+  payment_proof_retention_days: 90,
+
+  // Product photos sent for one product (WhatsApp sends each photo as its own message).
+  photo_max_per_product: 10,
+
+  // Voice agent. Replies are spoken only in languages that passed the provider test (Voice settings page).
+  voice_enabled: false,
+  voice_transcribe_incoming: true,
+  voice_reply_mode: 'text_voice', // text | voice | text_voice
+  voice_reply_when: 'customer_voice', // customer_voice | always
+  voice_gender: 'female',
+  voice_name: '', // empty = default voice for the gender
+  voice_language_mode: 'auto', // auto = customer's language; fixed = voice_preferred_language
+  voice_preferred_language: 'ur',
+  voice_accent: 'pakistani', // pakistani | neutral (a speaking-style instruction, not a separate voice)
+  voice_speed: 'normal', // slow | normal | fast
+  voice_pitch: 'medium', // low | medium | high
+  voice_style: 'conversational', // conversational | clear | expressive
+  voice_response_length: 'short', // short | medium
+  voice_tts_model: '', // empty = GEMINI_TTS_MODEL (gemini-3.8-flash-tts)
+  voice_stt_model: '', // empty = GEMINI_STT_MODEL or the chat model
 };
 
+/** Gemini prebuilt TTS voices (provider list). The gender is how Google describes each voice. */
+export const VOICE_NAMES = {
+  female: ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Gacrux',
+    'Pulcherrima', 'Sulafat', 'Vindemiatrix'],
+  male: ['Charon', 'Puck', 'Fenrir', 'Orus', 'Iapetus', 'Enceladus', 'Umbriel', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam',
+    'Schedar', 'Achird', 'Zubenelgenubi', 'Sadachbia', 'Sadaltager'],
+};
+export const DEFAULT_VOICE = { female: 'Kore', male: 'Charon' };
+
+const ENUMS = {
+  voice_reply_mode: ['text', 'voice', 'text_voice'],
+  voice_reply_when: ['customer_voice', 'always'],
+  voice_gender: ['female', 'male'],
+  voice_language_mode: ['auto', 'fixed'],
+  voice_preferred_language: VOICE_LANGUAGES,
+  voice_accent: ['pakistani', 'neutral'],
+  voice_speed: ['slow', 'normal', 'fast'],
+  voice_pitch: ['low', 'medium', 'high'],
+  voice_style: ['conversational', 'clear', 'expressive'],
+  voice_response_length: ['short', 'medium'],
+};
+
+const NUMBER_RANGES = {
+  ai_temperature: [0, 2],
+  followup_delay_hours: [1, 23],
+  followup_max_count: [0, 10],
+  owner_reply_pause_hours: [0, 72],
+  advance_delivery_charge: [0, 10000],
+  order_abandon_days: [1, 30],
+  payment_proof_retention_days: [7, 365],
+  photo_max_per_product: [1, 20],
+};
+
+/** Settings that change what customers are asked to pay, or where. */
+export const PAYMENT_KEYS = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number',
+  'advance_delivery_charge', 'payment_instructions'];
+
+/** Which permission a settings key needs. */
+export function settingPermission(key) {
+  if (PAYMENT_KEYS.includes(key)) return 'payment_settings';
+  if (key.startsWith('voice_')) return 'voice_settings';
+  return 'ai_settings';
+}
+
 const TYPES = {
-  boolean: ['welcome_enabled', 'ai_enabled', 'notify_admin_whatsapp', 'followup_enabled', 'order_update_notifications'],
-  number: ['ai_temperature', 'followup_delay_hours', 'followup_max_count', 'owner_reply_pause_hours'],
+  boolean: ['welcome_enabled', 'ai_enabled', 'notify_admin_whatsapp', 'followup_enabled', 'order_update_notifications',
+    'voice_enabled', 'voice_transcribe_incoming'],
+  number: Object.keys(NUMBER_RANGES),
   array: ['handover_keywords', 'opt_out_keywords', 'opt_in_keywords'],
 };
 
 /** Character limits for text settings; anything not listed allows DEFAULT_TEXT_MAX. */
 export const DEFAULT_TEXT_MAX = 4000;
-export const TEXT_MAX = { ai_extra_instructions: 20000 };
+export const TEXT_MAX = {
+  ai_extra_instructions: 20000, payment_method_name: 40, payment_bank_name: 60, payment_account_title: 80,
+  payment_account_number: 34, payment_instructions: 1000, dispatch_whatsapp_number: 20, voice_name: 30, voice_tts_model: 60,
+  voice_stt_model: 60,
+};
 
 let cache = null;
 let cacheAt = 0;
@@ -88,33 +175,86 @@ export function validateSettingsPatch(patch) {
       else clean[key] = value;
     } else if (TYPES.number.includes(key)) {
       const n = Number(value);
-      if (!Number.isFinite(n) || n < 0) errors.push(`${key} must be a non-negative number`);
-      else if (key === 'ai_temperature' && n > 2) errors.push('ai_temperature must be between 0 and 2');
-      else if (key === 'owner_reply_pause_hours' && n > 72) errors.push('owner_reply_pause_hours must be 0-72');
-      else if (key === 'followup_delay_hours' && (n < 1 || n > 23)) errors.push('followup_delay_hours must be 1-23 (inside the 24h window)');
-      else clean[key] = n;
+      const [min, max] = NUMBER_RANGES[key];
+      if (value === '' || value === null || !Number.isFinite(n) || n < min || n > max) {
+        errors.push(key === 'followup_delay_hours'
+          ? 'followup_delay_hours must be 1-23 (inside the 24h window)'
+          : `${key} must be a number from ${min} to ${max}`);
+      } else clean[key] = n;
     } else if (TYPES.array.includes(key)) {
       if (!Array.isArray(value)) errors.push(`${key} must be a list`);
       else clean[key] = value.map((v) => String(v).trim().toLowerCase()).filter(Boolean).slice(0, 50);
+    } else if (ENUMS[key]) {
+      if (!ENUMS[key].includes(value)) errors.push(`${key} must be one of: ${ENUMS[key].join(', ')}`);
+      else clean[key] = value;
     } else {
       const max = TEXT_MAX[key] || DEFAULT_TEXT_MAX;
-      if (typeof value !== 'string' || value.length > max) errors.push(`${key} must be text (max ${max} chars)`);
-      else clean[key] = value;
+      if (typeof value !== 'string' || value.length > max) {
+        errors.push(`${key} must be text (max ${max} chars)`);
+        continue;
+      }
+      const v = PAYMENT_KEYS.includes(key) || key.startsWith('voice_') || key === 'dispatch_whatsapp_number' ? value.trim() : value;
+      if (key === 'payment_account_number' && v && !/^[A-Za-z0-9][A-Za-z0-9 -]{3,33}$/.test(v)) {
+        errors.push('payment_account_number may contain only letters, digits, spaces and dashes');
+      } else if (key === 'voice_name' && v && ![...VOICE_NAMES.female, ...VOICE_NAMES.male].includes(v)) {
+        errors.push('voice_name is not a known voice');
+      } else if ((key === 'voice_tts_model' || key === 'voice_stt_model') && v && !/^[a-z0-9][a-z0-9.-]+$/.test(v)) {
+        errors.push(`${key} is not a valid model name`);
+      } else if (key === 'dispatch_whatsapp_number' && v && !/^\+?[0-9 -]{10,20}$/.test(v)) {
+        errors.push('dispatch_whatsapp_number must be a phone number');
+      } else clean[key] = v;
     }
   }
   return { clean, errors };
 }
 
+/** Save settings; every real change is recorded in settings_audit (who, when, old and new value). */
 export async function updateSettings(patch, adminId) {
-  for (const [key, value] of Object.entries(patch)) {
-    await query(
-      `insert into automation_settings (key, value, updated_by, updated_at) values ($1, $2, $3, now())
-       on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
-      [key, JSON.stringify(value), adminId || null],
-    );
-  }
+  const before = await getSettings({ fresh: true });
+  const changed = [];
+  await tx(async (c) => {
+    for (const [key, value] of Object.entries(patch)) {
+      await c.query(
+        `insert into automation_settings (key, value, updated_by, updated_at) values ($1, $2, $3, now())
+         on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
+        [key, JSON.stringify(value), adminId || null],
+      );
+      if (JSON.stringify(before[key]) !== JSON.stringify(value)) {
+        changed.push(key);
+        await c.query('insert into settings_audit (key, old_value, new_value, changed_by) values ($1, $2, $3, $4)', [
+          key, JSON.stringify(before[key] ?? null), JSON.stringify(value), adminId || null,
+        ]);
+      }
+    }
+  });
   invalidateSettings();
-  return getSettings({ fresh: true });
+  // A copy (the cached object must not change); `changed` lists the keys whose value changed.
+  const after = { ...(await getSettings({ fresh: true })) };
+  Object.defineProperty(after, 'changed', { value: changed, enumerable: false });
+  return after;
+}
+
+export async function listSettingsAudit({ keys, limit = 50 } = {}) {
+  return many(
+    `select a.id, a.key, a.old_value, a.new_value, a.created_at, u.name as changed_by_name, u.email as changed_by_email
+       from settings_audit a left join admin_users u on u.id = a.changed_by
+      ${keys?.length ? 'where a.key = any($1)' : ''} order by a.created_at desc, a.id desc limit ${Math.min(Number(limit) || 50, 200)}`,
+    keys?.length ? [keys] : [],
+  );
+}
+
+/** The payment account customers are told to pay into (null when it is not fully configured). */
+export function paymentAccount(settings) {
+  const account = {
+    method: String(settings.payment_method_name || '').trim(),
+    bank: String(settings.payment_bank_name || '').trim(),
+    title: String(settings.payment_account_title || '').trim(),
+    number: String(settings.payment_account_number || '').trim(),
+    amount: Number(settings.advance_delivery_charge),
+    instructions: String(settings.payment_instructions || '').trim(),
+  };
+  if (!account.method || !account.title || !account.number || !Number.isFinite(account.amount)) return null;
+  return account;
 }
 
 export async function getSettingRow(key) {

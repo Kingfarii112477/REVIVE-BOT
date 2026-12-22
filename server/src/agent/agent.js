@@ -2,11 +2,14 @@ import { config } from '../config.js';
 import { many, one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
 import { toWhatsAppFormat } from '../lib/format.js';
+import { languageName } from '../lib/language.js';
+import { logActivity } from '../services/activity.js';
 import { extractFunctionCalls, extractText, generateContent, isGeminiConfigured } from '../services/gemini.js';
 import { activateHandover } from '../services/handover.js';
 import { getHistory, sendToCustomer } from '../services/messaging.js';
-import { getPendingDraft } from '../services/orders.js';
+import { getActiveOrder } from '../services/orders.js';
 import { getSettings } from '../services/settings.js';
+import { sendVoiceNote, voiceDecision } from '../services/voice.js';
 import { whatsapp, isWhatsAppConfigured } from '../services/whatsapp.js';
 import { buildSystemPrompt, SUMMARY_PROMPT } from './prompt.js';
 import { executeTool, TOOL_DECLARATIONS } from './tools.js';
@@ -18,13 +21,23 @@ function messageToText(m) {
   if (m.direction === 'inbound') {
     const base = m.body || '';
     if (m.type === 'image') return `[Customer sent a photo]${base ? ` ${base}` : ''}`;
-    if (m.type === 'audio') return '[Customer sent a voice note — you cannot listen to it; politely ask them to type]';
+    if (m.type === 'audio') {
+      const v = m.metadata?.voice;
+      if (v?.transcribed && base) {
+        const lang = v.language && v.language !== 'unclear' ? languageName(v.language) : 'language unclear';
+        return `[Voice note, auto-transcribed (${lang}${v.confidence === 'low' ? ', low confidence' : ''})]: "${base}"`;
+      }
+      if (v?.transcribed) return '[Voice note with no clear speech: politely ask the customer to repeat or type the message]';
+      return '[Customer sent a voice note that could not be transcribed: politely ask them to type the message or send it again]';
+    }
     if (m.type === 'video') return `[Customer sent a video]${base ? ` ${base}` : ''}`;
     if (m.type === 'location') return `[Customer shared a location] ${base}`;
     if (m.type === 'sticker') return '[Customer sent a sticker]';
     return base || `[${m.type} message]`;
   }
   if (m.type === 'image') return `[Sent product photo]\n${m.body || ''}`;
+  if (m.type === 'audio') return `[Sent as a voice note] ${m.body || ''}`;
+  if (m.type === 'interactive' || m.type === 'template') return m.body || '';
   if (m.sender === 'admin') return `(Message from REVIVE PK team member) ${m.body || ''}`;
   return m.body || '';
 }
@@ -78,13 +91,13 @@ export async function runAgent(conversationId) {
     return { replied: false, reason: 'gemini_not_configured' };
   }
 
-  const draftOrder = await getPendingDraft(conversationId);
+  const draftOrder = await getActiveOrder(conversationId);
   const recentOrders = await many(
-    `select order_number, status, payment_status from orders where customer_id = $1 and status <> 'pending_confirmation'
+    `select order_number, status, payment_status from orders where customer_id = $1 and id <> $2
       order by created_at desc limit 3`,
-    [customer.id],
+    [customer.id, draftOrder?.id || 0],
   );
-  const ctx = { customer, conversation, settings, effects: {} };
+  const ctx = { customer, conversation, settings, effects: {}, lastInbound: last };
   const contents = await buildContents(history);
 
   try {
@@ -103,7 +116,7 @@ export async function runAgent(conversationId) {
         // The owner may have taken over (e.g. replied from the phone) while the model was thinking.
         if (text && (await takenOver(conversationId))) return { replied: false, reason: 'human_mode' };
         if (text && !ctx.effects.suppressReply) {
-          await sendToCustomer({ conversation, customer: ctx.customer, sender: 'ai', text });
+          await deliverReply({ conversation, customer: ctx.customer, settings, text, lastInbound: last });
           return { replied: true };
         }
         if (text && ctx.effects.suppressReply && !ctx.effects.handover && text.length <= 200) {
@@ -131,6 +144,24 @@ export async function runAgent(conversationId) {
     if (!ctx.effects.autoSent) await escalateOnFailure({ conversation, customer, settings, reason: `AI error: ${err.message}` });
     return { replied: false, reason: 'error' };
   }
+}
+
+/**
+ * Send the AI's reply as text, a voice note, or both (voice settings). Voice is skipped, and text is
+ * sent instead, when the language has not passed the voice test or speech generation fails.
+ */
+async function deliverReply({ conversation, customer, settings, text, lastInbound }) {
+  const decision = await voiceDecision({ settings, lastInbound, replyText: text, customerLanguage: customer.language });
+  if (!decision.speak) {
+    if (settings.voice_enabled && lastInbound?.type === 'audio' && decision.reason !== 'text_mode') {
+      await logActivity({ type: 'voice_skipped', conversationId: conversation.id, customerId: customer.id, language: decision.language, ok: false, detail: { reason: decision.reason } });
+    }
+    await sendToCustomer({ conversation, customer, sender: 'ai', text });
+    return;
+  }
+  if (decision.mode === 'text_voice') await sendToCustomer({ conversation, customer, sender: 'ai', text });
+  const v = await sendVoiceNote({ conversation, customer, settings, speech: decision.speech, language: decision.language });
+  if (!v.ok && decision.mode === 'voice') await sendToCustomer({ conversation, customer, sender: 'ai', text });
 }
 
 async function takenOver(conversationId) {

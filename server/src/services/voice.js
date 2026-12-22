@@ -1,0 +1,343 @@
+/**
+ * Voice agent: transcribes customers' WhatsApp voice notes and (optionally) answers with a voice note.
+ *
+ *  incoming: WhatsApp media → Gemini transcription (+ language) → stored as the message text → AI
+ *  outgoing: AI reply → speech text → Gemini text-to-speech (WAV) → Ogg/Opus (libopus) → WhatsApp upload → voice note
+ *
+ * Audio is only handled in memory: nothing is written to disk or the database. WhatsApp keeps media for 30 days.
+ * Voice replies are only sent in languages that passed the round-trip provider test (testLanguage).
+ */
+import { config } from '../config.js';
+import { many, one, query } from '../db/pool.js';
+import { ExternalApiError, HttpError } from '../lib/errors.js';
+import { logger } from '../lib/logger.js';
+import { decodeOggOpus, encodeOggOpus, isWav, oggOpusDuration, opusInfo, parseWav, pcmRms, toMono, writeWav } from '../lib/audio.js';
+import {
+  detectLanguage, LANGUAGES, normalizeLanguage, speechLanguage, speechText, textSimilarity, VOICE_LANGUAGES,
+} from '../lib/language.js';
+import { logActivity } from './activity.js';
+import { generateJson, isGeminiConfigured } from './gemini.js';
+import { sendToCustomer } from './messaging.js';
+import { DEFAULT_VOICE } from './settings.js';
+import { whatsapp } from './whatsapp.js';
+
+export const VOICE_LIMITS = { short: 350, medium: 700 }; // characters of speech per reply
+const MAX_INBOUND_BYTES = 16 * 1024 * 1024;
+
+// ------------------------------------------------------------------ text-to-speech
+export function ttsModels(settings) {
+  const list = [settings.voice_tts_model || config.voice.ttsModel, config.voice.ttsFallbackModel];
+  return list.filter((m, i) => m && list.indexOf(m) === i);
+}
+
+export function voiceName(settings) {
+  return settings.voice_name || DEFAULT_VOICE[settings.voice_gender] || DEFAULT_VOICE.female;
+}
+
+/** Speaking-style instruction for the TTS model (accent, pace and pitch are requests, not guarantees). */
+export function speakingStyle(settings, language) {
+  const parts = [
+    {
+      conversational: 'Warm, friendly and natural, like a helpful shop assistant talking to a customer.',
+      clear: 'Calm and very clear, with careful pronunciation.',
+      expressive: 'Upbeat and energetic like an enthusiastic sales assistant, without shouting.',
+    }[settings.voice_style] || 'Warm, friendly and natural.',
+  ];
+  if (settings.voice_accent === 'pakistani' && language === 'ur') parts.push('Natural Pakistani Urdu pronunciation.');
+  if (settings.voice_accent === 'pakistani' && language === 'en') parts.push('English with a natural Pakistani accent.');
+  parts.push({ slow: 'Speak slowly.', fast: 'Speak a little faster than normal.' }[settings.voice_speed] || 'Normal conversational pace.');
+  const pitch = { low: 'Use a slightly lower, deeper pitch.', high: 'Use a slightly higher, brighter pitch.' }[settings.voice_pitch];
+  if (pitch) parts.push(pitch);
+  parts.push('Say prices, sizes and product IDs clearly.');
+  return parts.join(' ');
+}
+
+function findAudio(data) {
+  const items = [...(data?.steps || []).flatMap((s) => s.content || []), ...(data?.outputs || [])];
+  return items.find((c) => c && c.type === 'audio' && c.data);
+}
+
+async function ttsRequest({ model, text, voice, language, style, timeoutMs = 45000 }) {
+  const legacy = /2\.5.*tts/.test(model);
+  const url = legacy ? `${config.gemini.apiBase}/models/${encodeURIComponent(model)}:generateContent` : `${config.gemini.apiBase}/interactions`;
+  const body = legacy
+    ? {
+      contents: [{ role: 'user', parts: [{ text: style ? `${style}\nSay exactly: ${text}` : text }] }],
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }, ...(language ? { languageCode: language } : {}) } },
+    }
+    : {
+      model,
+      store: false,
+      input: [{ type: 'text', text, ...(style ? { annotations: [{ type: 'speech_metadata', style }] } : {}) }],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice, ...(language ? { language } : {}) }] },
+    };
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini.apiKey },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const raw = await res.text();
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    data = {};
+  }
+  if (!res.ok) throw new ExternalApiError('Gemini TTS', res.status, data?.error?.message || res.statusText, { model });
+  const audio = legacy
+    ? (() => {
+      const p = data.candidates?.[0]?.content?.parts?.find((x) => x.inlineData);
+      return p ? { data: p.inlineData.data, mime_type: p.inlineData.mimeType } : null;
+    })()
+    : findAudio(data);
+  if (!audio) throw new ExternalApiError('Gemini TTS', 200, 'the response contained no audio', { model });
+  return { buffer: Buffer.from(audio.data, 'base64'), mimeType: audio.mime_type || 'audio/wav', sampleRate: Number(audio.sample_rate) || 24000 };
+}
+
+/**
+ * Text → WhatsApp voice note. Returns { ogg, wav, durationSec, model, voice, language }.
+ * Tries the configured model, then the fallback model on rate limits / provider errors.
+ */
+export async function synthesize({ text, settings, language }) {
+  if (!isGeminiConfigured()) throw new ExternalApiError('Gemini', 0, 'GEMINI_API_KEY is not configured');
+  const voice = voiceName(settings);
+  const lang = speechLanguage(language) || undefined;
+  const style = speakingStyle(settings, lang);
+  let lastErr;
+  for (const model of ttsModels(settings)) {
+    try {
+      const out = await ttsRequest({ model, text, voice, language: lang, style });
+      let pcm;
+      let rate = out.sampleRate;
+      if (isWav(out.buffer)) {
+        const w = parseWav(out.buffer);
+        pcm = toMono(w.pcm, w.channels);
+        rate = w.sampleRate;
+      } else if (/l16|pcm/i.test(out.mimeType)) {
+        pcm = out.buffer.subarray(0, out.buffer.length - (out.buffer.length % 2));
+      } else {
+        throw new ExternalApiError('Gemini TTS', 200, `unexpected audio format ${out.mimeType}`, { model });
+      }
+      if (pcm.length < rate * 2 * 0.3 || pcmRms(pcm) < 30) throw new ExternalApiError('Gemini TTS', 200, 'the generated audio is silent', { model });
+      const { ogg, durationSec } = encodeOggOpus(pcm, rate);
+      return { ogg, wav: writeWav(pcm, rate), durationSec, model, voice, language: lang };
+    } catch (err) {
+      lastErr = err;
+      const s = Number(err.status);
+      if (!(s === 429 || s >= 500 || s === 404 || err.name === 'TimeoutError')) break;
+    }
+  }
+  throw lastErr;
+}
+
+// ------------------------------------------------------------------ speech-to-text
+const STT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    transcript: { type: 'STRING', description: 'Exact words spoken, in the script described in the instructions' },
+    language: { type: 'STRING', enum: ['en', 'ur', 'hi', 'ps', 'fa', 'brh', 'pa', 'sd', 'other', 'unclear'] },
+    mixed_with_english: { type: 'BOOLEAN' },
+    confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+  },
+  required: ['transcript', 'language', 'mixed_with_english', 'confidence'],
+};
+
+function sttSystem(expect) {
+  return `You transcribe WhatsApp voice notes sent to a Pakistani shoe shop. Write exactly what was said. Never translate, summarise or answer.
+Script rules: Urdu → Urdu (Nastaliq/Arabic) script. Hindi → Devanagari. Pashto → Pashto script. Persian/Dari → Persian script.
+English words inside other languages stay in English letters. Numbers, sizes and prices as digits.
+If you cannot understand the speech or the language, set language to "unclear" and confidence to "low"; never invent words.${
+  expect ? `\nThe speaker uses ${LANGUAGES[expect]?.speech || expect}; write it in that language's script.` : ''}`;
+}
+
+function sttModel(settings) {
+  return settings.voice_stt_model || config.voice.sttModel || settings.ai_model || config.gemini.model;
+}
+
+/** Audio types Gemini accepts inline; WhatsApp voice notes are "audio/ogg; codecs=opus". */
+function geminiAudioType(mime) {
+  const m = String(mime || '').toLowerCase().split(';')[0].trim();
+  if (m === 'audio/ogg' || m === 'audio/opus') return 'audio/ogg';
+  if (['audio/wav', 'audio/x-wav', 'audio/mp3', 'audio/mpeg', 'audio/aac', 'audio/flac', 'audio/aiff', 'audio/mp4', 'audio/m4a', 'audio/x-m4a'].includes(m)) {
+    return m === 'audio/mpeg' ? 'audio/mp3' : m === 'audio/x-wav' ? 'audio/wav' : m === 'audio/x-m4a' || m === 'audio/m4a' ? 'audio/mp4' : m;
+  }
+  return null;
+}
+
+/**
+ * Voice note → { transcript, language, mixed, confidence, model, durationSec }.
+ * language: en | ur | roman_urdu | hi | ps | fa | brh | unclear
+ */
+export async function transcribe({ buffer, mimeType, settings, expectLanguage }) {
+  if (!isGeminiConfigured()) throw new ExternalApiError('Gemini', 0, 'GEMINI_API_KEY is not configured');
+  let type = geminiAudioType(mimeType);
+  let data = buffer;
+  let durationSec = null;
+  if (type === 'audio/ogg' && opusInfo(buffer)) durationSec = oggOpusDuration(buffer);
+  if (!type) throw new HttpError(415, `Unsupported audio type ${mimeType}`);
+  const model = sttModel(settings);
+  const ask = async () => generateJson({
+    model,
+    systemInstruction: sttSystem(expectLanguage),
+    parts: [{ inlineData: { mimeType: type, data: data.toString('base64') } }, { text: 'Transcribe this voice note.' }],
+    schema: STT_SCHEMA,
+    temperature: 0,
+    maxOutputTokens: 2048,
+    timeoutMs: 45000,
+  });
+  let out;
+  try {
+    out = await ask();
+  } catch (err) {
+    // Some models refuse Ogg/Opus: decode it and send plain WAV instead.
+    if (Number(err.status) !== 400 || type !== 'audio/ogg' || !opusInfo(buffer)) throw err;
+    const dec = decodeOggOpus(buffer, { sampleRate: 16000 });
+    data = writeWav(dec.pcm, 16000);
+    type = 'audio/wav';
+    out = await ask();
+  }
+  const transcript = String(out.transcript || '').trim();
+  // Languages outside the supported list (e.g. Punjabi "pa", Sindhi "sd") keep their code: the AI still reads the text.
+  let language = normalizeLanguage(out.language) || (out.language && !['other', 'unclear'].includes(out.language) ? out.language : 'unclear');
+  const byScript = detectLanguage(transcript);
+  // A transcript written in English letters is English or Roman Urdu, whatever the model labelled it.
+  if (byScript.language === 'roman_urdu' || (byScript.language === 'en' && language === 'ur')) language = byScript.language;
+  if (!transcript) language = 'unclear';
+  return {
+    transcript,
+    language,
+    mixed: Boolean(out.mixed_with_english),
+    confidence: transcript ? out.confidence || 'medium' : 'low',
+    model,
+    durationSec,
+  };
+}
+
+/** Transcribe a customer's voice note and store the text on the message. Returns the stored voice info. */
+export async function transcribeInbound({ message, settings, conversation, customer }) {
+  let info;
+  try {
+    const media = await whatsapp.downloadMedia(message.media_id, { maxBytes: MAX_INBOUND_BYTES });
+    const t = await transcribe({ buffer: media.buffer, mimeType: message.metadata?.mime_type || media.mimeType, settings });
+    info = { transcribed: true, language: t.language, mixed: t.mixed, confidence: t.confidence, model: t.model, duration_sec: t.durationSec };
+    await query(`update messages set body = $2, metadata = metadata || $3::jsonb where id = $1`, [
+      message.id, t.transcript || null, JSON.stringify({ voice: info }),
+    ]);
+    await logActivity({ type: 'voice_in', conversationId: conversation.id, customerId: customer.id, language: t.language, value: t.durationSec, ok: Boolean(t.transcript) });
+    return { ...info, transcript: t.transcript };
+  } catch (err) {
+    info = { transcribed: false, error: err.message.slice(0, 300) };
+    await query(`update messages set metadata = metadata || $2::jsonb where id = $1`, [message.id, JSON.stringify({ voice: info })]);
+    await logger.error('voice.transcribe', err, { messageId: message.id });
+    await logActivity({ type: 'voice_in', conversationId: conversation.id, customerId: customer.id, ok: false, detail: { error: err.message.slice(0, 200) } });
+    return info;
+  }
+}
+
+// ------------------------------------------------------------------ provider test per language
+export const TEST_SAMPLES = {
+  en: 'Yes, this pair is available in size 8. The price is 5500 rupees.',
+  ur: 'جی بالکل، یہ جوتا سائز 8 میں دستیاب ہے۔ قیمت 5500 روپے ہے۔',
+  hi: 'जी हाँ, यह जूता साइज़ 8 में उपलब्ध है। कीमत 5500 रुपये है।',
+  ps: 'هو، دا بوټ په 8 نمبر کې شته. بیه یې 5500 روپۍ ده.',
+  fa: 'بله، این کفش در سایز 8 موجود است. قیمت آن 5500 روپیه است.',
+  // No built-in Brahui sentence: a native speaker must provide one, otherwise the test means nothing.
+};
+
+/**
+ * Round trip: speak the sample with the TTS model, check the Ogg/Opus voice note decodes, transcribe it back
+ * and compare with the sample. passed ≥ 80% similar, partial ≥ 50%, failed below.
+ */
+export async function testLanguage({ language, settings, sampleText, adminId }) {
+  if (!VOICE_LANGUAGES.includes(language)) throw new HttpError(400, 'Unknown language');
+  const sample = String(sampleText || TEST_SAMPLES[language] || '').trim();
+  if (!sample) throw new HttpError(400, `There is no built-in ${LANGUAGES[language].name} sentence: type one written by a native speaker to test.`);
+  if (sample.length > 300) throw new HttpError(400, 'Keep the test sentence under 300 characters');
+  const row = { language, sample_text: sample, voice_name: voiceName(settings), stt_model: sttModel(settings) };
+  let wav = null;
+  try {
+    const tts = await synthesize({ text: sample, settings, language });
+    row.tts_model = tts.model;
+    row.duration_sec = Math.round(tts.durationSec * 10) / 10;
+    wav = tts.wav;
+    const decoded = decodeOggOpus(tts.ogg, { sampleRate: 16000 });
+    if (decoded.durationSec < 0.5 || pcmRms(decoded.pcm) < 30) throw new Error('The generated voice note is silent or too short');
+    const stt = await transcribe({ buffer: tts.ogg, mimeType: 'audio/ogg', settings, expectLanguage: language });
+    row.transcript = stt.transcript;
+    row.detected_language = stt.language;
+    row.similarity = Math.round(textSimilarity(sample, stt.transcript) * 100) / 100;
+    row.status = row.similarity >= 0.8 ? 'passed' : row.similarity >= 0.5 ? 'partial' : 'failed';
+  } catch (err) {
+    row.status = 'failed';
+    row.error = err.message.slice(0, 500);
+    row.tts_model = row.tts_model || ttsModels(settings)[0];
+  }
+  const saved = await one(
+    `insert into voice_language_tests (language, status, tts_model, stt_model, voice_name, sample_text, transcript, similarity,
+                                       detected_language, duration_sec, error, tested_by, tested_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+     on conflict (language) do update set status = excluded.status, tts_model = excluded.tts_model, stt_model = excluded.stt_model,
+       voice_name = excluded.voice_name, sample_text = excluded.sample_text, transcript = excluded.transcript,
+       similarity = excluded.similarity, detected_language = excluded.detected_language, duration_sec = excluded.duration_sec,
+       error = excluded.error, tested_by = excluded.tested_by, tested_at = now()
+     returning *`,
+    [language, row.status, row.tts_model || null, row.stt_model, row.voice_name, sample, row.transcript || null, row.similarity ?? null,
+      row.detected_language || null, row.duration_sec ?? null, row.error || null, adminId || null],
+  );
+  return { ...saved, audio_wav_base64: wav ? wav.toString('base64') : null };
+}
+
+export async function languageTests() {
+  const rows = await many('select * from voice_language_tests');
+  return Object.fromEntries(rows.map((r) => [r.language, r]));
+}
+
+/** A language can be spoken only after it passed the test with one of the TTS models in use. */
+export async function languageReady(language, settings) {
+  const lang = speechLanguage(language);
+  if (!lang) return false;
+  const row = await one('select status, tts_model from voice_language_tests where language = $1', [lang]);
+  return Boolean(row && row.status === 'passed' && ttsModels(settings).includes(row.tts_model));
+}
+
+// ------------------------------------------------------------------ voice replies
+/** Should this AI reply also (or only) go out as a voice note? */
+export async function voiceDecision({ settings, lastInbound, replyText, customerLanguage }) {
+  if (!settings.voice_enabled) return { speak: false, reason: 'voice_disabled' };
+  if (settings.voice_reply_mode === 'text') return { speak: false, reason: 'text_mode' };
+  if (settings.voice_reply_when === 'customer_voice' && lastInbound?.type !== 'audio') return { speak: false, reason: 'customer_typed' };
+  if (!isGeminiConfigured()) return { speak: false, reason: 'gemini_not_configured' };
+  let language;
+  if (settings.voice_language_mode === 'fixed') language = settings.voice_preferred_language;
+  else {
+    const d = detectLanguage(replyText);
+    language = d.language !== 'unclear' ? speechLanguage(d.language) : speechLanguage(customerLanguage) || settings.voice_preferred_language;
+  }
+  const speech = speechText(replyText);
+  const limit = VOICE_LIMITS[settings.voice_response_length] || VOICE_LIMITS.short;
+  if (!speech) return { speak: false, reason: 'nothing_to_say' };
+  if (speech.length > limit) return { speak: false, reason: 'too_long', language };
+  if (!(await languageReady(language, settings))) return { speak: false, reason: 'language_not_tested', language };
+  return { speak: true, language, speech, mode: settings.voice_reply_mode };
+}
+
+/** Generate and send one voice note. Returns { ok, reason }. */
+export async function sendVoiceNote({ conversation, customer, settings, speech, language, sender = 'ai' }) {
+  const started = Date.now();
+  try {
+    const tts = await synthesize({ text: speech, settings, language });
+    const mediaId = await whatsapp.uploadMedia(tts.ogg, 'audio/ogg', 'reply.ogg');
+    const r = await sendToCustomer({
+      conversation, customer, sender, kind: 'audio', text: speech, retries: 1,
+      audio: { mediaId, voice: true, meta: { tts_model: tts.model, voice_name: tts.voice, language, duration_sec: Math.round(tts.durationSec * 10) / 10 } },
+    });
+    await logActivity({ type: 'voice_out', conversationId: conversation.id, customerId: customer.id, language, ok: r.ok, value: tts.durationSec, detail: { ms: Date.now() - started, model: tts.model, error: r.error || null } });
+    return { ok: r.ok, reason: r.error };
+  } catch (err) {
+    await logger.error('voice.reply', err, { conversationId: conversation.id, language });
+    await logActivity({ type: 'voice_out', conversationId: conversation.id, customerId: customer.id, language, ok: false, detail: { error: err.message.slice(0, 200) } });
+    return { ok: false, reason: err.message };
+  }
+}

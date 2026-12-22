@@ -268,7 +268,8 @@ describe('TEST_D WhatsApp product matching', () => {
       'the primary photo of RV-1, converted to a WhatsApp-safe JPEG');
     assert.match(img.image.caption, /ID: RV-1\n/);
     assert.match(img.image.caption, /Colour: Black/);
-    assert.match(img.image.caption, /Rs\. 6,500/);
+    assert.match(img.image.caption, /💰 Price: PKR 6,500/);
+    assert.match(img.image.caption, /✅ Clean white sole\n✅ Classic everyday look\n✅ Colour: Black/);
   });
 
   test('when nothing matches, real alternatives come back with what does not match', async () => {
@@ -300,7 +301,7 @@ describe('TEST_D WhatsApp product matching', () => {
       },
     );
     await t.sendWebhook(t.text(CUSTOMER, 'Hi, I want RV-1'));
-    assert.match(t.mocks.gemini.requests[0].body.systemInstruction.parts[0].text, /mentions a product ID/);
+    assert.match(t.mocks.gemini.requests[0].body.systemInstruction.parts[0].text, /sends its ID, e\.g\. "Hi, I want RV-1023" from our ads/);
   });
 
   test('preferences are remembered for the next chat', async () => {

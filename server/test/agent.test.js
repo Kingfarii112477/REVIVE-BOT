@@ -1,6 +1,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, lastToolResponse, say, setupApp } from './helpers.js';
+import { button, configurePayment, PAYMENT } from './flow.js';
 
 let t;
 before(async () => { t = await setupApp(); });
@@ -49,21 +50,39 @@ describe('AI sales agent', () => {
     assert.match(first.url, /models\/gemini-test:generateContent/);
     assert.equal(first.key, 'test-gemini-key');
     assert.ok(first.body.systemInstruction.parts[0].text.includes('NEVER invent products'));
-    assert.ok(first.body.tools[0].functionDeclarations.some((f) => f.name === 'create_order_draft'));
+    const tools = first.body.tools[0].functionDeclarations.map((f) => f.name);
+    for (const name of ['update_order', 'accept_payment_terms', 'submit_payment_reference', 'send_order_summary', 'confirm_order', 'match_product_photo']) {
+      assert.ok(tools.includes(name), name);
+    }
+    assert.ok(!tools.includes('create_order_draft'));
+    // The payment account is never put in the AI's instructions; the system sends it.
+    assert.ok(!first.body.systemInstruction.parts[0].text.includes('03450000001'));
     // History includes the welcome message as a model turn and the customer text as a user turn.
     assert.equal(first.body.contents.at(-1).role, 'user');
     assert.match(first.body.contents.at(-1).parts.at(-1).text, /6000 tak/);
 
-    const [img, txt] = t.mocks.graph.sent;
+    // One product: all its own photos, the first with the PRODUCT SPOTLIGHT caption.
+    const [img, img2, txt] = t.mocks.graph.sent;
     assert.equal(img.type, 'image');
     assert.equal(img.image.link, 'https://res.cloudinary.com/demo/rv101-a.jpg');
-    assert.match(img.image.caption, /ID: RV-101/);
-    assert.match(img.image.caption, /Rs\. 5,500/);
+    assert.match(img.image.caption, /REVIVE PK – PRODUCT SPOTLIGHT/);
+    assert.match(img.image.caption, /🔥 \*Nike Air Max 90 White\*/);
+    assert.match(img.image.caption, /📏 Size: 42/);
+    assert.match(img.image.caption, /💰 Price: PKR 5,500/);
+    assert.match(img.image.caption, /📦 Quality: A-grade/);
+    assert.match(img.image.caption, /Product ID: RV-101/);
     assert.match(img.image.caption, /Only 1 left/);
+    assert.match(img.image.caption, /Would you like to reserve this pair\?$/);
+    assert.equal(img2.image.link, 'https://res.cloudinary.com/demo/rv101-b.jpg');
+    assert.equal(img2.image.caption, undefined);
     assert.equal(txt.text.body, 'Ye pair aap ke size 42 mein available hai 👟 Pasand aya?');
 
     const { rows } = await t.pool.query(`select sender, type, status from messages where direction = 'outbound' order by id`);
-    assert.deepEqual(rows.slice(-2).map((r) => [r.sender, r.type, r.status]), [['ai', 'image', 'sent'], ['ai', 'text', 'sent']]);
+    assert.deepEqual(rows.slice(-3).map((r) => [r.sender, r.type, r.status]), [['ai', 'image', 'sent'], ['ai', 'image', 'sent'], ['ai', 'text', 'sent']]);
+    const { rows: [conv] } = await t.pool.query('select context from conversations');
+    assert.equal(conv.context.selected_product.sku, 'RV-101', 'selected product kept in context');
+    const { rows: act } = await t.pool.query(`select type, ok, value from activity_events where type = 'photos_sent'`);
+    assert.deepEqual(act.map((a) => [a.ok, Number(a.value)]), [[true, 2]]);
   });
 
   test('never offers out-of-stock or unpriced items as priced, and reports no matches honestly', async () => {
@@ -78,101 +97,130 @@ describe('AI sales agent', () => {
     assert.match(p.price_note, /team will confirm/);
   });
 
-  test('full order: collect details → draft with buttons → customer taps Confirm → stock deducted', async () => {
-    const orderArgs = {
-      items: [{ product_id: 'rv-102', size: '43', quantity: 1 }],
-      customer_name: 'Ali Khan', phone: '0300-1234567', address: 'House 12, Street 4, DHA Phase 5', city: 'Lahore', payment_method: 'cod',
-    };
-    t.mocks.gemini.script.push(call('save_customer_details', { name: 'Ali Khan', city: 'Lahore', customer_type: 'retail', language: 'roman_urdu' }),
-      call('create_order_draft', orderArgs), say(''));
-    await t.sendWebhook(t.text(CUSTOMER, 'Ali Khan, House 12 Street 4 DHA Phase 5 Lahore, 03001234567, COD, RV-102 size 43'));
+  test('order details are collected step by step; complete details send the payment terms automatically', async () => {
+    const api = await t.login();
+    await configurePayment(api);
+    t.mocks.gemini.script.push(
+      call('save_customer_details', { name: 'Ali Khan', city: 'Lahore', customer_type: 'retail', language: 'roman_urdu' }),
+      call('update_order', { items: [{ product_id: 'rv-102', size: '43', quantity: 1 }], customer_name: 'Ali Khan' }),
+      (body) => {
+        const res = body.contents.at(-1).parts[0].functionResponse.response;
+        assert.equal(res.order_number, 'RV-1001');
+        assert.equal(res.status, 'details_pending');
+        assert.deepEqual(res.missing, ['contact number', 'complete address', 'city', 'province']);
+        assert.equal(res.amounts.product_total_pkr, 7500);
+        assert.equal(res.amounts.advance_delivery_charge_pkr, 520);
+        return say('Ji Ali bhai! Contact number, poora address, city aur province bata dein.');
+      },
+    );
+    await t.sendWebhook(t.text(CUSTOMER, 'RV-102 size 43 chahiye, naam Ali Khan'));
+    let { rows: [order] } = await t.pool.query('select * from orders');
+    assert.equal(order.status, 'details_pending');
+    assert.equal(order.whatsapp_number, CUSTOMER, 'this chat is the WhatsApp number');
+    assert.equal(t.mocks.graph.sent.at(-1).text.body, 'Ji Ali bhai! Contact number, poora address, city aur province bata dein.');
 
-    const { rows: [order] } = await t.pool.query('select * from orders');
-    assert.equal(order.order_number, 'RV-1001');
-    assert.equal(order.status, 'pending_confirmation');
+    // A wrong phone number and a too-short address are reported back, not saved.
+    t.mocks.gemini.script.push(call('update_order', { contact_number: '12345', address: 'DHA' }), (body) => {
+      const res = body.contents.at(-1).parts[0].functionResponse.response;
+      assert.equal(res.problems.length, 2);
+      assert.ok(res.problem_codes.includes('invalid_phone') && res.problem_codes.includes('invalid_address'));
+      return say('Number 03XX-XXXXXXX format mein aur poora address likh dein.');
+    });
+    await t.sendWebhook(t.text(CUSTOMER, '12345, DHA'));
+    ({ rows: [order] } = await t.pool.query('select * from orders'));
+    assert.equal(order.phone, null);
+
+    // Lahore → Punjab is inferred; all details valid → terms with I AGREE, written by the system (not the AI).
+    t.mocks.gemini.script.push(call('update_order', { contact_number: '0300-1234567', address: 'House 12, Street 4, DHA Phase 5', city: 'lahore' }), say(''));
+    await t.sendWebhook(t.text(CUSTOMER, '0300-1234567, House 12 Street 4 DHA Phase 5, Lahore'));
+    ({ rows: [order] } = await t.pool.query('select * from orders'));
+    assert.equal(order.status, 'payment_pending');
+    assert.equal(order.province, 'Punjab');
+    assert.equal(order.city, 'Lahore');
     assert.equal(order.phone, '923001234567');
-    assert.equal(order.total, 7500);
-    const summary = t.mocks.graph.sent.at(-1);
-    assert.equal(summary.type, 'interactive');
-    assert.match(summary.interactive.body.text, /Order summary RV-1001/);
-    assert.match(summary.interactive.body.text, /Size 43/);
-    assert.equal(summary.interactive.action.buttons[0].reply.id, 'confirm_order:RV-1001');
+    assert.equal(Number(order.total), 8020);
+    assert.ok(order.terms_sent_at);
+    const terms = t.mocks.graph.sent.at(-1);
+    assert.equal(terms.type, 'interactive');
+    assert.match(terms.interactive.body.text, /PKR 520/);
+    assert.match(terms.interactive.body.text, /PKR 7,500/);
+    assert.match(terms.interactive.body.text, /advance/i);
+    assert.ok(!terms.interactive.body.text.includes(PAYMENT.payment_account_number), 'account sent only after agreement');
+    assert.deepEqual(terms.interactive.action.buttons.map((b) => b.reply.id), ['agree_terms:RV-1001', 'change_order:RV-1001']);
     let { rows: [prod] } = await t.pool.query(`select quantity from products where sku = 'RV-102'`);
-    assert.equal(prod.quantity, 3, 'no stock deducted before confirmation');
+    assert.equal(prod.quantity, 3, 'no stock reserved before approval');
     const { rows: [cust] } = await t.pool.query('select * from customers');
     assert.equal(cust.language, 'roman_urdu');
-    assert.ok(cust.tags.includes('retail'));
+    assert.equal(cust.province, 'Punjab');
 
-    // Customer taps the Confirm button: handled deterministically, without the AI.
-    const geminiCalls = t.mocks.gemini.requests.length;
-    await t.sendWebhook(t.inbound(CUSTOMER, {
-      type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'confirm_order:RV-1001', title: '✅ Confirm order' } },
-    }));
-    assert.equal(t.mocks.gemini.requests.length, geminiCalls);
-    const { rows: [o2] } = await t.pool.query('select * from orders');
-    assert.equal(o2.status, 'confirmed');
-    assert.equal(o2.payment_status, 'unpaid');
-    assert.ok(o2.confirmed_at);
+    // Typed agreement → accept_payment_terms → the system sends the configured account.
+    t.mocks.gemini.script.push(call('accept_payment_terms', { order_number: 'RV-1001' }), say(''));
+    await t.sendWebhook(t.text(CUSTOMER, 'theek hai agreed'));
+    const details = t.mocks.graph.sent.at(-1).text.body;
+    assert.match(details, /TEST ACCOUNT HOLDER/);
+    assert.match(details, /03450000001/);
+    assert.match(details, /PKR 520/);
+    assert.match(details, /PIN, OTP/);
+    ({ rows: [order] } = await t.pool.query('select * from orders'));
+    assert.ok(order.payment_details_sent_at);
+    const { rows: [pay] } = await t.pool.query('select * from payments');
+    assert.equal(pay.status, 'awaiting_proof');
+    assert.equal(Number(pay.expected_amount), 520);
+    assert.equal(pay.account_snapshot.number, PAYMENT.payment_account_number);
     ({ rows: [prod] } = await t.pool.query(`select quantity from products where sku = 'RV-102'`));
-    assert.equal(prod.quantity, 2);
-    assert.match(t.mocks.graph.sent.at(-1).text.body, /RV-1001\* is confirmed/);
-    const { rows: notes } = await t.pool.query(`select type from admin_notifications`);
-    assert.ok(notes.some((n) => n.type === 'order_confirmed'));
-
-    // Tapping again does not double-deduct.
-    await t.sendWebhook(t.inbound(CUSTOMER, {
-      type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'confirm_order:RV-1001', title: '✅ Confirm order' } },
-    }));
-    ({ rows: [prod] } = await t.pool.query(`select quantity from products where sku = 'RV-102'`));
-    assert.equal(prod.quantity, 2);
+    assert.equal(prod.quantity, 3);
   });
 
-  test('order validation errors go back to the AI instead of creating bad orders', async () => {
+  test('inventory problems go back to the AI instead of creating bad orders', async () => {
     t.mocks.gemini.script.push(
-      call('create_order_draft', {
-        items: [{ product_id: 'RV-101', size: '44', quantity: 1 }], customer_name: 'Sara', phone: '03011234567',
-        address: 'Flat 3, Gulberg III', city: 'Lahore', payment_method: 'cod',
-      }),
+      call('update_order', { items: [{ product_id: 'RV-101', size: '44', quantity: 1 }], customer_name: 'Sara Khan' }),
       say('Maazrat, RV-101 sirf size 42 mein hai.'),
     );
     await t.sendWebhook(t.text(CUSTOMER, 'RV-101 size 44 order kar dein'));
-    const r = lastToolResponse(t.mocks.gemini, 'create_order_draft');
-    assert.equal(r.code, 'size_unavailable');
-    const { rows } = await t.pool.query('select count(*)::int as n from orders');
-    assert.equal(rows[0].n, 0);
+    const r = lastToolResponse(t.mocks.gemini, 'update_order');
+    assert.ok(r.problem_codes.includes('size_unavailable'));
+    assert.match(r.problems[0], /Available: 42/);
+    let { rows: [o] } = await t.pool.query('select * from order_items');
+    assert.equal(o, undefined, 'no item saved');
 
-    t.mocks.gemini.script.push(
-      call('create_order_draft', {
-        items: [{ product_id: 'RV-103', size: '42', quantity: 1 }], customer_name: 'Sara', phone: '03011234567',
-        address: 'Flat 3, Gulberg III', city: 'Lahore', payment_method: 'cod',
-      }),
-      say('Is item ki price team confirm karegi.'),
-    );
+    t.mocks.gemini.script.push(call('update_order', { items: [{ product_id: 'RV-103', size: '42', quantity: 1 }] }), say('Is item ki price team confirm karegi.'));
     await t.sendWebhook(t.text(CUSTOMER, 'RV-103 order'));
-    assert.equal(lastToolResponse(t.mocks.gemini, 'create_order_draft').code, 'price_missing');
+    assert.ok(lastToolResponse(t.mocks.gemini, 'update_order').problem_codes.includes('price_missing'));
+    t.mocks.gemini.script.push(call('update_order', { items: [{ product_id: 'RV-101', size: '42', quantity: 2 }] }), say('Sirf 1 pair hai.'));
+    await t.sendWebhook(t.text(CUSTOMER, 'RV-101 do pair'));
+    assert.ok(lastToolResponse(t.mocks.gemini, 'update_order').problem_codes.includes('insufficient_stock'));
+    ({ rows: [o] } = await t.pool.query('select count(*)::int as n from order_items'));
+    assert.equal(o.n, 0);
   });
 
-  test('AI confirm_order (customer typed "haan") with bank transfer shares configured bank details', async () => {
+  test('the AI cannot confirm an order or take a payment before verification', async () => {
     const api = await t.login();
-    const r = await api('PATCH', '/api/settings', { bank_details: 'Meezan Bank · REVIVE PK · 0123-456789' });
-    assert.equal(r.status, 200);
-    t.mocks.gemini.script.push(
-      call('create_order_draft', {
-        items: [{ product_id: 'RV-101', quantity: 1 }], customer_name: 'Bilal', phone: '923001234567',
-        address: 'Shop 5, Saddar Bazaar', city: 'Karachi', payment_method: 'bank_transfer',
-      }),
-      say(''),
-    );
-    await t.sendWebhook(t.text(CUSTOMER, 'order RV-101 bank transfer'));
-    t.mocks.gemini.script.push(call('confirm_order', { order_number: 'RV-1001' }), say(''));
-    await t.sendWebhook(t.text(CUSTOMER, 'haan confirm'));
-    const { rows: [o] } = await t.pool.query('select status, payment_status from orders');
-    assert.equal(o.status, 'confirmed');
-    assert.equal(o.payment_status, 'unpaid', 'never marked paid by the AI');
-    assert.match(t.mocks.graph.sent.at(-1).text.body, /Meezan Bank/);
-    const { rows: [p] } = await t.pool.query(`select quantity, stock_status from products where sku = 'RV-101'`);
-    assert.equal(p.quantity, 0);
-    assert.equal(p.stock_status, 'out_of_stock');
+    await configurePayment(api);
+    t.mocks.gemini.script.push(call('update_order', {
+      items: [{ product_id: 'RV-102', size: '42', quantity: 1 }], customer_name: 'Bilal Ahmed', contact_number: '03001234567',
+      address: 'Shop 5, Saddar Bazaar, Main Road', city: 'Karachi',
+    }), say(''));
+    await t.sendWebhook(t.text(CUSTOMER, 'RV-102 size 42, Bilal Ahmed, 03001234567, Shop 5 Saddar Bazaar Main Road Karachi'));
+    t.mocks.gemini.script.push(call('confirm_order', { order_number: 'RV-1001' }), (body) => {
+      assert.match(body.contents.at(-1).parts[0].functionResponse.response.error, /only after the payment is verified/);
+      return say('Pehle payment verify hogi, phir summary aayegi.');
+    });
+    await t.sendWebhook(t.text(CUSTOMER, 'haan confirm kar do'));
+    const { rows: [o] } = await t.pool.query('select status, payment_status, province from orders');
+    assert.equal(o.status, 'payment_pending');
+    assert.equal(o.payment_status, 'unpaid');
+    assert.equal(o.province, 'Sindh');
+    // A transaction ID before the payment details were sent is refused.
+    t.mocks.gemini.script.push(call('submit_payment_reference', { order_number: 'RV-1001', transaction_id: '0451234567' }), (body) => {
+      assert.equal(body.contents.at(-1).parts[0].functionResponse.response.code, 'no_payment_request');
+      return say('Pehle I AGREE dabayein.');
+    });
+    await t.sendWebhook(t.text(CUSTOMER, 'TID 0451234567'));
+    const { rows: [p] } = await t.pool.query('select quantity from products where sku = $1', ['RV-102']);
+    assert.equal(p.quantity, 3);
+    // Tapping the old-style confirm button of an earlier summary does nothing.
+    await t.sendWebhook(button(t, CUSTOMER, 'confirm_order:RV-1001'));
+    assert.match(t.mocks.graph.sent.at(-1).text.body, /not ready for confirmation/);
   });
 
   test('wholesale lead is captured, customer tagged, admin notified', async () => {

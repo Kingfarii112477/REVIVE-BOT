@@ -7,9 +7,10 @@ import { addCustomerTags, upsertCustomerAndConversation } from '../services/cust
 import { activateHandover } from '../services/handover.js';
 import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '../services/messaging.js';
 import { notifyAdmin } from '../services/notifications.js';
-import { changeOrderStatus, getOrderByNumber, orderConfirmedText, OrderError } from '../services/orders.js';
+import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
 import { getSettings } from '../services/settings.js';
-import { whatsapp } from '../services/whatsapp.js';
+import { transcribeInbound } from '../services/voice.js';
+import { isWhatsAppConfigured, whatsapp } from '../services/whatsapp.js';
 
 const GREETING_RE =
   /^(hi+|hii+|hello+|helo|hey+|hy|salam|salaam|slam|aoa|a\.o\.a|assalam[\s-]*o?[\s-]*alaikum|asalam[\s-]*o?[\s-]*alaikum|assalamualaikum|السلام علیکم|السلام عليكم)[\s!.?,👋🙂😊]*$/i;
@@ -176,8 +177,8 @@ async function handleInbound(msg, profileName) {
   if (parsed.type === 'reaction') return;
 
   const settings = await getSettings();
-  const ctx = { conversation, customer };
-  const text = parsed.body || '';
+  const ctx = { conversation, customer, settings };
+  let text = parsed.body || '';
 
   // 1. Consent: opt-out / opt-in for follow-ups and promotional messages.
   if (parsed.type === 'text' && matchesKeyword(text, settings.opt_out_keywords, { exact: true })) {
@@ -191,16 +192,23 @@ async function handleInbound(msg, profileName) {
     return;
   }
 
-  // 2. Deterministic order confirmation from the Confirm button.
-  const replyId = parsed.metadata.reply_id || '';
-  if (replyId.startsWith('confirm_order:')) {
-    const handled = await confirmFromButton(replyId.slice('confirm_order:'.length), ctx, settings);
-    if (handled) return;
+  // 2. Voice notes are transcribed so the AI (and the team) can read them.
+  if (parsed.type === 'audio' && parsed.mediaId && settings.voice_transcribe_incoming && isWhatsAppConfigured()) {
+    const voice = await transcribeInbound({ message: saved, settings, conversation, customer });
+    if (voice.transcript) text = voice.transcript;
   }
 
-  // 3. Human takeover: AI stays silent.
+  // 3. An order summary that waited for the customer to reopen the 24-hour window.
+  await sendDueSummaries(customer.id).catch((err) => logger.error('order.due_summary', err, { customerId: customer.id }));
+
+  // 4. Order workflow buttons (I AGREE, CONFIRM ORDER, CHANGE DETAILS) are handled by the system, in any mode.
+  const replyId = parsed.metadata.reply_id || '';
+  if (replyId && (await handleOrderButton(ctx, replyId))) return;
+
+  // 5. Human takeover: AI stays silent (a payment screenshot is still stored for the team).
   const fresh = await one('select mode from conversations where id = $1', [conversation.id]);
   if (fresh.mode === 'human') {
+    if (parsed.type === 'image') await handlePaymentImage(ctx, saved, { silent: true }).catch((err) => logger.error('payment.proof', err, { id: saved.id }));
     await query('update conversations set needs_attention = true where id = $1', [conversation.id]);
     const unread = await one('select 1 from admin_notifications where conversation_id = $1 and read_at is null limit 1', [conversation.id]);
     if (!unread) {
@@ -221,47 +229,25 @@ async function handleInbound(msg, profileName) {
     return;
   }
 
-  // 4. Explicit request for a human.
+  // 6. Payment screenshot for an order waiting for its advance payment.
+  if (parsed.type === 'image' && (await handlePaymentImage(ctx, saved))) return;
+
+  // 7. Explicit request for a human.
   if (parsed.type === 'text' && matchesKeyword(text, settings.handover_keywords)) {
     await activateHandover({ conversation, customer, reason: `Customer asked: "${text.slice(0, 200)}"`, category: 'customer_request', triggeredBy: 'keyword' });
     await sendToCustomer({ ...ctx, sender: 'system', text: settings.handover_message });
     return;
   }
 
-  // 5. Instant welcome for brand-new chats.
+  // 8. Instant welcome for brand-new chats.
   if (conversation.is_new && settings.welcome_enabled) {
     await sendToCustomer({ ...ctx, sender: 'system', text: settings.welcome_message });
     await addCustomerTags(customer.id, ['new-lead']);
     if (parsed.type === 'text' && GREETING_RE.test(text.trim())) return;
   }
 
-  // 6. AI reply (debounced so a burst of messages gets one coherent answer).
+  // 9. AI reply (debounced so a burst of messages gets one coherent answer).
   scheduleAgent(conversation.id);
-}
-
-async function confirmFromButton(orderNumber, ctx, settings) {
-  const order = await getOrderByNumber(orderNumber);
-  if (!order || order.customer_id !== ctx.customer.id) return false;
-  if (order.status !== 'pending_confirmation') {
-    await sendToCustomer({ ...ctx, sender: 'system', text: `Order ${order.order_number} is already ${order.status.replace(/_/g, ' ')}. ✅` });
-    return true;
-  }
-  try {
-    const confirmed = await changeOrderStatus(order.id, 'confirmed', { by: 'customer', note: 'Confirmed via WhatsApp button' });
-    await addCustomerTags(ctx.customer.id, ['customer']);
-    await sendToCustomer({ ...ctx, sender: 'system', text: orderConfirmedText(confirmed, settings), metadata: { order_number: confirmed.order_number } });
-    await notifyAdmin({
-      type: 'order_confirmed',
-      title: `Order ${confirmed.order_number} confirmed`,
-      body: `${confirmed.customer_name}, ${confirmed.city} · Rs. ${confirmed.total}`,
-      conversationId: ctx.conversation.id,
-    });
-  } catch (err) {
-    if (!(err instanceof OrderError)) throw err;
-    await sendToCustomer({ ...ctx, sender: 'system', text: `Sorry, we could not confirm order ${order.order_number}: ${err.message}. Our team will help you shortly.` });
-    await activateHandover({ conversation: ctx.conversation, customer: ctx.customer, reason: `Order confirmation failed: ${err.message}`, category: 'missing_info', triggeredBy: 'system' });
-  }
-  return true;
 }
 
 export function scheduleAgent(conversationId) {

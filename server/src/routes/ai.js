@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { asyncHandler, HttpError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/permissions.js';
 import { analyzeFootwearImages, fetchImageForAnalysis } from '../services/imageAnalysis.js';
 import {
   CONTENT_TYPES, deleteMarketing, generateMarketing, LANGUAGES, listMarketing, PLATFORMS, saveMarketing, STYLES,
@@ -19,7 +20,7 @@ const idParam = (v) => {
 
 // ---------------------------------------------------------------- AI image analyzer
 export const aiRouter = express.Router();
-aiRouter.use(requireAuth);
+aiRouter.use(requireAuth, requirePermission('inventory'));
 
 const photos = multer({
   storage: multer.memoryStorage(),
@@ -53,7 +54,7 @@ aiRouter.post('/analyze-product/:id', asyncHandler(async (req, res) => {
 
 // ---------------------------------------------------------------- marketing agent
 export const marketingRouter = express.Router();
-marketingRouter.use(requireAuth);
+marketingRouter.use(requireAuth, requirePermission('inventory'));
 
 marketingRouter.get('/options', (_req, res) => {
   res.json({

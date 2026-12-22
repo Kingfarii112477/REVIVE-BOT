@@ -1,7 +1,8 @@
 import { many, one, query, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 
-const IMAGES_SUBQUERY = `coalesce((select json_agg(json_build_object('id', i.id, 'url', i.url, 'public_id', i.public_id, 'position', i.position)
+const IMAGES_SUBQUERY = `coalesce((select json_agg(json_build_object('id', i.id, 'url', i.url, 'public_id', i.public_id, 'position', i.position,
+                                                   'angle', i.angle, 'excluded', i.excluded)
                           order by i.position, i.id) from product_images i where i.product_id = p.id), '[]'::json) as images,
   coalesce((select json_agg(json_build_object('id', v.id, 'url', v.url, 'original_url', v.original_url, 'thumbnail_url', v.thumbnail_url,
                           'public_id', v.public_id, 'duration_sec', v.duration_sec, 'bytes', v.bytes, 'position', v.position)
@@ -251,7 +252,7 @@ export function productForAI(p, { audience = 'retail' } = {}) {
       : undefined,
     quantity_in_stock: p.quantity,
     stock_status: p.stock_status,
-    photo_count: (p.images || []).length,
+    photo_count: (p.images || []).filter((i) => !i.excluded).length,
     video_count: (p.videos || []).length,
     key_selling_points: (p.selling_points || []).slice(0, 5),
     short_description: p.content?.short_description || null,
