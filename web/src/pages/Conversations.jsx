@@ -198,7 +198,7 @@ function Bubble({ m, convId }) {
           <span>{dateTime(m.created_at)}</span>
           {out && <span title={m.status}>{STATUS_ICON[m.status]}</span>}
         </div>
-        {m.status === 'failed' && <div className="small" style={{ color: '#fca5a5' }}>Not delivered: {m.error}</div>}
+        {m.status === 'failed' && <div className="small" style={{ color: 'var(--t-bad)' }}>Not delivered: {m.error}</div>}
       </div>
     );
   }
@@ -214,7 +214,7 @@ function Bubble({ m, convId }) {
         <span>{dateTime(m.created_at)}</span>
         {out && <span title={m.status}>{STATUS_ICON[m.status]}</span>}
       </div>
-      {m.status === 'failed' && <div className="small" style={{ color: '#fca5a5' }}>Not delivered: {m.error}</div>}
+      {m.status === 'failed' && <div className="small" style={{ color: 'var(--t-bad)' }}>Not delivered: {m.error}</div>}
     </div>
   );
 }

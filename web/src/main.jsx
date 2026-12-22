@@ -4,6 +4,9 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import './styles.css';
+import { applyTheme } from './lib/theme.js';
+
+applyTheme();
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

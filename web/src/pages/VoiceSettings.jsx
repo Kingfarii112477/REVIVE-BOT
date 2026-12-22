@@ -191,7 +191,7 @@ function LangRow({ lang, test, models, disabled, onTested }) {
         {needsText && <input className="input" placeholder={`Sentence written by a native ${lang.name} speaker`} value={text} onChange={(e) => setText(e.target.value)} />}
         {!needsText && <div className="faint" dir="auto">“{test?.sample_text || lang.sample}”</div>}
         {test?.transcript && <div dir="auto">Heard: “{test.transcript}”</div>}
-        {test?.error && <div style={{ color: '#fca5a5' }}>{test.error}</div>}
+        {test?.error && <div style={{ color: 'var(--t-bad)' }}>{test.error}</div>}
         {audio && <audio controls src={audio} />}
       </div>
       <button className="btn sm" disabled={disabled || busy || (needsText && !text.trim())} onClick={run}>{busy ? 'Testing…' : 'Test voice'}</button>

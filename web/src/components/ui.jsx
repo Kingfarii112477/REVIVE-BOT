@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useTheme } from '../lib/theme.js';
 import { ADVANCE_LABELS, STATUS_LABELS } from '../lib/format.js';
 
 const ToastCtx = createContext(() => {});
@@ -174,4 +175,16 @@ export function SalesBadge({ product }) {
 
 export function Skeleton({ rows = 4 }) {
   return <div className="stack" aria-busy="true">{Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton" />)}</div>;
+}
+
+/** ☀️ Day / 🌙 Night switch. */
+export function ThemeToggle({ className = 'btn sm', compact }) {
+  const [theme, setTheme] = useTheme();
+  const next = theme === 'light' ? 'dark' : 'light';
+  return (
+    <button type="button" className={`${className} theme-toggle`} onClick={(e) => { e.stopPropagation(); setTheme(next); }}
+      aria-label={next === 'light' ? 'Switch to day mode' : 'Switch to night mode'} title={next === 'light' ? 'Day mode' : 'Night mode'}>
+      {next === 'light' ? '☀️' : '🌙'}{compact ? '' : next === 'light' ? ' Day mode' : ' Night mode'}
+    </button>
+  );
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
+import { ThemeToggle } from '../components/ui.jsx';
 
 export default function Login({ onLogin }) {
   const [email, setEmail] = useState('');
@@ -21,6 +22,7 @@ export default function Login({ onLogin }) {
   };
   return (
     <div className="login-wrap">
+      <div style={{ position: 'fixed', top: 14, right: 14 }}><ThemeToggle /></div>
       <form className="card login-card stack" onSubmit={submit}>
         <div className="brand" style={{ padding: 0 }}>
           <div className="brand-mark">R</div>

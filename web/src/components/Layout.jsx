@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApi } from '../lib/hooks.js';
 import { api } from '../lib/api.js';
 import { can } from '../lib/format.js';
+import { ThemeToggle } from './ui.jsx';
 
 // `perm`: shown when the member has any of these permissions (the server enforces them too). `owner`: owner only.
 const NAV = [
@@ -78,14 +79,17 @@ export function Layout({ admin, onLogout }) {
         <div className="sidebar-foot">
           <div className="ellipsis">{admin.name && admin.name !== 'Admin' ? `${admin.name} · ` : ''}{admin.email}</div>
           <div className="faint small">{admin.role === 'owner' ? 'Owner' : admin.role === 'agent' ? 'Chat agent' : 'Manager'}</div>
-          <button className="btn ghost sm" style={{ paddingLeft: 0 }} onClick={logout}>Sign out</button>
+          <div className="row" style={{ marginTop: 6, justifyContent: 'space-between' }}>
+            <button className="btn ghost sm" style={{ paddingLeft: 0 }} onClick={logout}>Sign out</button>
+            <ThemeToggle />
+          </div>
         </div>
       </aside>
       <div className="main">
         <div className="topbar">
           <button className="btn sm" onClick={() => setOpen(true)} aria-label="Open menu">☰</button>
           <div className="brand-name">REVIVE <span>PK</span></div>
-          <span style={{ width: 34 }} />
+          <ThemeToggle compact />
         </div>
         <main className="content">
           <Outlet />
