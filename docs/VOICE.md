@@ -39,39 +39,55 @@ Settings are in *Dashboard → Configuration → Voice agent*. You need the *Voi
 
 - voice is on,
 - the reply is short enough,
-- the language **passed the test** below with the speech model currently in use.
+- the language **passed the test** below with the speech model currently in use,
+- **every number in the reply survived:** before a voice note with a price, size or product ID is sent, it is transcribed once more, and every number must come back exactly. A voice note that says 5900 instead of 5500 is never sent.
 
-Otherwise the customer gets the normal text reply. If generating or sending the voice note fails, the text is sent instead and the failure is logged. Nothing is ever lost.
+Otherwise the customer gets the normal text reply. If generating, checking or sending the voice note fails, the text is sent instead and the reason is logged. Nothing is ever lost.
 
 ## Test voice per language
 
 For each language, **Test voice** does the following:
 
-1. speaks a sentence with your saved voice settings,
+1. speaks a sentence with a size and a price, using your saved voice settings,
 2. turns it into a real WhatsApp voice note (Ogg/Opus),
 3. transcribes it again,
 4. compares the result with the original sentence.
 
-You can play the generated audio in the dashboard. A language is used for voice replies only if this test **passes (≥ 80% match)** with the current speech model. Changing the speech model means testing again.
+You can play the generated audio in the dashboard. A language is used for voice replies only if this test **passes**:
 
-### Provider support: test results (December 2026)
+- at least 80% of the words must match,
+- **all numbers must be exactly the same**.
 
-These are real round-trip tests (speech → voice note → transcription) with `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` and `gemini-3.5-flash-lite`. Google's own language list could not be checked from the build environment, so the app relies on these tests instead of on claims.
+Changing the speech model means testing again. If Gemini's quota is used up or Gemini can't be reached, the test says so and the language keeps its earlier result. It is not marked as failed.
 
-| Language | Understanding customer voice notes | Speaking replies | Recommendation |
+### Provider support: real test results (22 December 2026)
+
+These are real round trips through the app's own code: Gemini speech → Ogg/Opus voice note → Gemini transcription. The models were `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` and `gemini-3.5-flash-lite`. Google's own language list could not be checked from the build environment, so the app relies on these tests instead of on claims.
+
+| Language | Speaking (voice replies) | Understanding customer voice notes | Verdict |
 |---|---|---|---|
-| English | ✅ accurate | ✅ clear | Can be enabled after the dashboard test passes |
-| Urdu (and Roman Urdu speakers) | ✅ accurate, including Urdu mixed with English | ✅ clear | Can be enabled after the dashboard test passes |
-| Persian (Farsi/Dari) | ✅ accurate | ✅ clear | Can be enabled after the dashboard test passes |
-| Hindi | ⚠️ the words are right, but they are usually written in Urdu script and labelled Urdu (spoken Hindi and Urdu are very close) | ⚠️ audio is generated, but the test may not reach 80% because of the script | Customers are still answered correctly; voice replies only if the test passes |
-| Pashto | ⚠️ partial: some words are missed | ⚠️ audio is generated, but the round trip matched only partly | Not recommended for voice replies yet. Have a native speaker listen. |
-| Brahui | ❌ not supported by the provider | ❌ no supported voice | Not available. The dashboard only allows a test with a sentence written by a native speaker. |
+| English | ✅ 100% match, numbers exact | ✅ correct, labelled English | Usable after the dashboard test passes |
+| Urdu | ✅ 100% match, numbers exact | ✅ correct. Urdu mixed with English (*"Mujhe Nike ka size 42 wala shoe chahiye"*) is understood | Usable after the dashboard test passes |
+| Hindi | ✅ 96% match, numbers exact, in Devanagari | ✅ correct | Usable after the dashboard test passes |
+| Persian (Farsi/Dari) | ⚠️ the words were right (98%), but with the lite model the price 5500 was heard as 5900 by two different models. Prices written as words were spoken correctly. | ✅ correct | Fails the test with the lite model because of the number. Test it with the main model; until it passes, Persian customers get text replies. |
+| Pashto | ❌ numbers wrong with both models: size 8 was heard as 10 or lost, and 5500 as 11,500 | ⚠️ partial | **Not usable for voice.** The test and the number check keep it on text. |
+| Brahui | ❌ no supported voice | ❌ not supported by the provider | **Not available.** The dashboard only allows a test with a sentence written by a native speaker. |
 
-The automatic test checks that the speech is **understandable**. It cannot judge how natural the accent sounds, so have a native speaker listen to each sample before you switch voice on.
+**End-to-end check.** A real Urdu/English voice note, *"Mujhe Nike ka size 42 wala shoe chahiye, kya yeh available hai?"*, went through the full app with live Gemini and the inventory database. Only WhatsApp was simulated, because its servers are not reachable from the build environment. The result:
+
+1. The voice note was transcribed correctly (Urdu, mixed with English).
+2. The only Nike in size 42 was found.
+3. Its three real photos were sent in angle order with the PRODUCT SPOTLIGHT caption.
+4. The reply went out as text plus a voice note, after the number check passed.
+
+Sending real voice notes to a phone still needs one manual check on WhatsApp after deployment.
+
+The automatic test checks that the speech is **understandable** and that the numbers are right. It can't judge how natural the accent sounds, so have a native speaker listen to each sample before you switch voice on.
 
 ## Costs and limits
 
-- **Free tier:** Gemini speech models allow only a few requests per minute and about **10 voice notes per day** per model. This is enough for testing, not for customers. When the limit is reached the fallback model is tried, and then the reply goes as text.
+- **Free tier:** Gemini speech models allow only a few requests per minute and about **10 voice notes per day** per model. The limit ran out several times during testing. This is enough for testing, not for customers. When the limit is reached the fallback model is tried, and then the reply goes as text.
+- Each voice reply that contains a number costs one extra transcription request, for the number check.
 - For regular voice replies, enable **billing** on the Gemini API (Google AI Studio → *Billing*). Speech is charged per audio token; check the current price list before enabling.
 - Transcribing incoming voice notes uses the normal chat model, which has a much larger free quota.
 - Sending voice notes on WhatsApp costs the same as text inside the 24-hour window.

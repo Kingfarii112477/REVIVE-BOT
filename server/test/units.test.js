@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeOggOpus, encodeOggOpus, oggOpusDuration, oggPackets, opusInfo, parseWav, pcmRms } from '../src/lib/audio.js';
-import { detectLanguage, normalizeLanguage, speechLanguage, speechText, textSimilarity } from '../src/lib/language.js';
+import { detectLanguage, normalizeLanguage, numbersIn, sameNumbers, speechLanguage, speechText, textSimilarity } from '../src/lib/language.js';
 import {
   provinceForCity, validateAddress, validateMobile, validateName, validatePostalCode, validateProvince,
 } from '../src/lib/pakistan.js';
@@ -18,6 +18,13 @@ describe('language detection', () => {
     assert.equal(detectLanguage('मुझे साइज़ 42 का जूता चाहिए').language, 'hi');
     assert.equal(detectLanguage('زه د 42 نمبر بوټ غواړم').language, 'ps');
     assert.equal(detectLanguage('من یک کفش سایز 42 می‌خواهم').language, 'fa');
+    // English that uses words shared with Roman Urdu ("size", "rupees", "do", "order") stays English (found in a real voice test).
+    for (const en of ['Yes, this pair is available in size 8. The price is 5500 rupees.', 'Do you have Nike in size 42?', 'Hi, I want RV-1023', 'Bhai do you have this?']) {
+      assert.equal(detectLanguage(en).language, 'en', en);
+    }
+    for (const ru of ['Mujhe Nike ka size 42 wala shoe chahiye.', 'Han bhai price kya hai', 'Main ne order kiya tha', 'Mujhe this shoe chahiye in size 42', 'size 42 hai?']) {
+      assert.equal(detectLanguage(ru).language, 'roman_urdu', ru);
+    }
     assert.equal(normalizeLanguage('Farsi'), 'fa');
     assert.equal(normalizeLanguage('roman urdu'), 'roman_urdu');
     assert.equal(speechLanguage('roman_urdu'), 'ur', 'Roman Urdu is spoken as Urdu');
@@ -26,6 +33,15 @@ describe('language detection', () => {
     assert.equal(speechText('*Price:* Rs. 5,500 👟\nhttps://x.y/z'), 'Price: PKR 5500.');
     assert.ok(textSimilarity('جی بالکل، یہ جوتا سائز 8 میں دستیاب ہے', 'جی بالکل یہ جوتا سائز ۸ میں دستیاب ہے') > 0.95, 'Urdu digits and punctuation ignored');
     assert.ok(textSimilarity('size 42 available', 'something else entirely') < 0.5);
+  });
+  test('numbers must survive speech exactly', () => {
+    assert.deepEqual(numbersIn('بله، این کفش در سایز ۸ موجود است. قیمت آن ۵۹۰۰ روپیه است.'), ['8', '5900']);
+    assert.deepEqual(numbersIn('PKR 5,500 · UK 6.5 · साइज़ ८ · ۵٬۵۰۰ · ۶٫۵'), ['5500', '6.5', '8', '5500', '6.5']);
+    assert.ok(sameNumbers('Size 8, PKR 5500', 'سائز ۸، قیمت ۵٬۵۰۰ روپے'));
+    // A real Persian round trip turned 5500 into 5900: the similarity is 98%, but it must not pass.
+    assert.ok(textSimilarity('قیمت آن 5500 روپیه است', 'قیمت آن ۵۹۰۰ روپیه است') > 0.9);
+    assert.ok(!sameNumbers('قیمت آن 5500 روپیه است', 'قیمت آن ۵۹۰۰ روپیه است'));
+    assert.ok(!sameNumbers('size 8, PKR 5500', 'size 8'), 'a missing number fails too');
   });
 });
 

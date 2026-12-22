@@ -42,10 +42,16 @@ export function speechLanguage(code) {
 const PASHTO_ONLY = /[ټډړښږځڅڼۍې]/; // letters used in Pashto but not in Urdu or Persian
 const URDU_ONLY = /[ٹڈڑےںھہ]/; // Urdu letters absent from Persian
 const PERSIAN_WORDS = /(^|\s)(است|این|آن|بله|چه|می|هست|کفش|خیلی|ممنون|سلام علیکم|لطفا|میخواهم|می‌خواهم)(\s|$|[،.؟!])/;
-const ROMAN_URDU_WORDS = new Set(('hai hain hy he ha ka ki ke ko se mein main mai mujhe mujhy muje mjhe chahiye chahye chaiye chahte chahta ' +
-  'kya kia kyun kese kaise kesa kaisa kitne kitna kitni bhai bhi nahi nai nhi han haan ji jee acha accha theek thik apka aapka aap ap ' +
+// Words that only Roman Urdu writers use. Words both groups use ("size", "order", "rupees", "price") and
+// English words that are also Roman Urdu spellings ("do", "he", "main", "is", "to") are not evidence either way.
+const ROMAN_URDU_WORDS = new Set(('hai hain hy ha ka ki ke ko se mein mai mujhe mujhy muje mjhe chahiye chahye chaiye chahiyay chahte chahta ' +
+  'kya kia kyun kese kaise kesa kaisa kitne kitna kitni kitny bhai bhi nahi nai nhi nahin han haan ji jee acha accha theek thik apka aapka aap ap ' +
   'hum ham wala wali wale yeh ye woh wo kar kr karo kro krdo kardo dein den dena raha rahi rhe tha thi kab kahan yahan ' +
-  'paise pese rupay rupees qeemat kimat size saiz joota jota jootay order karna bhejo bhej de do mera meri mere salam assalam').split(' '));
+  'paise pese rupay qeemat kimat saiz joota jota jootay karna krna bhejo bhej mera meri mere salam assalam ' +
+  'ne kiya batao bata btao dikhao dikha lena lene milega sakta sakti skta abhi koi aur pehle').split(' '));
+// Common English words that Roman Urdu writers rarely use.
+const ENGLISH_WORDS = new Set(('the this that these those you your have has what which where when why how much many can could would ' +
+  'will should please want need does did it its an of and for with yes my i we they there any from am was were are hello thanks thank').split(' '));
 
 /**
  * Best-effort language of a piece of customer text, from its script and common words.
@@ -70,9 +76,11 @@ export function detectLanguage(text) {
   }
   if (latin / total > 0.5) {
     const words = t.toLowerCase().match(/[a-z]+/g) || [];
-    const hits = words.filter((w) => ROMAN_URDU_WORDS.has(w)).length;
-    if (hits >= 2 || (words.length <= 3 && hits >= 1)) return { language: 'roman_urdu', confident: hits >= 2 };
-    return { language: 'en', confident: words.length >= 3 };
+    const roman = words.filter((w) => ROMAN_URDU_WORDS.has(w)).length;
+    const english = words.filter((w) => ENGLISH_WORDS.has(w)).length;
+    if (roman >= 2 && roman > english) return { language: 'roman_urdu', confident: true };
+    if (roman >= 1 && english === 0 && words.length <= 3) return { language: 'roman_urdu', confident: false };
+    return { language: 'en', confident: english >= 1 || words.length >= 3 };
   }
   return { language: 'unclear', confident: false };
 }
@@ -83,6 +91,22 @@ const EASTERN_DIGITS = { '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4', 
 
 export function normalizeDigits(s) {
   return String(s || '').replace(/[۰-۹٠-٩०-९]/g, (d) => EASTERN_DIGITS[d] || d);
+}
+
+/**
+ * The numbers in a text (prices, sizes, quantities, product IDs), with Urdu/Persian/Hindi digits and
+ * thousands separators normalised: "PKR ۵٬۵۰۰، سائز 8" → ['5500', '8'].
+ */
+export function numbersIn(text) {
+  return (normalizeDigits(text).replace(/(\d)٫(\d)/g, '$1.$2').match(/\d+(?:[,٬]\d{3})*(?:\.\d+)?/g) || [])
+    .map((n) => n.replace(/[,٬]/g, '').replace(/\.0+$/, ''));
+}
+
+/** True when both texts contain exactly the same numbers (order ignored). */
+export function sameNumbers(a, b) {
+  const x = numbersIn(a).sort();
+  const y = numbersIn(b).sort();
+  return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
 /** Text reduced to comparable letters/digits (for the voice round-trip test). */

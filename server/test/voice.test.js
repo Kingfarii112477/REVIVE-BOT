@@ -113,10 +113,14 @@ describe('voice replies', () => {
   test('Text + Voice: the AI reply is also sent as a WhatsApp voice note (Ogg/Opus) in the tested language', async () => {
     await api('PATCH', '/api/settings', { voice_enabled: true, voice_reply_mode: 'text_voice', voice_gender: 'male', voice_style: 'conversational' });
     await markTested('ur');
-    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY));
+    // Third Gemini call: the generated voice note is transcribed to check the price and size before sending.
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY), stt(URDU_REPLY.replace('5500', '۵۵۰۰')));
     await t.sendWebhook(voiceNote());
 
     assert.equal(t.mocks.gemini.tts.length, 1);
+    const check = t.mocks.gemini.requests.at(-1).body;
+    assert.match(check.systemInstruction.parts[0].text, /The speaker uses Urdu/);
+    assert.equal(check.contents[0].parts[0].inlineData.mimeType, 'audio/ogg');
     const tts = t.mocks.gemini.tts[0].body;
     assert.equal(tts.model, 'gemini-3.8-flash-tts');
     assert.equal(tts.store, false);
@@ -150,7 +154,7 @@ describe('voice replies', () => {
     await api('PATCH', '/api/settings', { voice_enabled: true, voice_reply_mode: 'voice' });
     await markTested('ur');
     t.mocks.gemini.ttsFail.push(429);
-    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY));
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY), stt(URDU_REPLY));
     await t.sendWebhook(voiceNote());
     assert.deepEqual(t.mocks.gemini.tts.map((x) => x.body.model), ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
     assert.equal(lastSent().type, 'audio');
@@ -164,6 +168,26 @@ describe('voice replies', () => {
     assert.deepEqual(rows.map((r) => r.ok), [true, false]);
     const { rows: errs } = await t.pool.query(`select message from error_logs where source = 'voice.reply'`);
     assert.match(errs[0].message, /Resource exhausted/);
+  });
+
+  test('a voice note whose price or size does not come back exactly is never sent; the customer gets the text', async () => {
+    await api('PATCH', '/api/settings', { voice_enabled: true, voice_reply_mode: 'voice' });
+    await markTested('ur');
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY), stt(URDU_REPLY.replace('5500', '5900')));
+    await t.sendWebhook(voiceNote());
+    assert.equal(t.mocks.gemini.tts.length, 1);
+    assert.equal(t.mocks.graph.uploads.length, 0, 'the wrong voice note is not even uploaded');
+    assert.equal(lastSent().type, 'text');
+    assert.equal(lastSent().text.body, URDU_REPLY);
+    const { rows: [a] } = await t.pool.query(`select ok, detail from activity_events where type = 'voice_out'`);
+    assert.equal(a.ok, false);
+    assert.deepEqual([a.detail.reason, a.detail.said, a.detail.heard], ['number_check', ['42', '5500'], ['42', '5900']]);
+
+    // If the check itself cannot run (quota, outage), the voice note is not sent either.
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY));
+    await t.sendWebhook(voiceNote('voice-9'));
+    assert.equal(t.mocks.graph.uploads.length, 0);
+    assert.equal(lastSent().text.body, URDU_REPLY);
   });
 
   test('voice goes out only in languages that passed the provider test; typed messages get text', async () => {
@@ -182,7 +206,7 @@ describe('voice replies', () => {
     assert.equal(t.mocks.gemini.tts.length, 0, 'answers to typed messages stay text ("when the customer sends a voice note")');
 
     await api('PATCH', '/api/settings', { voice_reply_when: 'always' });
-    t.mocks.gemini.script.push(say('Yes, size 42 is available.'));
+    t.mocks.gemini.script.push(say('Yes, size 42 is available.'), stt('Yes, size 42 is available.', 'en'));
     await t.sendWebhook(t.text(C, 'and the price?'));
     assert.equal(t.mocks.gemini.tts.length, 1);
     assert.deepEqual(t.mocks.gemini.tts[0].body.generation_config.speech_config, [{ voice: 'Kore', language: 'en' }]);
@@ -216,13 +240,28 @@ describe('voice settings and language tests', () => {
 
     const brh = await api('POST', '/api/voice/test', { language: 'brh' });
     assert.equal(brh.status, 400, 'no built-in Brahui sentence: a native speaker must write one');
-    t.mocks.gemini.ttsFail.push(500, 500);
+    t.mocks.gemini.ttsFail.push(400);
     const brh2 = await api('POST', '/api/voice/test', { language: 'brh', text: 'Brahui test sentence from a native speaker' });
-    assert.equal(brh2.data.status, 'failed');
+    assert.equal(brh2.data.status, 'failed', 'the provider refused the language');
     assert.match(brh2.data.error, /mock tts failure/);
 
+    // A full quota or an outage says nothing about the language: 503, and no result is stored.
+    t.mocks.gemini.ttsFail.push(429, 429);
+    const quota = await api('POST', '/api/voice/test', { language: 'en' });
+    assert.equal(quota.status, 503);
+    assert.match(quota.data.error, /rate-limiting|limit/);
+    t.mocks.gemini.ttsFail.push(503, 503);
+    assert.equal((await api('POST', '/api/voice/test', { language: 'en' })).status, 503);
+
+    // Persian came back 98% the same in a real test, but 5500 was heard as 5900: that is a failure.
+    t.mocks.gemini.script.push(stt(TEST_SAMPLES.fa.replace('5500', '۵۹۰۰').replace('8', '۸'), 'fa'));
+    const fa = await api('POST', '/api/voice/test', { language: 'fa' });
+    assert.ok(Number(fa.data.similarity) >= 0.9);
+    assert.equal(fa.data.status, 'failed');
+    assert.match(fa.data.error, /numbers changed.*5500.*5900/i);
+
     const v = await api('GET', '/api/voice');
-    assert.deepEqual(Object.keys(v.data.tests).sort(), ['brh', 'ps', 'ur']);
+    assert.deepEqual(Object.keys(v.data.tests).sort(), ['brh', 'fa', 'ps', 'ur'], 'no English row from the failed attempts');
     assert.equal(v.data.tests.ur.status, 'passed');
     assert.deepEqual(v.data.languages.map((l) => l.code), ['en', 'ur', 'hi', 'ps', 'fa', 'brh']);
     assert.ok(v.data.voices.female.includes('Kore') && v.data.voices.male.includes('Charon'));

@@ -13,7 +13,7 @@ import { ExternalApiError, HttpError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { decodeOggOpus, encodeOggOpus, isWav, oggOpusDuration, opusInfo, parseWav, pcmRms, toMono, writeWav } from '../lib/audio.js';
 import {
-  detectLanguage, LANGUAGES, normalizeLanguage, speechLanguage, speechText, textSimilarity, VOICE_LANGUAGES,
+  detectLanguage, LANGUAGES, normalizeLanguage, numbersIn, sameNumbers, speechLanguage, speechText, textSimilarity, VOICE_LANGUAGES,
 } from '../lib/language.js';
 import { logActivity } from './activity.js';
 import { generateJson, isGeminiConfigured } from './gemini.js';
@@ -269,7 +269,15 @@ export async function testLanguage({ language, settings, sampleText, adminId }) 
     row.detected_language = stt.language;
     row.similarity = Math.round(textSimilarity(sample, stt.transcript) * 100) / 100;
     row.status = row.similarity >= 0.8 ? 'passed' : row.similarity >= 0.5 ? 'partial' : 'failed';
+    // Prices and sizes must come back exactly: a voice that says 5900 for 5500 is never used.
+    if (!sameNumbers(sample, stt.transcript)) {
+      row.status = 'failed';
+      row.error = `The numbers changed: the sentence has ${numbersIn(sample).join(', ') || 'none'}, the voice note was heard as ${
+        numbersIn(stt.transcript).join(', ') || 'none'}. Prices and sizes must be spoken exactly, so this language is not used for voice.`;
+    }
   } catch (err) {
+    // A full quota or an unreachable provider says nothing about the language: keep the earlier result.
+    if (providerUnavailable(err)) throw new HttpError(503, unavailableMessage(err));
     row.status = 'failed';
     row.error = err.message.slice(0, 500);
     row.tts_model = row.tts_model || ttsModels(settings)[0];
@@ -287,6 +295,24 @@ export async function testLanguage({ language, settings, sampleText, adminId }) 
       row.detected_language || null, row.duration_sec ?? null, row.error || null, adminId || null],
   );
   return { ...saved, audio_wav_base64: wav ? wav.toString('base64') : null };
+}
+
+/** Rate limits, provider outages, timeouts and missing keys: the test could not run. */
+export function providerUnavailable(err) {
+  const st = Number(err?.status);
+  return st === 0 || st === 429 || st >= 500 || ['AbortError', 'TimeoutError'].includes(err?.name)
+    || /timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(err?.message || '');
+}
+
+function unavailableMessage(err) {
+  const msg = err?.message || '';
+  if (Number(err?.status) === 429) {
+    return /per day|daily/i.test(msg)
+      ? "Gemini's daily speech limit is used up (the free tier allows about 10 voice notes a day per model). Test again tomorrow, or enable billing in Google AI Studio. The language keeps its earlier result."
+      : 'Gemini is rate-limiting speech requests. Wait a minute and test again. The language keeps its earlier result.';
+  }
+  if (Number(err?.status) === 0 && /not configured/i.test(msg)) return 'GEMINI_API_KEY is not configured.';
+  return `Gemini could not be reached (${msg.slice(0, 120)}). Test again later. The language keeps its earlier result.`;
 }
 
 export async function languageTests() {
@@ -328,6 +354,16 @@ export async function sendVoiceNote({ conversation, customer, settings, speech, 
   const started = Date.now();
   try {
     const tts = await synthesize({ text: speech, settings, language });
+    // Prices, sizes and product IDs are checked by listening to the generated voice note before it is sent.
+    if (numbersIn(speech).length) {
+      const check = await transcribe({ buffer: tts.ogg, mimeType: 'audio/ogg', settings, expectLanguage: language });
+      if (!sameNumbers(speech, check.transcript)) {
+        await logActivity({ type: 'voice_out', conversationId: conversation.id, customerId: customer.id, language, ok: false,
+          detail: { reason: 'number_check', said: numbersIn(speech), heard: numbersIn(check.transcript), model: tts.model } });
+        logger.warn('Voice reply not sent: the numbers in the generated speech did not match', { conversationId: conversation.id, language });
+        return { ok: false, reason: 'number_check_failed' };
+      }
+    }
     const mediaId = await whatsapp.uploadMedia(tts.ogg, 'audio/ogg', 'reply.ogg');
     const r = await sendToCustomer({
       conversation, customer, sender, kind: 'audio', text: speech, retries: 1,
