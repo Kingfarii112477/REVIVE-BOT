@@ -19,12 +19,15 @@ export const DEFAULT_SETTINGS = {
   ai_temperature: 0.6,
   ai_extra_instructions: '',
   business_info:
-    'REVIVE PK sells premium imported pre-loved (second-hand) A-grade original footwear and fashion. ' +
-    'Retail single pairs and wholesale bulk stock. Nationwide delivery across Pakistan by courier. ' +
-    'Cash on Delivery (COD) is available subject to courier and location availability. Bank transfer is also accepted.',
+    'REVIVE PK is a Pakistani business that sells premium imported pre-loved (second-hand) footwear. ' +
+    'Every pair is used and is sold in the condition described in our inventory (condition grade and notes). ' +
+    'We sell single pairs to retail customers and bulk stock to wholesale buyers such as shops and resellers. ' +
+    'Customers order on WhatsApp, and we deliver all over Pakistan by courier.',
   delivery_info:
-    'Delivery charges and delivery time depend on the city and courier. Our team confirms them after the order is placed.',
-  bank_details: '',
+    'We deliver all over Pakistan by courier. Every order has a delivery charge that is paid in advance; ' +
+    'the price of the shoes is paid in cash to the rider on delivery (COD). ' +
+    "Delivery time depends on the city and the courier. We don't promise a number of days or a date. " +
+    'When the order is dispatched, the customer gets a WhatsApp update with the courier name, and the tracking number when available.',
   handover_message:
     'Thank you! 🙏 I am connecting you with a REVIVE PK team member. They will reply here shortly.',
   human_mode_auto_reply: '',
@@ -162,10 +165,14 @@ export function invalidateSettings() {
   cache = null;
 }
 
+/** Settings that no longer exist; older dashboards may still send them, so they are accepted and ignored. */
+const RETIRED_KEYS = ['bank_details'];
+
 export function validateSettingsPatch(patch) {
   const clean = {};
   const errors = [];
   for (const [key, value] of Object.entries(patch || {})) {
+    if (RETIRED_KEYS.includes(key)) continue;
     if (!(key in DEFAULT_SETTINGS)) {
       errors.push(`Unknown setting: ${key}`);
       continue;

@@ -183,6 +183,8 @@ describe('TEST_C marketing agent', () => {
     assert.match(prompt, /Facebook post/);
     assert.match(prompt, /Roman Urdu/);
     assert.match(req.systemInstruction.parts[0].text, /https:\/\/wa\.me\/923000000000\?text=Hi%2C%20I%20want%20RV-1/);
+    assert.match(req.systemInstruction.parts[0].text, /delivery charge is paid in advance via \w+; the product price is paid in cash on delivery/);
+    assert.doesNotMatch(req.systemInstruction.parts[0].text, /bank transfer/i, 'only the real payment terms');
 
     const [good, fake] = r.data.variations;
     assert.deepEqual(good.warnings, []);

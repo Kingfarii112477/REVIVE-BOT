@@ -9,6 +9,7 @@ import {
 import { normalizeReference, referenceProblem } from '../src/services/payments.js';
 import { orderedPhotos, sellingPoints, spotlightCaption } from '../src/services/spotlight.js';
 import { toneWav } from './helpers.js';
+import { sizeSystemHint } from '../src/agent/tools.js';
 
 describe('language detection', () => {
   test('scripts and Roman Urdu', () => {
@@ -123,4 +124,18 @@ describe('product spotlight', () => {
     assert.deepEqual(orderedPhotos(imgs).photos.map((i) => i.id), [1, 3, 2, 6]);
     assert.deepEqual(orderedPhotos(imgs, 2), { photos: [imgs[0], imgs[2]], remaining: 2 });
   });
+});
+
+test('a size without UK/EU/US is never called unavailable when our pairs use another system', () => {
+  const items = [{ sizes: ['UK 7'] }, { sizes: ['UK7', 'UK 9'] }];
+  const hint = sizeSystemHint('41', items);
+  assert.match(hint, /size 41 without saying UK, EU or US/);
+  assert.match(hint, /listed in UK sizes \(for example UK 7\)/);
+  assert.match(hint, /Do not say the size is unavailable and never convert/);
+  assert.match(sizeSystemHint('8', [{ sizes: ['EU 42'] }]), /listed in EU sizes/);
+  assert.equal(sizeSystemHint('UK 8', items), null, 'the customer named the system');
+  assert.equal(sizeSystemHint('42', [{ sizes: ['EU 41'] }]), null, 'same system: the size is really not there');
+  assert.equal(sizeSystemHint('10', items), null, 'a UK-looking size against UK stock');
+  assert.equal(sizeSystemHint('41', [{ sizes: ['41', '42'] }]), null, 'stock without a size system');
+  assert.equal(sizeSystemHint('large', items), null);
 });

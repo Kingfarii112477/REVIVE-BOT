@@ -30,6 +30,31 @@ const ORDER_FIELDS = {
   postal_code: { type: 'string', description: 'Optional 5-digit postal code' },
 };
 
+/**
+ * A size such as "41" with no UK/EU/US may be in another system than the one our pairs are listed in ("UK 7").
+ * Returns a note that stops the AI from calling the size unavailable or converting it, or null.
+ */
+export function sizeSystemHint(requested, items) {
+  const req = String(requested || '').trim();
+  if (!req || /^(eu|uk|us)/i.test(req)) return null;
+  const n = Number.parseFloat(req.replace(',', '.'));
+  if (!Number.isFinite(n)) return null;
+  const listed = new Map();
+  for (const p of items) {
+    for (const s of p.sizes || []) {
+      const m = /^\s*(eu|uk|us)(?![a-z])/i.exec(s);
+      if (m && !listed.has(m[1].toUpperCase())) listed.set(m[1].toUpperCase(), s.trim());
+    }
+  }
+  const looksEU = n >= 30;
+  const other = [...listed.keys()].filter((sys) => (looksEU ? sys !== 'EU' : sys === 'EU'));
+  if (!other.length) return null;
+  const examples = other.map((sys) => listed.get(sys)).join(', ');
+  return `The customer said size ${req} without saying UK, EU or US, and our pairs are listed in ${other.join('/')} sizes (for example ${examples}). `
+    + `Do not say the size is unavailable and never convert sizes yourself: tell the customer how our sizes are listed and ask for their size in that system. `
+    + `These real items match everything except the size.`;
+}
+
 /** Gemini function declarations (OpenAPI schema subset). */
 export const TOOL_DECLARATIONS = [
   {
@@ -292,12 +317,13 @@ export async function executeTool(name, args, ctx) {
           if (Object.keys(change).every((k) => filters[k] === undefined || filters[k] === null || filters[k] === '')) continue;
           const alt = await searchProducts({ ...filters, ...change, limit: 4 });
           if (alt.items.length) {
+            const hint = dropped === 'size' ? sizeSystemHint(filters.size, alt.items) : null;
             return {
               results: [],
               total: 0,
               alternatives: alt.items.map(view),
               alternatives_ignore: dropped,
-              note: `Nothing matches exactly. These real items match everything except the ${dropped}. Tell the customer honestly, then offer them.`,
+              note: hint || `Nothing matches exactly. These real items match everything except the ${dropped}. Tell the customer honestly, then offer them.`,
             };
           }
         }

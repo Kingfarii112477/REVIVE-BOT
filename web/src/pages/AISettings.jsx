@@ -1,12 +1,15 @@
+import { Link } from 'react-router-dom';
+import { useCan } from '../lib/admin.js';
 import { useSettings } from '../lib/useSettings.js';
 import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
 // Must match TEXT_MAX.ai_extra_instructions in server/src/services/settings.js.
 const EXTRA_MAX = 20000;
-const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'delivery_info', 'bank_details', 'ai_extra_instructions'];
+const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'delivery_info', 'ai_extra_instructions'];
 
 export default function AISettings() {
   const s = useSettings(KEYS);
+  const canPay = useCan('payment_settings');
   if (!s.loaded) return <Spinner />;
   const d = s.draft;
   const extraLen = (d.ai_extra_instructions || '').length;
@@ -34,14 +37,16 @@ export default function AISettings() {
           <Field label="Delivery information" hint="Do not promise exact dates; describe how delivery works.">
             <textarea className="textarea" rows={3} value={d.delivery_info} onChange={(e) => s.set('delivery_info', e.target.value)} />
           </Field>
-          <Field label="Bank transfer details" hint="Sent automatically after a bank-transfer order is confirmed. Leave empty to have the team share them.">
-            <textarea className="textarea" rows={3} placeholder={'Bank: …\nAccount title: …\nIBAN: …'} value={d.bank_details} onChange={(e) => s.set('bank_details', e.target.value)} />
-          </Field>
+          <div className="alert info">
+            Don't type payment account details in these boxes. The account and the advance delivery charge are set in{' '}
+            {canPay ? <Link to="/settings/payment">Payment settings</Link> : <strong>Payment settings</strong>}, and the system sends them
+            to the customer only after they agree to the payment terms.
+          </div>
           <Field
             label="Extra instructions for the AI"
             hint={
               <span className="spread">
-                <span>e.g. current offers your team has approved, tone preferences, return policy.</span>
+                <span>e.g. tone preferences, your return or exchange policy, answers to common questions.</span>
                 <span className={extraLen > EXTRA_MAX * 0.95 ? 'text-warn' : ''}>{extraLen.toLocaleString()} / {EXTRA_MAX.toLocaleString()}</span>
               </span>
             }

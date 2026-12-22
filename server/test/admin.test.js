@@ -194,6 +194,20 @@ describe('settings & integrations', () => {
     assert.equal((await api('PATCH', '/api/settings', { business_info: 'x'.repeat(4001) })).status, 400);
     await api('PATCH', '/api/settings', { ai_extra_instructions: '' });
   });
+
+  test('the retired bank-details box is ignored, so an older dashboard can still save', async () => {
+    const api = await t.login();
+    const before = await api('GET', '/api/settings');
+    const r = await api('PATCH', '/api/settings', { bank_details: 'Bank: X', delivery_info: 'Courier delivery only.' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal('bank_details' in r.data.settings, false);
+    assert.equal(r.data.settings.delivery_info, 'Courier delivery only.');
+    const { defaults } = before.data;
+    assert.equal('bank_details' in defaults, false);
+    assert.doesNotMatch(defaults.business_info, /bank transfer|original/i, 'no payment method or authenticity claim the workflow does not support');
+    assert.match(defaults.delivery_info, /paid in advance.*cash .*on delivery/i);
+    await api('PATCH', '/api/settings', { delivery_info: before.data.settings.delivery_info });
+  });
 });
 
 describe('public privacy policy', () => {
@@ -206,6 +220,9 @@ describe('public privacy policy', () => {
     assert.match(html, /Privacy Policy/);
     assert.match(html, /id="data-deletion"/);
     assert.match(html, /DELETE MY DATA/);
+    assert.doesNotMatch(html, /bank transfer/i, 'describes the advance payment that is actually used');
+    assert.match(html, /advance delivery-charge payment/);
+    assert.match(html, /voice notes/);
   });
   test('data deletion URL redirects to the deletion section', async () => {
     const r = await fetch(`${t.base}/data-deletion`, { redirect: 'manual' });

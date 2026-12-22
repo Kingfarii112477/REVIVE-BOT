@@ -185,7 +185,7 @@ export async function generateMarketing(input) {
 # Business
 ${settings.business_info}
 Delivery: ${settings.delivery_info}
-Payment: Cash on Delivery (subject to courier/location) and bank transfer.
+Payment: the delivery charge is paid in advance via ${settings.payment_method_name || 'Easypaisa'}; the product price is paid in cash on delivery (COD).
 
 # Rules (never break)
 1. Use ONLY the product facts given. Never invent specifications, sizes, colours, materials, quantities, prices, discounts, offers, delivery times or guarantees.

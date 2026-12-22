@@ -54,7 +54,7 @@ function privacyPage() {
   <ul>
     <li><strong>WhatsApp details:</strong> your WhatsApp phone number and the profile name you have set.</li>
     <li><strong>Messages:</strong> the messages, photos and other media you send us, and our replies.</li>
-    <li><strong>Order details:</strong> your name, phone number, delivery address and city, the items you order, your payment method (cash on delivery or bank transfer) and payment status. If you pay by bank transfer, our team uses the payment screenshot you send to verify the payment.</li>
+    <li><strong>Order details:</strong> your name, phone number, delivery address and city, the items you order and your payment status. Every order needs an advance delivery-charge payment; our team uses the payment screenshot and transaction ID you send to verify it.</li>
     <li><strong>Wholesale enquiries:</strong> business details you share with us, such as your shop name, city and the quantities you are interested in.</li>
     <li><strong>Preferences:</strong> the language you chat in and whether you have opted out of follow-up messages.</li>
   </ul>
@@ -76,7 +76,7 @@ function privacyPage() {
   <p>We share information only with the service providers we need to run our business, and only for the purposes above:</p>
   <ul>
     <li><strong>Meta (WhatsApp Business Platform)</strong>, which delivers messages between you and us.</li>
-    <li><strong>Google (Gemini API)</strong>, which processes the text and photos you send so the assistant can understand them and reply.</li>
+    <li><strong>Google (Gemini API)</strong>, which processes the text, photos and voice notes you send so the assistant can understand them and reply (voice notes are turned into text).</li>
     <li><strong>Supabase</strong>, which hosts our database.</li>
     <li><strong>Cloudinary</strong>, which stores product photos.</li>
     <li><strong>Netlify</strong>, which hosts our server.</li>
