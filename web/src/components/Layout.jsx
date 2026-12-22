@@ -103,7 +103,7 @@ export function Layout({ admin, onLogout }) {
         </div>
         <main className="content">
           {broken.length > 0 && loc.pathname !== '/settings/whatsapp' && (
-            <div className="alert err" style={{ marginBottom: 14 }}>{broken.map((a) => a.name).join(', ')}: messages cannot be sent right now. {can(admin, 'ai_settings') && <NavLink to="/settings/whatsapp"><u>See the reason →</u></NavLink>}</div>
+            <div className="alert err" style={{ marginBottom: 14 }}>{broken.map((a) => `${a.name}: ${a.status === 'blocked' ? 'Meta is refusing some messages' : 'messages cannot be sent right now'}`).join(' · ')}. {can(admin, 'ai_settings') && <NavLink to="/settings/whatsapp"><u>See the reason →</u></NavLink>}</div>
           )}
           {perAccount && <AccountSwitcher />}
           {/* A new account starts with empty pages, so no list of the previous one is left on screen. */}

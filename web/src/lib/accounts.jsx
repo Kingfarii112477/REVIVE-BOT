@@ -44,7 +44,7 @@ export const useAccounts = () => useContext(Ctx);
 const DOT = { connected: 'good', token_expired: 'bad', blocked: 'bad', error: 'bad', rate_limited: 'warn', unreachable: 'warn' };
 export const accountTone = (a) => (!a.enabled ? 'gray' : DOT[a.status] || 'gray');
 export const ACCOUNT_STATUS = {
-  connected: 'Connected', not_connected: 'Not connected', token_expired: 'Token expired', blocked: 'Blocked by Meta',
+  connected: 'Connected', not_connected: 'Not connected', token_expired: 'Token expired', blocked: 'Limited by Meta',
   rate_limited: 'Meta limit reached', unreachable: 'Meta not reachable', error: 'Problem', unchecked: 'Not checked yet',
 };
 
