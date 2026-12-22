@@ -98,7 +98,8 @@ Easypaisa has **no public API** for checking incoming payments, so verification 
 
 | Permission | Allows |
 |---|---|
-| Inventory | Products, photos, videos, CSV import, AI photo tools, marketing |
+| Inventory | Products, photos, videos, CSV import, AI photo tools, marketing content |
+| Marketing | Marketing content and WhatsApp campaigns |
 | Pricing | Setting and changing prices (separate from inventory) |
 | Customers | Chats, customers, handovers and wholesale leads |
 | Orders | Order details, summaries and cancellations of unpaid orders |
@@ -109,7 +110,9 @@ Easypaisa has **no public API** for checking incoming payments, so verification 
 | AI settings | AI, automation and WhatsApp settings and the error log |
 | Analytics | Sales analytics |
 
-- Presets: *Chat agent* (chats, customers and orders) and *Manager* (everything except payment settings). For other jobs, tick only what is needed, e.g. a cashier with only *Verify payments*, or a dispatcher with only *Dispatch*.
+- Roles are starting sets: *Administrator* (everything except payment settings), *Sales Agent* (chats, orders), *Customer Support* (chats), *Inventory Manager* (stock, prices) and *Marketing Manager* (campaigns, analytics).
+- **WhatsApp accounts:** a member can be limited to selected numbers. Chats, customers, orders, payments and figures of other numbers are then hidden and blocked. Products and stock are shared by everyone.
+- For other jobs, tick only what is needed, e.g. a cashier with only *Verify payments*, or a dispatcher with only *Dispatch*.
 - Only the owner manages the team. The owner account cannot be disabled or demoted.
 - Disabling a member signs them out at once.
 - Each member has their own password, stored as a bcrypt hash. Verifications are recorded with the member's name.

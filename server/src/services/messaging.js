@@ -1,6 +1,7 @@
 import { many, one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
-import { whatsapp } from './whatsapp.js';
+import { whatsappFor } from './whatsapp.js';
+import { classifyFailure } from './accounts.js';
 import { within24hWindow } from './customers.js';
 import { onSummaryDelivered } from './orders.js';
 
@@ -61,6 +62,10 @@ export function isRetryableSendError(err) {
 export async function sendToCustomer({
   conversation, customer, sender, kind = 'text', text, imageUrl, videoUrl, buttons, template, audio, metadata = {}, retries = 0,
 }) {
+  // The reply leaves through the number the customer wrote to. A mix-up is a bug: stop before anything is sent.
+  if (!customer.account_id || customer.account_id !== conversation.account_id || customer.id !== conversation.customer_id) {
+    throw new Error(`Refusing to send: conversation ${conversation.id} and customer ${customer.id} belong to different WhatsApp accounts`);
+  }
   const row = await one(
     `insert into messages (conversation_id, customer_id, direction, sender, type, body, media_url, status, metadata)
      values ($1, $2, 'outbound', $3, $4, $5, $6, 'queued', $7) returning *`,
@@ -69,20 +74,21 @@ export async function sendToCustomer({
       customer.id,
       sender,
       kind === 'buttons' ? 'interactive' : kind,
-      kind === 'template' ? `[template:${template.name}] ${(template.params || []).join(' | ')}` : text,
-      imageUrl || videoUrl || null,
+      kind === 'template' ? template.rendered || `[template:${template.name}] ${(template.params || []).join(' | ')}` : text,
+      imageUrl || videoUrl || template?.headerImage || null,
       JSON.stringify({ ...metadata, ...(buttons ? { buttons } : {}), ...(audio ? { voice: audio.voice !== false, ...audio.meta } : {}) }),
     ],
   );
   if (audio?.mediaId) await query('update messages set media_id = $2 where id = $1', [row.id, audio.mediaId]);
   try {
+    const whatsapp = await whatsappFor(customer.account_id);
     let result;
     for (let attempt = 0; ; attempt++) {
       try {
         if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
         else if (kind === 'video') result = await whatsapp.sendVideo(customer.wa_id, videoUrl, text);
         else if (kind === 'buttons') result = await whatsapp.sendButtons(customer.wa_id, text, buttons);
-        else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params);
+        else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params, { headerImage: template.headerImage });
         else if (kind === 'audio') result = await whatsapp.sendAudio(customer.wa_id, audio.mediaId, { voice: audio.voice !== false });
         else result = await whatsapp.sendText(customer.wa_id, text);
         break;
@@ -102,8 +108,8 @@ export async function sendToCustomer({
     return { ...row, status: 'sent', wa_message_id: result.waMessageId, ok: true };
   } catch (err) {
     await query(`update messages set status = 'failed', error = $2 where id = $1`, [row.id, err.message.slice(0, 1000)]);
-    await logger.error('whatsapp.send', err, { conversationId: conversation.id, kind });
-    return { ...row, status: 'failed', error: err.message, ok: false };
+    await logger.error('whatsapp.send', err, { conversationId: conversation.id, accountId: customer.account_id, kind });
+    return { ...row, status: 'failed', error: err.message, ok: false, failure: classifyFailure(err) };
   }
 }
 
@@ -114,7 +120,7 @@ export async function sendToCustomer({
 export async function sendBusinessInitiated({ conversation, customer, sender, text, templateName, templateLanguage, templateParams, metadata }) {
   if (within24hWindow(customer)) {
     const r = await sendToCustomer({ conversation, customer, sender, text, metadata });
-    return { ok: r.ok, via: 'text', reason: r.error };
+    return { ok: r.ok, via: 'text', reason: r.error, failure: r.failure };
   }
   if (templateName) {
     const r = await sendToCustomer({
@@ -125,17 +131,22 @@ export async function sendBusinessInitiated({ conversation, customer, sender, te
       template: { name: templateName, language: templateLanguage, params: templateParams || [] },
       metadata,
     });
-    return { ok: r.ok, via: 'template', reason: r.error };
+    return { ok: r.ok, via: 'template', reason: r.error, failure: r.failure };
   }
   return { ok: false, via: null, reason: 'Outside the 24-hour window and no approved template is configured' };
 }
 
-export async function applyStatusUpdate(status) {
+/** account: the number the status arrived for; a status can only change messages of that account. */
+export async function applyStatusUpdate(status, account) {
   // statuses: sent < delivered < read; failed is terminal. Never downgrade.
   const rank = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
   const next = status.status;
   if (!(next in rank)) return;
-  const msg = await one('select id, status from messages where wa_message_id = $1', [status.id]);
+  const msg = await one(
+    `select m.id, m.status from messages m join conversations c on c.id = m.conversation_id
+      where m.wa_message_id = $1 and c.account_id = $2`,
+    [status.id, account.id],
+  );
   if (!msg) return;
   if (rank[next] <= (rank[msg.status] ?? 0) && next !== 'failed') return;
   const err = status.errors?.[0] ? `${status.errors[0].code}: ${status.errors[0].title || status.errors[0].message || ''}` : null;

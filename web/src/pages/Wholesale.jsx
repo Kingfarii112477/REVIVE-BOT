@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
+import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { dateTime, phone } from '../lib/format.js';
 import { Empty, ErrorBox, PageHead, Spinner, useToast } from '../components/ui.jsx';
@@ -10,7 +11,8 @@ const STATUSES = ['new', 'contacted', 'negotiating', 'won', 'lost'];
 export default function Wholesale() {
   const toast = useToast();
   const [status, setStatus] = useState('');
-  const { data, error, reload } = useApi(`/wholesale-leads${status ? `?status=${status}` : ''}`, { interval: 20000, deps: [status] });
+  const { withAccount } = useAccounts();
+  const { data, error, reload } = useApi(withAccount(`/wholesale-leads${status ? `?status=${status}` : ''}`), { interval: 20000, deps: [status] });
   const update = async (id, patch) => {
     try {
       await api.patch(`/wholesale-leads/${id}`, patch);
@@ -35,7 +37,7 @@ export default function Wholesale() {
             <tbody>
               {data.map((l) => (
                 <tr key={l.id}>
-                  <td><strong>{l.business_name || '—'}</strong><div className="faint small">{dateTime(l.created_at)}</div></td>
+                  <td><strong>{l.business_name || '—'}</strong><div className="faint small">{dateTime(l.created_at)}</div><AccountBadge id={l.account_id} /></td>
                   <td>{l.contact_name || l.customer_name || l.profile_name || '—'}<div className="faint small">{l.contact_number || phone(l.wa_id)}</div></td>
                   <td>{l.city || '—'}</td>
                   <td>{l.approx_quantity ?? '—'}</td>

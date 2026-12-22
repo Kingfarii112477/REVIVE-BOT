@@ -6,7 +6,7 @@ import { logger } from '../lib/logger.js';
 import { generateJson, isGeminiConfigured } from './gemini.js';
 import { searchProducts } from './products.js';
 import { getSettings } from './settings.js';
-import { whatsapp } from './whatsapp.js';
+import { whatsappFor } from './whatsapp.js';
 
 export const PLATFORMS = ['facebook', 'instagram', 'whatsapp'];
 export const CONTENT_TYPES = {
@@ -63,21 +63,25 @@ const VARIATION_SCHEMA = {
   required: ['variations'],
 };
 
-let cachedNumber = null;
-/** Business WhatsApp number for click-to-chat links: the setting, else the Cloud API's display number. */
-export async function businessWhatsAppNumber() {
+const cachedNumbers = new Map(); // account id -> digits
+/**
+ * Number for click-to-chat links: the chosen account's own number, or without a choice the setting,
+ * else account 1.
+ */
+export async function businessWhatsAppNumber(accountId = null) {
   const settings = await getSettings();
   const fromSetting = String(settings.public_whatsapp_number || '').replace(/\D/g, '');
-  if (fromSetting.length >= 10) return fromSetting;
-  if (cachedNumber) return cachedNumber;
+  if (!accountId && fromSetting.length >= 10) return fromSetting;
+  const id = accountId || 1;
+  if (cachedNumbers.has(id)) return cachedNumbers.get(id);
   try {
-    const info = await whatsapp.phoneNumberInfo();
+    const info = await (await whatsappFor(id)).phoneNumberInfo();
     const digits = String(info.display_phone_number || '').replace(/\D/g, '');
-    if (digits.length >= 10) cachedNumber = digits;
+    if (digits.length >= 10) cachedNumbers.set(id, digits);
   } catch (err) {
     logger.warn('marketing.number_lookup_failed', { error: err.message });
   }
-  return cachedNumber;
+  return cachedNumbers.get(id) || null;
 }
 
 export function whatsappLink(number, text) {
@@ -176,7 +180,7 @@ export async function generateMarketing(input) {
   if (type.needsProducts && !input.product_ids.length) throw new HttpError(400, `Choose at least one product for a ${type.label.toLowerCase()}`);
   const products = await loadAdvertisableProducts(input.product_ids, audience);
   const settings = await getSettings();
-  const number = await businessWhatsAppNumber();
+  const number = await businessWhatsAppNumber(input.account_id || null);
   const ask = products.length === 1 ? `Hi, I want ${products[0].sku}` : products.length ? `Hi, I'm interested in ${products.map((p) => p.sku).join(', ')}` : 'Hi REVIVE PK';
   const link = whatsappLink(number, ask);
   const facts = products.map((p) => productFacts(p, { audience, includePrice: input.include_price }));

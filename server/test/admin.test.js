@@ -173,12 +173,13 @@ describe('settings & integrations', () => {
     assert.equal((await api('PATCH', '/api/settings', { nope: 1 })).status, 400);
     const ok = await api('PATCH', '/api/settings', { followup_delay_hours: 4, ai_enabled: false });
     assert.equal(ok.data.settings.followup_delay_hours, 4);
-    const tpl = await api('GET', '/api/integrations/whatsapp/templates');
+    const tpl = await api('GET', '/api/accounts/1/templates');
     assert.equal(tpl.data.templates[0].name, 'followup_v1');
-    const test1 = await api('POST', '/api/integrations/whatsapp/test');
+    const test1 = await api('POST', '/api/accounts/1/check');
     assert.equal(test1.data.phone.verified_name, 'REVIVE PK');
-    const integ = await api('GET', '/api/integrations');
-    assert.equal(integ.data.whatsapp.accessToken.includes('test-wa-token'), false, 'token is masked');
+    const list = await api('GET', '/api/accounts');
+    assert.equal(list.data.accounts[0].source, 'environment');
+    assert.equal(JSON.stringify(list.data).includes('test-wa-token'), false, 'the token never reaches the browser');
   });
 
   test('AI extra instructions allow up to 20000 characters; other texts stay at 4000', async () => {

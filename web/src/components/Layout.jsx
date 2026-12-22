@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApi } from '../lib/hooks.js';
 import { api } from '../lib/api.js';
 import { can } from '../lib/format.js';
+import { AccountSwitcher, useAccounts } from '../lib/accounts.jsx';
 import { ThemeToggle } from './ui.jsx';
 
 // `perm`: shown when the member has any of these permissions (the server enforces them too). `owner`: owner only.
@@ -21,9 +22,11 @@ const NAV = [
   { to: '/inventory/import', label: 'Bulk CSV import', icon: '⬆', perm: ['inventory'] },
   { to: '/media', label: 'Product media library', icon: '🖼️', perm: ['inventory'] },
   { to: '/social', label: 'Social media import', icon: '📲', perm: ['inventory'] },
-  { section: 'AI studio', perm: ['inventory'] },
+  { to: '/stock', label: 'Stock history', icon: '🔁', perm: ['inventory', 'analytics', 'orders'] },
+  { section: 'AI studio', perm: ['inventory', 'marketing'] },
   { to: '/ai/analyzer', label: 'AI image analyzer', icon: '📸', perm: ['inventory'] },
-  { to: '/marketing', label: 'Marketing agent', icon: '📣', perm: ['inventory'] },
+  { to: '/marketing', label: 'Marketing agent', icon: '✍️', perm: ['inventory', 'marketing'] },
+  { to: '/campaigns', label: 'WhatsApp campaigns', icon: '📣', perm: ['marketing'] },
   { section: 'CRM' },
   { to: '/customers', label: 'Customers CRM', icon: '👥', perm: ['customers'] },
   { to: '/analytics', label: 'Sales analytics', icon: '📈', perm: ['analytics'] },
@@ -32,14 +35,21 @@ const NAV = [
   { to: '/settings/voice', label: 'Voice agent', icon: '🎙️', perm: ['voice_settings', 'ai_settings'] },
   { to: '/settings/ai', label: 'AI settings', icon: '✦', perm: ['ai_settings'] },
   { to: '/settings/automation', label: 'Automation', icon: '⚙', perm: ['ai_settings'] },
-  { to: '/settings/whatsapp', label: 'WhatsApp API', icon: '☏', perm: ['ai_settings'] },
+  { to: '/settings/whatsapp', label: 'WhatsApp accounts', icon: '☏', perm: ['ai_settings'] },
   { to: '/team', label: 'Team & permissions', icon: '🔐', owner: true },
 ];
+
+// Pages whose content belongs to one number or another. Products, settings and marketing are the same for all.
+const PER_ACCOUNT = ['/', '/conversations', '/ai-conversations', '/handover', '/orders', '/wholesale', '/customers', '/analytics'];
+const ROLE_LABELS = { owner: 'Super Admin', admin: 'Administrator', agent: 'Sales Agent', support: 'Customer Support', inventory: 'Inventory Manager', marketing: 'Marketing Manager' };
 
 export function Layout({ admin, onLogout }) {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const { data } = useApi('/overview', { interval: 20000, deps: [loc.pathname] });
+  const { accounts, selected } = useAccounts();
+  const broken = accounts.filter((a) => a.configured && a.enabled && ['token_expired', 'blocked', 'error'].includes(a.status));
+  const perAccount = PER_ACCOUNT.some((p) => loc.pathname === p || (p !== '/' && loc.pathname.startsWith(`${p}/`)));
   const counts = {
     attention: data?.conversations?.needs_attention,
     handovers: data?.handovers?.active,
@@ -78,7 +88,7 @@ export function Layout({ admin, onLogout }) {
         </nav>
         <div className="sidebar-foot">
           <div className="ellipsis">{admin.name && admin.name !== 'Admin' ? `${admin.name} · ` : ''}{admin.email}</div>
-          <div className="faint small">{admin.role === 'owner' ? 'Owner' : admin.role === 'agent' ? 'Chat agent' : 'Manager'}</div>
+          <div className="faint small">{ROLE_LABELS[admin.role] || admin.role}</div>
           <div className="row" style={{ marginTop: 6, justifyContent: 'space-between' }}>
             <button className="btn ghost sm" style={{ paddingLeft: 0 }} onClick={logout}>Sign out</button>
             <ThemeToggle />
@@ -92,7 +102,12 @@ export function Layout({ admin, onLogout }) {
           <ThemeToggle compact />
         </div>
         <main className="content">
-          <Outlet />
+          {broken.length > 0 && loc.pathname !== '/settings/whatsapp' && (
+            <div className="alert err" style={{ marginBottom: 14 }}>{broken.map((a) => a.name).join(', ')}: messages cannot be sent right now. {can(admin, 'ai_settings') && <NavLink to="/settings/whatsapp"><u>See the reason →</u></NavLink>}</div>
+          )}
+          {perAccount && <AccountSwitcher />}
+          {/* A new account starts with empty pages, so no list of the previous one is left on screen. */}
+          <Fragment key={perAccount ? selected || 'all' : 'shared'}><Outlet /></Fragment>
         </main>
       </div>
     </div>

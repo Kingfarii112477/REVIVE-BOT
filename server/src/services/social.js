@@ -310,7 +310,7 @@ export async function processPost(post) {
       caption: post.caption ? post.caption.slice(0, 1000) : null,
       from_caption: { price: facts.price !== null, sizes: facts.sizes.length > 0 },
     },
-  });
+  }, { reason: 'social_import', actor: 'social import' });
   for (const ph of photos) {
     const up = await uploadImage(ph.buffer, ph.mimeType, 'social.jpg');
     await addProductImage(product.id, up.url, up.publicId);

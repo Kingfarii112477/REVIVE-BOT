@@ -16,7 +16,10 @@ import { aiRouter, marketingRouter } from './routes/ai.js';
 import { authRouter } from './routes/auth.js';
 import { inventoryRouter } from './routes/inventory.js';
 import { legalRouter } from './routes/legal.js';
+import { accountsRouter, campaignsRouter } from './routes/accounts.js';
 import { socialRouter } from './routes/social.js';
+import { audit } from './services/audit.js';
+import { createBackup } from './services/backup.js';
 import { webhookRouter } from './webhook/router.js';
 import crypto from 'node:crypto';
 
@@ -60,18 +63,24 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   }));
 
   // External cron (e.g. cron-job.org) for free hosts that sleep: runs follow-ups and keeps the app warm.
-  app.post('/api/cron/run', asyncHandler(async (req, res) => {
+  const cronOnly = (req, _res, next) => {
     const given = req.get('x-cron-secret') || '';
     const ok = config.cronSecret && given.length === config.cronSecret.length &&
       crypto.timingSafeEqual(Buffer.from(given), Buffer.from(config.cronSecret));
-    if (!ok) throw new HttpError(401, 'Invalid cron secret');
-    res.json(await runScheduledJobs());
+    next(ok ? undefined : new HttpError(401, 'Invalid cron secret'));
+  };
+  app.post('/api/cron/run', cronOnly, asyncHandler(async (_req, res) => res.json(await runScheduledJobs())));
+  // The daily backup function fetches the encrypted file here and stores it outside the database.
+  app.post('/api/cron/backup', cronOnly, asyncHandler(async (_req, res) => res.type('application/octet-stream').send((await createBackup()).file)));
+  app.post('/api/cron/backup-stored', cronOnly, asyncHandler(async (req, res) => {
+    await audit(null, 'backup_stored', { target: String(req.body?.name || '').slice(0, 40), detail: { bytes: Number(req.body?.bytes) || 0 } });
+    res.json({ ok: true });
   }));
 
   // Public legal pages (Meta requires a privacy policy URL).
   app.use(legalRouter);
 
-  const apiLimiter = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false });
+  const apiLimiter = rateLimit({ windowMs: 60_000, limit: config.apiRateLimit, standardHeaders: 'draft-7', legacyHeaders: false });
   app.use('/api', apiLimiter);
   const aiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: 'Too many AI requests, please wait a minute' } });
@@ -81,6 +90,8 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   app.use('/api/marketing/generate', aiLimiter);
   app.use('/api/marketing', marketingRouter);
   app.use('/api/social', socialRouter);
+  app.use('/api/accounts', accountsRouter);
+  app.use('/api/campaigns', campaignsRouter);
   app.use('/api', adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 

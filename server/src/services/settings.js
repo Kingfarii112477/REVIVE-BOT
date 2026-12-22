@@ -1,5 +1,6 @@
 import { config } from '../config.js';
-import { many, one, query, tx } from '../db/pool.js';
+import { many, one, tx } from '../db/pool.js';
+import { HttpError } from '../lib/errors.js';
 import { VOICE_LANGUAGES } from '../lib/language.js';
 
 export const WELCOME_MESSAGE = `Assalam-o-Alaikum! 👋 Welcome to REVIVE PK ♻️
@@ -71,6 +72,12 @@ export const DEFAULT_SETTINGS = {
   // Payment screenshots are deleted after this many days (their fingerprint is kept to block reuse).
   payment_proof_retention_days: 90,
 
+  // Shared automation for every WhatsApp account.
+  low_stock_alerts: true,
+  vip_enabled: true,
+  vip_min_orders: 3, // confirmed orders (0 = rule off)
+  vip_min_spend: 50000, // rupees (0 = rule off)
+
   // Product photos sent for one product (WhatsApp sends each photo as its own message).
   photo_max_per_product: 10,
 
@@ -126,6 +133,8 @@ const NUMBER_RANGES = {
   bundle_two_pairs_percent: [0, 30],
   bundle_three_pairs_percent: [0, 30],
   min_profit_margin_percent: [10, 90],
+  vip_min_orders: [0, 100],
+  vip_min_spend: [0, 100_000_000],
 };
 
 /** Settings that change what customers are asked to pay, or where. */
@@ -141,7 +150,7 @@ export function settingPermission(key) {
 
 const TYPES = {
   boolean: ['welcome_enabled', 'ai_enabled', 'notify_admin_whatsapp', 'followup_enabled', 'order_update_notifications',
-    'voice_enabled', 'voice_transcribe_incoming', 'bundle_enabled'],
+    'voice_enabled', 'voice_transcribe_incoming', 'bundle_enabled', 'low_stock_alerts', 'vip_enabled'],
   number: Object.keys(NUMBER_RANGES),
   array: ['handover_keywords', 'opt_out_keywords', 'opt_in_keywords'],
 };
@@ -222,11 +231,26 @@ export function validateSettingsPatch(patch) {
   return { clean, errors };
 }
 
-/** Save settings; every real change is recorded in settings_audit (who, when, old and new value). */
-export async function updateSettings(patch, adminId) {
-  const before = await getSettings({ fresh: true });
+/**
+ * Save the shared settings for all accounts. Every real change is recorded in settings_audit (who, when,
+ * old and new value) and as a new version in config_versions.
+ * expectedVersion: the version the editor was looking at; when someone saved in between, nothing is overwritten.
+ */
+export async function updateSettings(patch, adminId, { expectedVersion, note } = {}) {
   const changed = [];
   await tx(async (c) => {
+    // One save at a time, on whichever server instance.
+    await c.query('select pg_advisory_xact_lock(727275)');
+    const before = { ...DEFAULT_SETTINGS };
+    for (const r of (await c.query('select key, value from automation_settings')).rows) if (r.key in DEFAULT_SETTINGS) before[r.key] = r.value;
+    if (expectedVersion !== undefined && expectedVersion !== null) {
+      const { rows } = await c.query(
+        `select v.changed_keys, u.name from config_versions v left join admin_users u on u.id = v.changed_by where v.id > $1`, [expectedVersion]);
+      const clash = rows.filter((v) => v.changed_keys.some((k) => k in patch));
+      if (clash.length) {
+        throw new HttpError(409, `${clash[0].name || 'Someone'} changed ${clash[0].changed_keys.filter((k) => k in patch).join(', ').replace(/_/g, ' ')} while you were editing. Reload the page and make your change again.`);
+      }
+    }
     for (const [key, value] of Object.entries(patch)) {
       await c.query(
         `insert into automation_settings (key, value, updated_by, updated_at) values ($1, $2, $3, now())
@@ -240,12 +264,47 @@ export async function updateSettings(patch, adminId) {
         ]);
       }
     }
+    const versioned = changed.filter((k) => !PAYMENT_KEYS.includes(k));
+    if (versioned.length) {
+      const { rows } = await c.query('select 1 from config_versions limit 1');
+      // The very first save also keeps the state before it, so it can be brought back.
+      if (!rows.length) {
+        await c.query(`insert into config_versions (changed_keys, snapshot, note) values ('{}', $1, 'Before the first recorded change')`, [JSON.stringify(versionable(before))]);
+      }
+      await c.query('insert into config_versions (changed_keys, snapshot, note, changed_by) values ($1, $2, $3, $4)', [
+        versioned, JSON.stringify(versionable({ ...before, ...patch })), note || null, adminId || null,
+      ]);
+    }
   });
   invalidateSettings();
   // A copy (the cached object must not change); `changed` lists the keys whose value changed.
   const after = { ...(await getSettings({ fresh: true })) };
   Object.defineProperty(after, 'changed', { value: changed, enumerable: false });
   return after;
+}
+
+/** Payment details are never part of a version: they change only on the payment page, with the password. */
+const versionable = (settings) => Object.fromEntries(Object.entries(settings).filter(([k]) => k in DEFAULT_SETTINGS && !PAYMENT_KEYS.includes(k)));
+
+export async function currentVersion() {
+  return Number((await one('select coalesce(max(id), 0) as v from config_versions')).v);
+}
+
+export async function listVersions({ limit = 50 } = {}) {
+  return many(
+    `select v.id, v.changed_keys, v.note, v.created_at, u.name as changed_by_name from config_versions v
+       left join admin_users u on u.id = v.changed_by order by v.id desc limit $1`,
+    [Math.min(Number(limit) || 50, 200)],
+  );
+}
+
+/** What bringing back a version would change: [{ key, now, then }]. */
+export async function compareVersion(id) {
+  const v = await one('select * from config_versions where id = $1', [id]);
+  if (!v) throw new HttpError(404, 'Version not found');
+  const now = await getSettings({ fresh: true });
+  const { clean } = validateSettingsPatch(Object.fromEntries(Object.entries(v.snapshot).filter(([k]) => k in DEFAULT_SETTINGS && !PAYMENT_KEYS.includes(k))));
+  return Object.entries(clean).filter(([k, val]) => JSON.stringify(now[k]) !== JSON.stringify(val)).map(([key, then]) => ({ key, now: now[key], then }));
 }
 
 export async function listSettingsAudit({ keys, limit = 50 } = {}) {

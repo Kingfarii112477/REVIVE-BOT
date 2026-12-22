@@ -1,18 +1,24 @@
 import { Link } from 'react-router-dom';
+import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
+import { useCan } from '../lib/admin.js';
+import { AccountComparison } from '../components/AccountComparison.jsx';
 import { num, pkr, timeAgo } from '../lib/format.js';
 import { Empty, ErrorBox, OrderStatus, PageHead, Spinner, Stat } from '../components/ui.jsx';
 import { ColumnChart } from '../components/Charts.jsx';
 
 export default function Overview() {
-  const { data, error } = useApi('/overview', { interval: 15000 });
-  const { data: an } = useApi('/analytics?days=14');
+  const { withAccount, selected, many, byId } = useAccounts();
+  const seeAnalytics = useCan('analytics');
+  const { data, error } = useApi(withAccount('/overview'), { interval: 15000 });
+  const { data: an } = useApi(seeAnalytics ? withAccount('/analytics?days=14') : null);
+  const { data: cmp } = useApi(seeAnalytics && many && !selected ? '/analytics/accounts?days=30' : null);
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Spinner />;
   const { conversations: c, customers: cu, orders: o, wholesale: w, handovers: h } = data;
   return (
     <>
-      <PageHead title="Overview" sub="Your WhatsApp sales operation at a glance." />
+      <PageHead title="Overview" sub={selected ? `Only ${byId(selected)?.name}. Stock is shared by all accounts.` : many ? 'All WhatsApp accounts together.' : 'Your WhatsApp sales operation at a glance.'} />
       {Number(h.active) > 0 && (
         <div className="alert warn" style={{ marginBottom: 14 }}>
           {h.active} conversation{h.active > 1 ? 's' : ''} waiting for a human. <Link to="/handover"><u>Open human takeover →</u></Link>
@@ -30,7 +36,8 @@ export default function Overview() {
         <Stat label="Wholesale leads" value={num(w.total)} sub={`${num(w.new)} new`} />
       </div>
 
-      <div className="grid two" style={{ marginTop: 14 }}>
+      {cmp && <div style={{ marginTop: 14 }}><AccountComparison data={cmp} /></div>}
+      {seeAnalytics && <div className="grid two" style={{ marginTop: 14 }}>
         <div className="card">
           <div className="card-head"><h2>Orders per day</h2><span className="muted small">Last 14 days</span></div>
           {an ? <ColumnChart data={an.daily.map((d) => ({ ...d, label: d.day.slice(5) }))} valueKey="orders" labelKey="label" ariaLabel="Orders per day" /> : <Spinner />}
@@ -39,7 +46,7 @@ export default function Overview() {
           <div className="card-head"><h2>Customer messages per day</h2><span className="muted small">Last 14 days</span></div>
           {an ? <ColumnChart data={an.daily.map((d) => ({ ...d, label: d.day.slice(5) }))} valueKey="inbound_messages" labelKey="label" ariaLabel="Inbound messages per day" /> : <Spinner />}
         </div>
-      </div>
+      </div>}
 
       <div className="grid two" style={{ marginTop: 14 }}>
         <div className="card pad0">
@@ -49,7 +56,7 @@ export default function Overview() {
               <tbody>
                 {data.recentOrders.map((r) => (
                   <tr key={r.id}>
-                    <td className="mono">{r.order_number}</td>
+                    <td className="mono">{r.order_number}<div><AccountBadge id={r.account_id} /></div></td>
                     <td>{r.customer_name}<div className="faint small">{r.city}</div></td>
                     <td>{pkr(r.total)}</td>
                     <td><OrderStatus status={r.status} /></td>

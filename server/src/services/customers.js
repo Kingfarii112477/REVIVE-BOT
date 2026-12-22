@@ -1,17 +1,22 @@
 import { many, one, query } from '../db/pool.js';
+import { accountSql } from './accounts.js';
 
-export async function upsertCustomerAndConversation(waId, profileName) {
+/**
+ * The customer of ONE WhatsApp account. The same phone number writing to another account is another
+ * customer with its own chat: records are never merged.
+ */
+export async function upsertCustomerAndConversation(accountId, waId, profileName) {
   const customer = await one(
-    `insert into customers (wa_id, profile_name, phone) values ($1, $2, $1)
-     on conflict (wa_id) do update set profile_name = coalesce(excluded.profile_name, customers.profile_name)
+    `insert into customers (account_id, wa_id, profile_name, phone) values ($3, $1, $2, $1)
+     on conflict (account_id, wa_id) do update set profile_name = coalesce(excluded.profile_name, customers.profile_name)
      returning *, (xmax = 0) as is_new`,
-    [waId, profileName || null],
+    [waId, profileName || null, accountId],
   );
   const conversation = await one(
-    `insert into conversations (customer_id) values ($1)
+    `insert into conversations (customer_id, account_id) values ($1, $2)
      on conflict (customer_id) do update set customer_id = excluded.customer_id
      returning *, (xmax = 0) as is_new`,
-    [customer.id],
+    [customer.id, accountId],
   );
   return { customer, conversation };
 }
@@ -20,18 +25,19 @@ export async function getCustomer(id) {
   return one('select * from customers where id = $1', [id]);
 }
 
-export async function getCustomerByWaId(waId) {
-  return one('select * from customers where wa_id = $1', [waId]);
-}
-
 const EDITABLE = ['name', 'phone', 'city', 'address', 'customer_type', 'language', 'tags', 'notes', 'opted_out'];
 
 export async function updateCustomer(id, data) {
   const cols = EDITABLE.filter((f) => data[f] !== undefined);
-  if (!cols.length) return getCustomer(id);
+  if (!cols.length && data.marketing_opt_in === undefined) return getCustomer(id);
   const sets = cols.map((c, i) => `${c} = $${i + 2}`);
   if (data.opted_out !== undefined) sets.push(`opted_out_at = case when $${cols.indexOf('opted_out') + 2} then now() else null end`);
-  return one(`update customers set ${sets.join(', ')} where id = $1 returning *`, [id, ...cols.map((c) => data[c])]);
+  const values = [id, ...cols.map((c) => data[c])];
+  if (data.marketing_opt_in !== undefined) {
+    values.push(data.marketing_opt_in);
+    sets.push(`marketing_opt_in_source = $${values.length}`, `marketing_opt_in_at = case when $${values.length}::text is null then null else now() end`);
+  }
+  return one(`update customers set ${sets.join(', ')} where id = $1 returning *`, values);
 }
 
 export async function addCustomerTags(id, tags) {
@@ -43,8 +49,8 @@ export async function addCustomerTags(id, tags) {
   );
 }
 
-export async function listCustomers({ q, type, tag, limit = 50, offset = 0 }) {
-  const where = [];
+export async function listCustomers({ q, type, tag, accounts = null, limit = 50, offset = 0 }) {
+  const where = [accountSql(accounts, 'c.account_id')];
   const params = [];
   const p = (v) => {
     params.push(v);
@@ -60,7 +66,7 @@ export async function listCustomers({ q, type, tag, limit = 50, offset = 0 }) {
                and o.status in ('confirmed','preparing_dispatch','dispatched','in_transit','delivered')) as lifetime_value,
             count(*) over() as total_count
        from customers c left join conversations conv on conv.customer_id = c.id
-       ${where.length ? `where ${where.join(' and ')}` : ''}
+       where ${where.join(' and ')}
        order by coalesce(conv.last_message_at, c.created_at) desc
        limit ${Math.min(Number(limit) || 50, 200)} offset ${Math.max(Number(offset) || 0, 0)}`,
     params,

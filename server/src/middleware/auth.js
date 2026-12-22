@@ -37,10 +37,11 @@ export async function requireAuth(req, _res, next) {
     } catch {
       throw new HttpError(401, 'Session expired, please sign in again');
     }
-    const admin = await one('select id, email, name, role, permissions, active from admin_users where id = $1', [Number(payload.sub)]);
+    const admin = await one('select id, email, name, role, permissions, active, account_ids from admin_users where id = $1', [Number(payload.sub)]);
     if (!admin) throw new HttpError(401, 'Account no longer exists');
     if (!admin.active) throw new HttpError(401, 'This account has been disabled by the owner');
     admin.permissions = effectivePermissions(admin);
+    if (admin.role === 'owner') admin.account_ids = null; // null = every WhatsApp account
     delete admin.active;
     // CSRF defence in addition to SameSite cookies: state-changing calls must carry a custom header,
     // which browsers never attach to cross-site form posts.

@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
+import { AccountBadge, AccountPicker } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { dateTime } from '../lib/format.js';
 import { Badge, Empty, ErrorBox, Field, Modal, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
 
-const PRESETS = {
-  agent: ['customers', 'orders'],
-  admin: ['inventory', 'pricing', 'customers', 'orders', 'approve_payments', 'dispatch', 'voice_settings', 'ai_settings', 'analytics'],
-};
 const SHORT = {
-  inventory: 'Inventory', pricing: 'Pricing', customers: 'Chats & customers', orders: 'Orders', approve_payments: 'Approve payments',
+  marketing: 'Marketing', inventory: 'Inventory', pricing: 'Pricing', customers: 'Chats & customers', orders: 'Orders', approve_payments: 'Approve payments',
   dispatch: 'Dispatch', payment_settings: 'Payment settings', voice_settings: 'Voice settings', ai_settings: 'AI & WhatsApp settings', analytics: 'Analytics',
 };
 
@@ -26,11 +23,12 @@ export default function Team() {
       <div className="card pad0">
         {data.members.length <= 1 ? <Empty icon="👥">Only you so far. Add a team member to share the work.</Empty> : null}
         <div className="table-wrap"><table>
-          <thead><tr><th>Member</th><th>Role</th><th>Permissions</th><th>Last sign-in</th><th /></tr></thead>
+          <thead><tr><th>Member</th><th>Role</th><th>WhatsApp accounts</th><th>Permissions</th><th>Last sign-in</th><th /></tr></thead>
           <tbody>{data.members.map((m) => (
             <tr key={m.id}>
               <td><strong>{m.name || m.email}</strong><div className="faint small">{m.email}</div></td>
-              <td>{m.role === 'owner' ? <Badge tone="violet">Owner</Badge> : <Badge tone={m.role === 'admin' ? 'blue' : 'gray'}>{m.role}</Badge>}{!m.active && <> <Badge tone="bad">Disabled</Badge></>}</td>
+              <td>{m.role === 'owner' ? <Badge tone="violet">{data.roles.owner}</Badge> : <Badge tone={m.role === 'admin' ? 'blue' : 'gray'}>{data.roles[m.role] || m.role}</Badge>}{!m.active && <> <Badge tone="bad">Disabled</Badge></>}</td>
+              <td>{m.account_ids ? <div className="row wrap">{m.account_ids.map((a) => <AccountBadge key={a} id={a} full />)}</div> : <span className="small">All</span>}</td>
               <td className="small">{m.role === 'owner' ? 'Everything' : m.permissions.map((p) => SHORT[p] || p).join(', ')}</td>
               <td className="faint small nowrap">{m.last_login_at ? dateTime(m.last_login_at) : 'never'}</td>
               <td className="right">{m.role !== 'owner' && <button className="btn sm" onClick={() => setEdit(m)}>Edit</button>}</td>
@@ -38,16 +36,16 @@ export default function Team() {
           ))}</tbody>
         </table></div>
       </div>
-      {edit && <MemberModal member={edit} all={data.permissions} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {edit && <MemberModal member={edit} all={data.permissions} roles={data.roles} presets={data.role_defaults} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
     </>
   );
 }
 
-function MemberModal({ member, all, onClose, onSaved }) {
+function MemberModal({ member, all, roles, presets, onClose, onSaved }) {
   const toast = useToast();
   const isNew = !member.id;
   const [f, setF] = useState({
-    name: member.name || '', email: member.email || '', role: member.role || 'agent', permissions: member.permissions || PRESETS.agent,
+    name: member.name || '', email: member.email || '', role: member.role || 'agent', permissions: member.permissions || presets.agent, account_ids: member.account_ids || null,
     password: '', active: member.active ?? true,
   });
   const [busy, setBusy] = useState(false);
@@ -56,10 +54,10 @@ function MemberModal({ member, all, onClose, onSaved }) {
     setBusy(true);
     try {
       if (isNew) {
-        await api.post('/team', { name: f.name, email: f.email, role: f.role, permissions: f.permissions, password: f.password });
+        await api.post('/team', { name: f.name, email: f.email, role: f.role, permissions: f.permissions, account_ids: f.account_ids, password: f.password });
         toast(`${f.name} added. Share the password with them privately.`);
       } else {
-        const body = { name: f.name, role: f.role, permissions: f.permissions, ...extra };
+        const body = { name: f.name, role: f.role, permissions: f.permissions, account_ids: f.account_ids, ...extra };
         if (f.password) body.password = f.password;
         await api.patch(`/team/${member.id}`, body);
         toast(extra.active === false ? `${f.name} can no longer sign in` : extra.active ? `${f.name} can sign in again` : 'Saved');
@@ -71,7 +69,7 @@ function MemberModal({ member, all, onClose, onSaved }) {
       setBusy(false);
     }
   };
-  const valid = f.name.trim().length >= 2 && f.permissions.length > 0 && (isNew ? /\S+@\S+\.\S+/.test(f.email) && f.password.length >= 10 : !f.password || f.password.length >= 10);
+  const valid = f.name.trim().length >= 2 && f.permissions.length > 0 && (!f.account_ids || f.account_ids.length > 0) && (isNew ? /\S+@\S+\.\S+/.test(f.email) && f.password.length >= 10 : !f.password || f.password.length >= 10);
   return (
     <Modal title={isNew ? 'Add team member' : `Edit ${member.name || member.email}`} onClose={onClose}
       footer={<>
@@ -87,8 +85,13 @@ function MemberModal({ member, all, onClose, onSaved }) {
           <Field label="Email (sign-in)"><input className="input" type="email" disabled={!isNew} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         </div>
         <Field label="Role" hint="A starting set of permissions; adjust below.">
-          <Segmented value={f.role} onChange={(role) => setF({ ...f, role, permissions: PRESETS[role] })}
-            options={[{ value: 'agent', label: 'Chat agent' }, { value: 'admin', label: 'Manager' }]} />
+          <select className="select" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value, permissions: presets[e.target.value] })}>
+            {Object.entries(roles).filter(([r]) => r !== 'owner').map(([r, l]) => <option key={r} value={r}>{l}</option>)}
+          </select>
+        </Field>
+        <Field label="WhatsApp accounts" hint="Chats, customers and orders of other accounts stay hidden. Products and stock are shared by everyone.">
+          <Segmented value={Boolean(f.account_ids)} onChange={(some) => setF({ ...f, account_ids: some ? [] : null })} options={[{ value: false, label: 'All accounts' }, { value: true, label: 'Only selected' }]} />
+          {f.account_ids && <div style={{ marginTop: 8 }}><AccountPicker value={f.account_ids} onChange={(account_ids) => setF({ ...f, account_ids })} /></div>}
         </Field>
         <Field label="Permissions">
           <div className="perm-grid">

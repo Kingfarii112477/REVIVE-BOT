@@ -54,7 +54,7 @@ aiRouter.post('/analyze-product/:id', asyncHandler(async (req, res) => {
 
 // ---------------------------------------------------------------- marketing agent
 export const marketingRouter = express.Router();
-marketingRouter.use(requireAuth, requirePermission('inventory'));
+marketingRouter.use(requireAuth, requirePermission('inventory', 'marketing'));
 
 marketingRouter.get('/options', (_req, res) => {
   res.json({
@@ -74,6 +74,7 @@ const generateBody = z.object({
   audience: z.enum(['retail', 'wholesale', 'general']).default('retail'),
   variations: z.coerce.number().int().min(1).max(3).default(2),
   include_price: z.boolean().default(true),
+  account_id: z.coerce.number().int().min(1).max(5).nullish(), // whose number goes in the WhatsApp link
   instructions: z.string().trim().max(1000).optional(),
 });
 

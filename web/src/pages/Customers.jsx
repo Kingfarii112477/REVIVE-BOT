@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
+import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { customerName, dateTime, phone, pkr, timeAgo } from '../lib/format.js';
 import { Badge, Empty, ErrorBox, Field, Modal, ModeBadge, OrderStatus, PageHead, Spinner, Switch, useToast } from '../components/ui.jsx';
 
 export default function Customers() {
   const [f, setF] = useState({ q: '', type: '', tag: '' });
-  const { data, error, reload } = useApi(`/customers${qs(f)}`, { deps: [f.q, f.type, f.tag] });
+  const { withAccount } = useAccounts();
+  const { data, error, reload } = useApi(withAccount(`/customers${qs(f)}`), { deps: [f.q, f.type, f.tag] });
   const [open, setOpen] = useState(null);
   return (
     <>
@@ -28,7 +30,7 @@ export default function Customers() {
             <tbody>
               {data.items.map((c) => (
                 <tr key={c.id} className="click" onClick={() => setOpen(c.id)}>
-                  <td><strong>{customerName(c)}</strong><div className="faint small">{phone(c.wa_id)}</div></td>
+                  <td><strong>{customerName(c)}</strong><div className="faint small">{phone(c.wa_id)}</div><AccountBadge id={c.account_id} /></td>
                   <td><Badge tone={c.customer_type === 'wholesale' ? 'violet' : c.customer_type === 'retail' ? 'blue' : 'gray'} plain>{c.customer_type}</Badge>{c.opted_out && <> <Badge tone="bad" plain>opted out</Badge></>}</td>
                   <td>{c.city || '—'}</td>
                   <td>{c.tags.slice(0, 4).map((t) => <span key={t} className="tag">{t}</span>)}</td>
@@ -59,6 +61,7 @@ function CustomerModal({ id, onClose }) {
       await api.patch(`/customers/${id}`, {
         name: c.name || null, city: c.city || null, address: c.address || null, customer_type: c.customer_type,
         notes: c.notes || null, tags: c.tags, opted_out: c.opted_out,
+        ...(Boolean(c.marketing_opt_in_at) !== Boolean(data.customer.marketing_opt_in_at) || c.consent_note !== undefined ? { marketing_opt_in: c.marketing_opt_in_at ? c.consent_note?.trim() || data.customer.marketing_opt_in_source : null } : {}),
       });
       toast('Customer saved');
       setEdit(null);
@@ -69,9 +72,10 @@ function CustomerModal({ id, onClose }) {
   };
   return (
     <Modal title={customerName(data.customer)} onClose={onClose} wide
-      footer={<>{data.conversation && <Link className="btn" to={`/conversations/${data.conversation.id}`}>Open chat</Link>}<button className="btn primary" disabled={!edit} onClick={save}>Save</button></>}>
+      footer={<>{data.conversation && <Link className="btn" to={`/conversations/${data.conversation.id}`}>Open chat</Link>}<button className="btn primary" disabled={!edit || (c.marketing_opt_in_at && (c.consent_note ?? c.marketing_opt_in_source ?? '').trim().length < 3)} onClick={save}>Save</button></>}>
       <div className="row wrap" style={{ marginBottom: 12 }}>
         <span className="mono">{phone(data.customer.wa_id)}</span>
+        <AccountBadge id={data.customer.account_id} full />
         {data.conversation && <ModeBadge mode={data.conversation.mode} />}
         <span className="faint small">Customer since {dateTime(data.customer.created_at)}</span>
       </div>
@@ -84,6 +88,10 @@ function CustomerModal({ id, onClose }) {
           </select>
         </Field>
         <Field label="Follow-up messages"><Switch checked={!c.opted_out} onChange={(v) => set('opted_out', !v)} label={c.opted_out ? 'Opted out' : 'Allowed'} /></Field>
+        <Field label="Agreed to receive offers" full hint={c.marketing_opt_in_at ? null : 'Needed for WhatsApp campaigns. A customer who writes START is marked automatically.'}>
+          <Switch checked={Boolean(c.marketing_opt_in_at)} onChange={(v) => setEdit({ ...c, marketing_opt_in_at: v ? new Date().toISOString() : null })} label={c.marketing_opt_in_at ? 'Yes' : 'No'} />
+          {c.marketing_opt_in_at && <input className="input" style={{ marginTop: 6 }} placeholder="How did they agree? e.g. asked in chat" value={c.consent_note ?? c.marketing_opt_in_source ?? ''} onChange={(e) => set('consent_note', e.target.value)} />}
+        </Field>
         <Field label="Address" full><input className="input" value={c.address || ''} onChange={(e) => set('address', e.target.value)} /></Field>
         <Field label="Tags (comma separated)" full>
           <input className="input" value={c.tags.join(', ')} onChange={(e) => set('tags', e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))} />

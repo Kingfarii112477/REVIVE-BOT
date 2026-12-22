@@ -1,5 +1,6 @@
 import { pool } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
+import { labelStock } from './stock.js';
 import { channelFlags, nextSku, PRODUCT_FIELDS, salesCategoryOf, searchProducts } from './products.js';
 import { productPatchSchema, productSchema } from './productSchema.js';
 
@@ -362,7 +363,7 @@ function insertSql(data) {
  * Import up to 250 rows in one transaction. Each row runs inside a savepoint, so one bad row
  * fails alone and the rest still import. Returns { results, summary }.
  */
-export async function importRows(rows, { mapping, mode = 'skip', defaultSalesCategory = 'both' } = {}) {
+export async function importRows(rows, { mapping, mode = 'skip', defaultSalesCategory = 'both', actor = null } = {}) {
   if (!Array.isArray(rows) || !rows.length) throw new HttpError(400, 'No rows to import');
   if (rows.length > 250) throw new HttpError(400, 'Send at most 250 rows per request');
   const checks = await validateImport(rows, { mapping, mode, defaultSalesCategory });
@@ -370,6 +371,7 @@ export async function importRows(rows, { mapping, mode = 'skip', defaultSalesCat
   const client = await pool.connect();
   try {
     await client.query('begin');
+    await labelStock(client, { reason: 'import', actor });
     for (const check of checks) {
       const n = normalizeRecord(rows[check.row], { mapping, defaultSalesCategory });
       if (check.status === 'invalid' || check.status === 'duplicate') {

@@ -210,11 +210,11 @@ describe('TEST_G import validation and safe deletes', () => {
     const { rows: prods } = await t.pool.query('select id, sku from products order by id');
     const ids = prods.map((p) => Number(p.id));
     // Give the first product an order so it must be kept.
-    const { rows: [c] } = await t.pool.query(`insert into customers (wa_id) values ('923001112233') returning id`);
-    const { rows: [conv] } = await t.pool.query('insert into conversations (customer_id) values ($1) returning id', [c.id]);
+    const { rows: [c] } = await t.pool.query(`insert into customers (account_id, wa_id) values (1, '923001112233') returning id`);
+    const { rows: [conv] } = await t.pool.query('insert into conversations (customer_id, account_id) values ($1, 1) returning id', [c.id]);
     const { rows: [o] } = await t.pool.query(
-      `insert into orders (order_number, customer_id, conversation_id, customer_name, phone, address, city, payment_method, subtotal, total)
-       values ('RV-ORD-1', $1, $2, 'Ali', '923001112233', 'Street 1', 'Lahore', 'cod', 3001, 3001) returning id`, [c.id, conv.id]);
+      `insert into orders (account_id, order_number, customer_id, conversation_id, customer_name, phone, address, city, payment_method, subtotal, total)
+       values (1, 'RV-ORD-1', $1, $2, 'Ali', '923001112233', 'Street 1', 'Lahore', 'cod', 3001, 3001) returning id`, [c.id, conv.id]);
     await t.pool.query(`insert into order_items (order_id, product_id, sku, product_name, unit_price, quantity, line_total)
        values ($1, $2, 'IMP-1', 'Imported Shoe 1', 3001, 1, 3001)`, [o.id, ids[0]]);
 

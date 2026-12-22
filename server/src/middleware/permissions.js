@@ -5,9 +5,10 @@
 import { HttpError } from '../lib/errors.js';
 
 export const PERMISSIONS = {
-  inventory: 'Manage inventory: products, photos, videos, CSV import, AI photo tools, marketing',
+  inventory: 'Manage inventory: products, stock, photos, videos, CSV import, AI photo tools, marketing content',
   pricing: 'Set and change prices',
   customers: 'Chats, customers, handovers and wholesale leads',
+  marketing: 'Marketing content and WhatsApp campaigns',
   orders: 'Manage orders: details, summaries, cancellations',
   approve_payments: 'Verify or reject advance payments',
   dispatch: 'Dispatch, courier, tracking and delivery status',
@@ -22,6 +23,18 @@ export const PERMISSION_KEYS = Object.keys(PERMISSIONS);
 export const ROLE_DEFAULTS = {
   admin: PERMISSION_KEYS.filter((p) => p !== 'payment_settings'),
   agent: ['customers', 'orders'],
+  support: ['customers'],
+  inventory: ['inventory', 'pricing'],
+  marketing: ['marketing', 'analytics'],
+};
+
+export const ROLES = {
+  owner: 'Super Admin',
+  admin: 'Administrator',
+  agent: 'Sales Agent',
+  support: 'Customer Support',
+  inventory: 'Inventory Manager',
+  marketing: 'Marketing Manager',
 };
 
 export function effectivePermissions(admin) {
@@ -45,7 +58,7 @@ export function requirePermission(...perms) {
 
 export function requireOwner(req, _res, next) {
   if (req.admin?.role === 'owner') return next();
-  return next(new HttpError(403, 'Only the owner can manage the team'));
+  return next(new HttpError(403, 'Only the owner can do this'));
 }
 
 export function assertPermission(admin, perm, what) {

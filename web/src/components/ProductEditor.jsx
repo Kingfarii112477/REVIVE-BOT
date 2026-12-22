@@ -36,6 +36,7 @@ export function ProductEditor({ initial, onClose, startTab }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [p, setP] = useState(() => toForm(initial));
+  const [stockSeen, setStockSeen] = useState(initial.quantity);
   const [tab, setTab] = useState(startTab || 'details');
   const [busy, setBusy] = useState('');
   const [changed, setChanged] = useState(false);
@@ -49,7 +50,10 @@ export function ProductEditor({ initial, onClose, startTab }) {
   const isNew = !p.id;
   const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
   const setContent = (k, v) => setP((x) => ({ ...x, content: { ...x.content, [k]: v } }));
-  const fromServer = (saved) => setP((x) => ({ ...toForm(saved), content: saved.content || x.content }));
+  const fromServer = (saved) => {
+    setStockSeen(saved.quantity);
+    setP((x) => ({ ...toForm(saved), content: saved.content || x.content }));
+  };
 
   const save = async ({ publish = false } = {}) => {
     setBusy(publish ? 'publish' : 'save');
@@ -68,6 +72,9 @@ export function ProductEditor({ initial, onClose, startTab }) {
         content: Object.fromEntries(Object.entries(p.content || {}).map(([k, v]) => [k, typeof v === 'string' ? textOrNull(v) : v])),
         ...(p.ai_analysis && p.ai_analysis !== initial.ai_analysis ? { ai_analysis: p.ai_analysis } : {}),
       };
+      // Leave the stock alone unless it was edited here, and tell the server which number was on screen.
+      if (!isNew && Number(p.quantity) === Number(stockSeen)) delete body.quantity;
+      else if (!isNew) body.quantity_was = stockSeen;
       let saved = isNew ? await api.post('/products', body) : await api.patch(`/products/${p.id}`, body);
       setChanged(true);
       if (publish) {

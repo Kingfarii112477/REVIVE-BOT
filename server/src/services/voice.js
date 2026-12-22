@@ -19,7 +19,7 @@ import { logActivity } from './activity.js';
 import { generateJson, isGeminiConfigured } from './gemini.js';
 import { sendToCustomer } from './messaging.js';
 import { DEFAULT_VOICE } from './settings.js';
-import { whatsapp } from './whatsapp.js';
+import { whatsappFor } from './whatsapp.js';
 
 export const VOICE_LIMITS = { short: 350, medium: 700 }; // characters of speech per reply
 const MAX_INBOUND_BYTES = 16 * 1024 * 1024;
@@ -219,7 +219,7 @@ export async function transcribe({ buffer, mimeType, settings, expectLanguage })
 export async function transcribeInbound({ message, settings, conversation, customer }) {
   let info;
   try {
-    const media = await whatsapp.downloadMedia(message.media_id, { maxBytes: MAX_INBOUND_BYTES });
+    const media = await (await whatsappFor(customer.account_id)).downloadMedia(message.media_id, { maxBytes: MAX_INBOUND_BYTES });
     const t = await transcribe({ buffer: media.buffer, mimeType: message.metadata?.mime_type || media.mimeType, settings });
     info = { transcribed: true, language: t.language, mixed: t.mixed, confidence: t.confidence, model: t.model, duration_sec: t.durationSec };
     await query(`update messages set body = $2, metadata = metadata || $3::jsonb where id = $1`, [
@@ -364,7 +364,7 @@ export async function sendVoiceNote({ conversation, customer, settings, speech, 
         return { ok: false, reason: 'number_check_failed' };
       }
     }
-    const mediaId = await whatsapp.uploadMedia(tts.ogg, 'audio/ogg', 'reply.ogg');
+    const mediaId = await (await whatsappFor(customer.account_id)).uploadMedia(tts.ogg, 'audio/ogg', 'reply.ogg');
     const r = await sendToCustomer({
       conversation, customer, sender, kind: 'audio', text: speech, retries: 1,
       audio: { mediaId, voice: true, meta: { tts_model: tts.model, voice_name: tts.voice, language, duration_sec: Math.round(tts.durationSec * 10) / 10 } },

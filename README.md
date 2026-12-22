@@ -12,6 +12,8 @@ Customers chat on WhatsApp in English, Urdu or Roman Urdu. The AI agent:
 - captures wholesale leads,
 - hands the chat to your team whenever a human is needed.
 
+Up to **five WhatsApp numbers** share this one agent, catalogue and stock. Each number keeps its own customers, chats and orders.
+
 You manage everything from a mobile-friendly admin dashboard.
 
 Everything uses **official APIs** (Meta WhatsApp Cloud API, Google Gemini) and **free tiers** (Supabase Postgres, Netlify or Render, Cloudinary).
@@ -23,6 +25,8 @@ There is no WhatsApp Web scraping or QR-code automation.
 
 | Area | Features |
 |---|---|
+| **Five accounts** | Connect up to five numbers (also from different business accounts or Meta apps), each with its own encrypted token and health status. Replies always leave from the number the customer wrote to. A problem on one number does not stop the others. All/one account filter on every sales page, account comparison, team access per account. See [Five WhatsApp accounts](docs/MULTI_WHATSAPP.md). |
+| **Campaigns** | Approved templates to customers who agreed, from the number each of them knows, with a preview, per-account delivery log, pause/stop, STOP on all numbers and protection against sending twice. |
 | **WhatsApp** | Webhook with challenge verification and `X-Hub-Signature-256` signature checks. Covers text, photos, interactive buttons, locations and voice notes. Marks messages read. Tracks sent/delivered/read/failed. De-duplicates Meta's retries. |
 | **AI agent** | Gemini function calling with 15 tools: product search and details, photos and videos, photo matching, customer details, order items, payment terms, payment reference, order summary, confirm, cancel, order status, wholesale lead and human handover. Bursts of messages get one combined reply. The AI can see photos customers send. |
 | **Guardrails** | Prices, sizes and stock come only from the database. Each workflow step is checked by the server and backed by database constraints. Payment details, summaries and confirmations are fixed server texts. Only a team member can verify a payment, and never from a screenshot alone. Stock is reserved only when the customer approves, so it is never oversold. |
@@ -106,12 +110,13 @@ To receive real WhatsApp messages on your laptop you need a public HTTPS URL, e.
 4. **[Inventory, AI & marketing](docs/INVENTORY_AI.md)**: CSV columns, the photo analyzer, the marketing agent and product videos.
 5. **[Orders, payments & team](docs/ORDERS_PAYMENTS.md)**: the order workflow, verifying payments, payment settings and permissions.
 6. **[Voice agent](docs/VOICE.md)**: voice notes, voice replies, language test results, costs and alternatives.
-7. **[Social media import](docs/SOCIAL_IMPORT.md)**: connecting Facebook and Instagram, how posts become draft products, and publishing them.
+7. **[Five WhatsApp accounts](docs/MULTI_WHATSAPP.md)**: how it works, connecting a number step by step, campaigns, costs and limits.
+8. **[Social media import](docs/SOCIAL_IMPORT.md)**: connecting Facebook and Instagram, how posts become draft products, and publishing them.
 
 ## Environment variables
 
 All are documented in [`.env.example`](.env.example). Required to boot: `DATABASE_URL` and `JWT_SECRET`. In production, a missing `META_APP_SECRET` or `WHATSAPP_VERIFY_TOKEN` is logged as a warning and the webhook stays closed until they are set.
-Each integration reports its status on **Dashboard → WhatsApp API**. When something is missing, nothing pretends to work:
+Each integration reports its status on **Dashboard → WhatsApp accounts**. When something is missing, nothing pretends to work:
 
 - Without WhatsApp credentials, outgoing messages are stored as *failed* with the reason.
 - Without a Gemini key, chats are handed to a human instead of getting an answer.

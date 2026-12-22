@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { keepAlive } from '../lib/runtime.js';
+import { listAccounts } from '../services/accounts.js';
 import { handleWebhookPayload, whenIdle } from './processor.js';
 import { verifyMetaSignature } from './signature.js';
 
@@ -21,13 +22,23 @@ webhookRouter.get('/whatsapp', limiter, (req, res) => {
   return res.sendStatus(403);
 });
 
-webhookRouter.post('/whatsapp', limiter, express.raw({ type: '*/*', limit: '2mb' }), (req, res) => {
-  if (!config.whatsapp.appSecret) {
+webhookRouter.post('/whatsapp', limiter, express.raw({ type: '*/*', limit: '2mb' }), async (req, res) => {
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+  let secrets;
+  try {
+    // Most numbers share one Meta app; a number of another app is saved with its own app secret.
+    secrets = [...new Set([config.whatsapp.appSecret, ...(await listAccounts()).map((a) => a.app_secret)].filter(Boolean))];
+  } catch (err) {
+    logger.error('webhook.accounts', err);
+    return res.sendStatus(503); // Meta tries again later
+  }
+  if (!secrets.length) {
     logger.warn('Webhook rejected: META_APP_SECRET is not configured');
     return res.sendStatus(503);
   }
-  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
-  if (!verifyMetaSignature(raw, req.get('x-hub-signature-256'), config.whatsapp.appSecret)) {
+  const signature = req.get('x-hub-signature-256');
+  const signedWith = secrets.find((s) => verifyMetaSignature(raw, signature, s));
+  if (!signedWith) {
     logger.warn('Webhook rejected: invalid signature');
     return res.sendStatus(401);
   }
@@ -40,7 +51,7 @@ webhookRouter.post('/whatsapp', limiter, express.raw({ type: '*/*', limit: '2mb'
   // Acknowledge immediately; Meta retries if we take too long. Duplicates are de-duplicated by message id.
   res.sendStatus(200);
   keepAlive(
-    handleWebhookPayload(payload)
+    handleWebhookPayload(payload, { signedWith })
       .catch((err) => logger.error('webhook.process', err))
       .then(() => whenIdle()),
   );

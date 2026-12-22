@@ -6,7 +6,9 @@ import {
   validateWhatsApp,
 } from '../lib/pakistan.js';
 import { normalizePhone } from '../lib/phone.js';
+import { accountSql } from './accounts.js';
 import { bundleOffer } from './bundles.js';
+import { returnStock, takeStock } from './stock.js';
 
 /**
  * Order workflow (payment_method 'cod_advance'):
@@ -221,9 +223,9 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
       const advance = Number(settings.advance_delivery_charge);
       const r = await c.query(
         `insert into orders (customer_id, conversation_id, status, order_type, payment_method, advance_amount, delivery_charge, created_by,
-                             subtotal, cod_amount, total)
-         values ($1, $2, 'new_inquiry', $3, 'cod_advance', $4, $4, $5, 0, 0, $4) returning *`,
-        [customer.id, conversation.id, orderType, advance, createdBy],
+                             subtotal, cod_amount, total, account_id)
+         values ($1, $2, 'new_inquiry', $3, 'cod_advance', $4, $4, $5, 0, 0, $4, $6) returning *`,
+        [customer.id, conversation.id, orderType, advance, createdBy, conversation.account_id],
       );
       order = r.rows[0];
       created = true;
@@ -446,14 +448,8 @@ export async function approveOrder(orderId, { version, channel, by = 'customer' 
     if (order.payment_method === 'cod_advance' && (pay.rows[0]?.status !== 'verified' || order.payment_status !== 'paid')) {
       throw new OrderError('The advance payment has not been verified', 'payment_not_verified');
     }
-    const items = await c.query('select * from order_items where order_id = $1', [orderId]);
-    for (const it of items.rows) {
-      const r = await c.query(
-        'update products set quantity = quantity - $2 where id = $1 and quantity >= $2 and active returning quantity',
-        [it.product_id, it.quantity],
-      );
-      if (!r.rowCount) throw new OrderError(`${it.sku} (${it.product_name}) is no longer in stock`, 'out_of_stock');
-    }
+    const gone = await takeStock(c, order, by);
+    if (gone) throw new OrderError(`${gone.sku} (${gone.product_name}) is no longer in stock`, 'out_of_stock');
     await setStatus(c, order, 'confirmed', by, `Approved by the customer (${channel})`,
       ', stock_deducted = true, approved_at = now(), approval_channel = $3', [channel]);
   });
@@ -491,21 +487,12 @@ export async function changeOrderStatus(orderId, toStatus, { by, note, courier, 
     }
     let deducted = order.stock_deducted;
     if (toStatus === 'confirmed' && !deducted) {
-      const items = await c.query('select * from order_items where order_id = $1', [orderId]);
-      for (const it of items.rows) {
-        const r = await c.query(
-          'update products set quantity = quantity - $2 where id = $1 and quantity >= $2 and active returning quantity',
-          [it.product_id, it.quantity],
-        );
-        if (!r.rowCount) throw new OrderError(`${it.sku} (${it.product_name}) is no longer in stock`, 'out_of_stock');
-      }
+      const gone = await takeStock(c, order, by || 'admin');
+      if (gone) throw new OrderError(`${gone.sku} (${gone.product_name}) is no longer in stock`, 'out_of_stock');
       deducted = true;
     }
     if ((toStatus === 'cancelled' || toStatus === 'returned') && deducted) {
-      const items = await c.query('select * from order_items where order_id = $1', [orderId]);
-      for (const it of items.rows) {
-        if (it.product_id) await c.query('update products set quantity = quantity + $2 where id = $1', [it.product_id, it.quantity]);
-      }
+      await returnStock(c, order, toStatus === 'returned' ? 'order_returned' : 'order_cancelled', by || 'admin');
       deducted = false;
     }
     await setStatus(c, order, toStatus, by || 'admin', note,
@@ -604,8 +591,8 @@ export async function updateOrderDetails(orderId, data) {
   return getOrder(orderId);
 }
 
-export async function listOrders({ status, statuses, q, customerId, limit = 50, offset = 0 }) {
-  const where = [];
+export async function listOrders({ status, statuses, q, customerId, accounts = null, limit = 50, offset = 0 }) {
+  const where = [accountSql(accounts, 'o.account_id')];
   const params = [];
   const p = (v) => {
     params.push(v);
@@ -626,15 +613,15 @@ export async function listOrders({ status, statuses, q, customerId, limit = 50, 
             c.wa_id, c.profile_name,
             count(*) over() as total_count
        from orders o left join payments pay on pay.order_id = o.id left join customers c on c.id = o.customer_id
-       ${where.length ? `where ${where.join(' and ')}` : ''}
+       where ${where.join(' and ')}
       order by o.created_at desc limit ${Math.min(Number(limit) || 50, 200)} offset ${Math.max(Number(offset) || 0, 0)}`,
     params,
   );
   return { items: rows.map(({ total_count, ...r }) => r), total: rows[0]?.total_count ?? 0 };
 }
 
-export async function orderCounts() {
-  const rows = await many('select status, count(*)::int as count from orders group by status');
+export async function orderCounts({ accounts = null } = {}) {
+  const rows = await many(`select status, count(*)::int as count from orders where ${accountSql(accounts, 'account_id')} group by status`);
   return Object.fromEntries(rows.map((r) => [r.status, r.count]));
 }
 

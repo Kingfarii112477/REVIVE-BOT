@@ -1,4 +1,5 @@
 import { many, one, query } from '../db/pool.js';
+import { accountSql } from './accounts.js';
 import { notifyAdmin } from './notifications.js';
 
 export async function activateHandover({ conversation, customer, reason, category = 'other', triggeredBy }) {
@@ -29,11 +30,11 @@ export async function resolveHandover(conversationId, adminId) {
   return one(`update conversations set mode = 'ai', needs_attention = false where id = $1 returning *`, [conversationId]);
 }
 
-export async function listHandovers(status = 'active') {
+export async function listHandovers(status = 'active', { accounts = null } = {}) {
   return many(
-    `select h.*, c.name, c.profile_name, c.wa_id, conv.summary, conv.last_message_at
+    `select h.*, c.account_id, c.name, c.profile_name, c.wa_id, conv.summary, conv.last_message_at
        from human_handover h join customers c on c.id = h.customer_id join conversations conv on conv.id = h.conversation_id
-      where ($1::text is null or h.status = $1) order by h.created_at desc limit 200`,
+      where ($1::text is null or h.status = $1) and ${accountSql(accounts, 'c.account_id')} order by h.created_at desc limit 200`,
     [status || null],
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
+import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { useCan } from '../lib/admin.js';
 import { dateTime, ORDER_GROUPS, phone, pkr, STATUS_LABELS } from '../lib/format.js';
@@ -10,10 +11,11 @@ import {
 
 export default function Orders() {
   const [f, setF] = useState({ group: 'open', q: '' });
+  const { withAccount } = useAccounts();
   const canPay = useCan('approve_payments');
-  const { data, error, reload } = useApi(`/orders${qs(f)}`, { interval: 15000, deps: [f.group, f.q] });
-  const { data: counts, reload: reloadCounts } = useApi('/orders/counts', { interval: 15000 });
-  const { data: queue } = useApi(canPay ? '/orders/payment-queue' : null, { interval: 15000 });
+  const { data, error, reload } = useApi(withAccount(`/orders${qs(f)}`), { interval: 15000, deps: [f.group, f.q] });
+  const { data: counts, reload: reloadCounts } = useApi(withAccount('/orders/counts'), { interval: 15000 });
+  const { data: queue } = useApi(canPay ? withAccount('/orders/payment-queue') : null, { interval: 15000 });
   const [open, setOpen] = useState(null);
   return (
     <>
@@ -42,7 +44,7 @@ export default function Orders() {
           <div className="order-cards">
             {data.items.map((o) => (
               <button key={o.id} className="o-card" onClick={() => setOpen(o.id)}>
-                <div className="spread"><strong className="mono">{o.order_number}</strong><OrderStatus status={o.status} /></div>
+                <div className="spread"><span className="row"><strong className="mono">{o.order_number}</strong><AccountBadge id={o.account_id} /></span><OrderStatus status={o.status} /></div>
                 <div>{o.customer_name || o.profile_name || phone(o.wa_id)} <span className="faint small">{o.city || ''}</span></div>
                 <div className="small muted">{(o.items || []).map((i) => `${i.sku}${i.size ? ` (${i.size})` : ''} ×${i.quantity}`).join(', ') || 'No product yet'}</div>
                 <div className="spread small">
@@ -58,7 +60,7 @@ export default function Orders() {
             <tbody>
               {data.items.map((o) => (
                 <tr key={o.id} className="click" onClick={() => setOpen(o.id)}>
-                  <td className="mono">{o.order_number}<div className="faint small">{o.order_type}</div></td>
+                  <td className="mono">{o.order_number}<div className="faint small">{o.order_type}</div><AccountBadge id={o.account_id} /></td>
                   <td>{o.customer_name || o.profile_name || phone(o.wa_id)}<div className="faint small">{[o.city, phone(o.phone || o.wa_id)].filter(Boolean).join(' · ')}</div></td>
                   <td className="small">{(o.items || []).map((i) => `${i.sku}${i.size ? ` (${i.size})` : ''} ×${i.quantity}`).join(', ') || '—'}</td>
                   <td className="nowrap">{pkr(o.subtotal)}</td>
@@ -145,6 +147,7 @@ function OrderModal({ id, onClose }) {
 
   return (
     <Modal wide title={`Order ${o.order_number}`} onClose={onClose}>
+      <div style={{ marginBottom: 10 }}><AccountBadge id={o.account_id} full /></div>
       <div className="row wrap" style={{ marginBottom: 10 }}>
         <OrderStatus status={o.status} />
         {o.payment ? <AdvanceStatus status={o.payment.status} /> : <PaymentStatus status={o.payment_status} />}

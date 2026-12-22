@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
+import { useAdmin } from '../lib/admin.js';
+import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { customerName, dateTime, LANGUAGE_NAMES, phone, pkr, timeAgo } from '../lib/format.js';
-import { Badge, Empty, ErrorBox, ModeBadge, OrderStatus, PageHead, Spinner, useToast } from '../components/ui.jsx';
+import { Badge, Empty, ErrorBox, ModeBadge, OrderStatus, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
 
 const STATUS_ICON = { queued: '🕓', sent: '✓', delivered: '✓✓', read: '✓✓', failed: '⚠', received: '' };
 
 export default function Conversations() {
   const { id } = useParams();
-  const [filter, setFilter] = useState({ mode: '', q: '' });
-  const { data: list, error } = useApi(`/conversations${qs(filter)}`, { interval: 6000, deps: [filter.mode, filter.q] });
+  const { withAccount } = useAccounts();
+  const [filter, setFilter] = useState({ mode: '', q: '', unread: '', assigned: '' });
+  const [inMessages, setInMessages] = useState(false);
+  const words = filter.q.trim();
+  const { data: list, error } = useApi(withAccount(`/conversations${qs(inMessages ? { ...filter, q: '' } : filter)}`), { interval: 6000, deps: [JSON.stringify(filter)] });
+  const { data: found } = useApi(inMessages && words.length >= 2 ? withAccount(`/messages/search${qs({ q: words })}`) : null, { deps: [words] });
   return (
     <>
       <PageHead title="Live WhatsApp conversations" sub="Every customer chat. The AI answers automatically unless a human takes over." />
@@ -18,14 +24,23 @@ export default function Conversations() {
       <div className={`card pad0 chat-layout with-side ${id ? 'has-active' : ''}`}>
         <div className="chat-list">
           <div style={{ padding: 10, borderBottom: '1px solid var(--line)' }} className="stack">
-            <input className="input" placeholder="Search name or number…" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
-            <div className="row">
+            <input className="input" aria-label="Search" placeholder={inMessages ? 'Search in messages…' : 'Search name or number…'} value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+            <Segmented size="sm" value={inMessages} onChange={setInMessages} options={[{ value: false, label: 'Customers' }, { value: true, label: 'Messages' }]} />
+            <div className="row wrap">
               {[['', 'All'], ['ai', 'AI'], ['human', 'Human']].map(([v, l]) => (
                 <button key={v} className={`btn sm ${filter.mode === v ? 'primary' : ''}`} onClick={() => setFilter({ ...filter, mode: v })}>{l}</button>
               ))}
+              <button className={`btn sm ${filter.unread ? 'primary' : ''}`} aria-pressed={Boolean(filter.unread)} onClick={() => setFilter({ ...filter, unread: filter.unread ? '' : 'true' })}>Unread</button>
+              <button className={`btn sm ${filter.assigned === 'me' ? 'primary' : ''}`} aria-pressed={filter.assigned === 'me'} onClick={() => setFilter({ ...filter, assigned: filter.assigned === 'me' ? '' : 'me' })}>Mine</button>
             </div>
           </div>
-          {!list ? <Spinner /> : list.length === 0 ? <Empty icon="💬">No conversations yet. They appear when customers message your WhatsApp number.</Empty> :
+          {inMessages && words.length >= 2 ? (!found ? <Spinner /> : !found.length ? <Empty icon="🔎">No message contains “{words}”.</Empty> : found.map((m) => (
+            <Link key={m.id} to={`/conversations/${m.conversation_id}`} className="chat-item">
+              <div className="spread"><strong className="ellipsis">{customerName(m)}</strong><span className="faint small nowrap">{timeAgo(m.created_at)}</span></div>
+              <div className="small muted clamp-2">{m.direction === 'outbound' ? '↪ ' : ''}{m.body}</div>
+              <AccountBadge id={m.account_id} />
+            </Link>
+          ))) : !list ? <Spinner /> : list.length === 0 ? <Empty icon="💬">No conversations yet. They appear when customers message your WhatsApp number.</Empty> :
             list.map((c) => (
               <Link key={c.id} to={`/conversations/${c.id}`} className={`chat-item ${String(c.id) === id ? 'active' : ''}`}>
                 <div className="row">
@@ -39,10 +54,12 @@ export default function Conversations() {
                       <span className="muted small ellipsis">{c.last_message ? `${c.last_message.direction === 'outbound' ? '↪ ' : ''}${c.last_message.body || `[${c.last_message.type}]`}` : '—'}</span>
                       {c.unread_count > 0 && <span className="unread">{c.unread_count}</span>}
                     </div>
-                    <div className="row" style={{ marginTop: 4 }}>
+                    <div className="row wrap" style={{ marginTop: 4, gap: 5 }}>
+                      <AccountBadge id={c.account_id} />
                       <ModeBadge mode={c.mode} />
                       {c.needs_attention && <Badge tone="warn">Needs attention</Badge>}
                       {c.intent && <Badge tone="violet" plain>{c.intent}</Badge>}
+                      {c.assigned_name && <span className="faint small">→ {c.assigned_name}</span>}
                     </div>
                   </div>
                 </div>
@@ -70,7 +87,8 @@ function ChatPane({ id }) {
 
   if (error) return <div className="chat-pane"><ErrorBox error={error} /></div>;
   if (!data) return <div className="chat-pane"><Spinner /></div>;
-  const { conversation: conv, customer, messages, orders, within24h, handover } = data;
+  const { conversation: conv, customer, messages, orders, within24h, handover, account, notes, assignments } = data;
+  const canSend = account.configured && account.enabled;
 
   const act = async (fn, ok) => {
     setBusy(true);
@@ -96,7 +114,7 @@ function ChatPane({ id }) {
           <button className="btn sm ghost" onClick={() => nav('/conversations')} aria-label="Back">←</button>
           <div className="avatar">{customerName(customer).replace('+', '').slice(0, 1).toUpperCase()}</div>
           <div className="grow">
-            <strong>{customerName(customer)}</strong>
+            <div className="row wrap"><strong>{customerName(customer)}</strong><AccountBadge id={account.id} full /></div>
             <div className="faint small">{phone(customer.wa_id)} · {within24h ? '🟢 24h window open' : '⚪ 24h window closed (templates only)'}</div>
           </div>
           <ModeBadge mode={conv.mode} />
@@ -115,23 +133,25 @@ function ChatPane({ id }) {
           {messages.map((m) => <Bubble key={m.id} m={m} convId={id} />)}
           <div ref={end} />
         </div>
+        {!canSend && <div className="alert err" style={{ margin: 10 }}>{account.name} is {account.enabled ? 'not connected' : 'switched off'}. Replies to this customer can only leave from this number.</div>}
         <div className="composer">
           {within24h ? (
             <>
-              <textarea className="textarea grow" rows={1} placeholder={conv.mode === 'ai' ? 'Reply as team (AI stays on)…' : 'Type a reply…'}
+              <textarea className="textarea grow" rows={1} placeholder={conv.mode === 'ai' ? `Reply from ${account.name} (AI stays on)…` : `Reply from ${account.name}…`}
                 value={text} onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); send(); } }} />
-              <button className="btn primary" disabled={busy || !text.trim()} onClick={send}>Send</button>
+              <button className="btn primary" disabled={busy || !canSend || !text.trim()} onClick={send}>Send</button>
             </>
           ) : (
             <div className="spread grow">
               <span className="muted small">The customer has not messaged in 24 hours. WhatsApp only allows approved templates now.</span>
-              <button className="btn" onClick={() => setShowTpl(true)}>Send template</button>
+              <button className="btn" disabled={!canSend} onClick={() => setShowTpl(true)}>Send template</button>
             </div>
           )}
         </div>
       </div>
       <aside className="side-info stack">
+        <Assign conv={conv} accountId={account.id} history={assignments} onDone={reload} />
         <div>
           <h3>Customer</h3>
           <dl className="kv" style={{ marginTop: 8 }}>
@@ -159,9 +179,77 @@ function ChatPane({ id }) {
             </div>
           )) : <p className="faint small">No orders.</p>}
         </div>
+        <Recommend id={id} onPick={(line) => setText((x) => (x ? `${x}\n${line}` : line))} />
+        <Notes id={id} notes={notes} onDone={reload} />
       </aside>
-      {showTpl && <TemplateModal id={id} onClose={() => setShowTpl(false)} onSent={() => { setShowTpl(false); reload(); }} />}
+      {showTpl && <TemplateModal id={id} account={account} onClose={() => setShowTpl(false)} onSent={() => { setShowTpl(false); reload(); }} />}
     </>
+  );
+}
+
+function Assign({ conv, accountId, history, onDone }) {
+  const toast = useToast();
+  const { data: people } = useApi(`/conversations/assignees?account_id=${accountId}`);
+  const change = async (e) => {
+    try {
+      await api.post(`/conversations/${conv.id}/assign`, { admin_id: Number(e.target.value) || null });
+      onDone();
+    } catch (err) { toast(err.message, 'err'); }
+  };
+  return (
+    <div>
+      <h3>Assigned to</h3>
+      <select className="select" style={{ marginTop: 8, width: '100%' }} aria-label="Assigned to" value={conv.assigned_to || ''} onChange={change}>
+        <option value="">Nobody</option>
+        {conv.assigned_to && !people?.some((p) => p.id === conv.assigned_to) && <option value={conv.assigned_to}>{conv.assigned_name}</option>}
+        {people?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      {history.length > 0 && (
+        <details className="small faint" style={{ marginTop: 6 }}><summary>History</summary>
+          {history.map((h) => <div key={h.id}>{dateTime(h.created_at)}: {h.assigned_name || 'nobody'} (by {h.assigned_by_name || '—'})</div>)}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Notes({ id, notes, onDone }) {
+  const toast = useToast();
+  const me = useAdmin();
+  const [text, setText] = useState('');
+  const run = async (fn) => { try { await fn(); onDone(); } catch (e) { toast(e.message, 'err'); } };
+  return (
+    <div>
+      <h3>Internal notes</h3>
+      <p className="faint small" style={{ margin: '2px 0 8px' }}>Only your team sees these.</p>
+      <textarea className="textarea" rows={2} placeholder="Write a note…" value={text} onChange={(e) => setText(e.target.value)} />
+      {text.trim() && <button className="btn sm" style={{ marginTop: 6 }} onClick={() => run(async () => { await api.post(`/conversations/${id}/notes`, { body: text }); setText(''); })}>Save note</button>}
+      {notes.map((n) => (
+        <div key={n.id} className="note">
+          <div style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>
+          <div className="spread faint small"><span>{n.author_name} · {dateTime(n.created_at)}</span>
+            {(n.author_id === me.id || me.role === 'owner') && <button className="btn ghost sm" aria-label="Delete note" onClick={() => window.confirm('Delete this note?') && run(() => api.del(`/conversations/${id}/notes/${n.id}`))}>✕</button>}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Recommend({ id, onPick }) {
+  const { data } = useApi(`/conversations/${id}/recommendations`, { deps: [id] });
+  if (!data?.items.length) return null;
+  const why = [data.based_on.size && `size ${data.based_on.size}`, data.based_on.brand].filter(Boolean).join(', ');
+  return (
+    <div>
+      <h3>Suggested products</h3>
+      <p className="faint small" style={{ margin: '2px 0 8px' }}>{why ? `In stock, looking at ${why}` : 'In stock now'}. Tap to add to your reply.</p>
+      {data.items.map((p) => (
+        <button key={p.id} type="button" className="rec" onClick={() => onPick(`${p.name} (${p.sku})${p.sizes?.length ? `, size ${p.sizes.join(', ')}` : ''}${p.price ? `: ${pkr(p.price)}` : ''}`)}>
+          {p.image ? <img src={p.image} alt="" loading="lazy" /> : <span className="rec-ph">👟</span>}
+          <span className="grow"><span className="ellipsis" style={{ display: 'block' }}>{p.name}</span><span className="faint small">{p.sku} · {p.sizes?.join(', ') || 'no size'} · {pkr(p.price)}</span></span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -219,9 +307,9 @@ function Bubble({ m, convId }) {
   );
 }
 
-function TemplateModal({ id, onClose, onSent }) {
+function TemplateModal({ id, account, onClose, onSent }) {
   const toast = useToast();
-  const { data } = useApi('/integrations/whatsapp/templates');
+  const { data } = useApi(`/accounts/${account.id}/templates`);
   const [name, setName] = useState('');
   const [lang, setLang] = useState('en');
   const [params, setParams] = useState('');
@@ -241,7 +329,7 @@ function TemplateModal({ id, onClose, onSent }) {
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
-        <div className="modal-head"><h2>Send approved template</h2><button className="btn ghost sm" onClick={onClose}>✕</button></div>
+        <div className="modal-head"><h2>Send template from {account.name}</h2><button className="btn ghost sm" onClick={onClose}>✕</button></div>
         <div className="modal-body stack">
           {data && !data.ok && <div className="alert warn">{data.error}</div>}
           <div className="field"><label>Template</label>

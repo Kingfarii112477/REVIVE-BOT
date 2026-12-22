@@ -39,7 +39,7 @@ Meta renames menu items from time to time. If a label below differs, look for th
 1. Choose any long random string as `WHATSAPP_VERIFY_TOKEN`. If you deploy with `render.yaml`, Render generates one; copy it from the Render dashboard.
 2. Deploy, or restart the app with all the variables above.
 3. In the Meta app: **WhatsApp → Configuration → Webhook → Edit**
-   - **Callback URL:** `https://YOUR-APP-URL/webhook/whatsapp` (copy it from *Dashboard → WhatsApp API*)
+   - **Callback URL:** `https://YOUR-APP-URL/webhook/whatsapp` (copy it from *Dashboard → WhatsApp accounts*)
    - **Verify token:** the same `WHATSAPP_VERIFY_TOKEN`
    - Click **Verify and save**. Meta calls your server and expects the challenge back.
 4. Under **Webhook fields**, **Subscribe** to `messages`.
@@ -84,16 +84,18 @@ The dashboard can also send any approved template manually from a chat (**Send t
 
 ## Pricing note
 
-Replies to customers inside the 24-hour customer-service window are free on the Cloud API. Template messages, such as marketing or
-utility messages outside the window, are charged per Meta's current rate card for Pakistan. Check the latest pricing at
-<https://developers.facebook.com/docs/whatsapp/pricing>.
+Replies inside the 24-hour window are **no longer free without limit**. See [costs and limits](MULTI_WHATSAPP.md#costs-and-limits).
+
+## More numbers
+
+This guide sets up account 1. For numbers 2 to 5 see [Five WhatsApp accounts](MULTI_WHATSAPP.md#connecting-a-number).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | "Verify and save" fails | The app must be reachable over HTTPS. `WHATSAPP_VERIFY_TOKEN` must match exactly. On Render free, open the URL once to wake it before verifying. |
-| Messages arrive, no reply | Check *Dashboard → WhatsApp API → Recent errors*. Usually the token has expired, the phone number ID is wrong, or the Gemini key is missing. |
+| Messages arrive, no reply | Check *Dashboard → WhatsApp accounts → Recent errors*. Usually the token has expired, the phone number ID is wrong, or the Gemini key is missing. |
 | `131047 Re-engagement message` | Outside the 24h window: configure an approved template. |
 | `131030 Recipient not in allowed list` | With the test number, add the recipient on API Setup. |
 | Webhook returns 401 | `META_APP_SECRET` is wrong, or belongs to a different app. |

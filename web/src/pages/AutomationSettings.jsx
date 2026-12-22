@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ConfigHistory } from '../components/ConfigHistory.jsx';
 import { useSettings } from '../lib/useSettings.js';
 import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
@@ -5,18 +7,22 @@ const KEYS = [
   'welcome_enabled', 'welcome_message', 'handover_message', 'human_mode_auto_reply', 'handover_keywords', 'opt_out_keywords', 'owner_reply_pause_hours',
   'followup_enabled', 'followup_delay_hours', 'followup_max_count', 'followup_message', 'followup_template_name', 'followup_template_language',
   'order_update_notifications', 'order_update_template_name', 'order_update_template_language', 'admin_whatsapp_number', 'notify_admin_whatsapp',
+  'low_stock_alerts', 'vip_enabled', 'vip_min_orders', 'vip_min_spend',
 ];
 const list = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 export default function AutomationSettings() {
   const s = useSettings(KEYS);
+  const [history, setHistory] = useState(false);
   if (!s.loaded) return <Spinner />;
   const d = s.draft;
   return (
     <>
-      <PageHead title="Automation settings" sub="Welcome messages, handover, follow-ups and notifications.">
+      <PageHead title="Automation settings" sub="Set once, used by all WhatsApp accounts. Every message still leaves from the number the customer wrote to.">
+        <button className="btn" onClick={() => setHistory(true)}>Change history</button>
         <button className="btn primary" disabled={!s.dirty || s.saving} onClick={s.save}>{s.saving ? 'Saving…' : 'Save changes'}</button>
       </PageHead>
+      {history && <ConfigHistory onClose={() => setHistory(false)} />}
       <div className="stack">
         <div className="card stack">
           <h2>Welcome message</h2>
@@ -60,6 +66,18 @@ export default function AutomationSettings() {
             <Field label="Template language"><input className="input mono" value={d.followup_template_language} onChange={(e) => s.set('followup_template_language', e.target.value.trim())} /></Field>
           </div>
           <p className="faint small">Opted-out customers and chats in human mode never receive follow-ups.</p>
+        </div>
+
+        <div className="card stack">
+          <h2>Stock and VIP customers</h2>
+          <Switch checked={d.low_stock_alerts} onChange={(v) => s.set('low_stock_alerts', v)} label="Tell the team when a product runs low or sells out" />
+          <Switch checked={d.vip_enabled} onChange={(v) => s.set('vip_enabled', v)} label="Tag good customers as VIP automatically" />
+          {d.vip_enabled && (
+            <div className="form-grid">
+              <Field label="Confirmed orders" hint="VIP after this many orders…"><input className="input" type="number" min="1" value={d.vip_min_orders} onChange={(e) => s.set('vip_min_orders', Number(e.target.value))} /></Field>
+              <Field label="Total spent (PKR)" hint="…or after spending this much"><input className="input" type="number" min="0" value={d.vip_min_spend} onChange={(e) => s.set('vip_min_spend', Number(e.target.value))} /></Field>
+            </div>
+          )}
         </div>
 
         <div className="card stack">

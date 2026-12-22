@@ -25,6 +25,8 @@ TEST_DATABASE_URL=postgres://postgres@localhost:5432/revive_test npm test
 | `handover.test.js` | Keyword handover, AI silence while paused, admin reply, resume, admin messages visible to the AI, dashboard takeover |
 | `admin.test.js` | Auth, CSRF header, httpOnly cookie, cron secret, product CRUD/search/images, order status transitions and notifications, stock restore on cancel, paid orders need a refund note, 24h window, overview/analytics, settings validation, templates, token masking |
 | `inventory.test.js`, `ai-media.test.js` | CSV import/export, bulk edits, retail/wholesale filters, AI photo analysis, marketing agent, videos |
+| `multi-accounts.test.js` | The test list of the five-account version: five numbers with five tokens (a wrong token or number is refused like at Meta), simultaneous messages, one shared AI and catalogue, the last pair approved on two numbers at once, separate customers and chats, expired tokens, a slow number, repeated webhooks, access rights, campaigns, configuration versions, stock history, VIP |
+| `upgrade.test.js` | Migration of an existing database without losing a record; backup and restore, table by table |
 | `followups.test.js`, `coexistence.test.js` | Follow-ups (24h window, limits, opt-out, templates) and replies from the WhatsApp Business app on the same number |
 
 The audio tests use real audio: the server's own Opus encoder turns a generated tone into a real WhatsApp-style Ogg/Opus voice note, which is then decoded and checked.
@@ -49,6 +51,6 @@ Before you start, set the payment account in *Payments & orders* and check the p
 13. **Human.** Send `mujhe kisi insaan se baat karni hai` → you get the handover message, and the AI stays silent. Reply from the dashboard, then click **Resume AI**.
 14. **Wholesale.** Send `shop ke liye 50 pairs joggers chahiye, Faisalabad` → the AI collects details, and a lead appears in *Wholesale leads* with a notification.
 15. **Opt-out.** Send `STOP` → you're unsubscribed from follow-ups. `START` subscribes you again.
-16. **Team.** Sign in as a *Chat agent* team member → there is no Verify button, and the settings pages are hidden.
+16. **Team.** Sign in as a *Sales Agent* team member → there is no Verify button, and the settings pages are hidden.
 
-If any step fails, check *Dashboard → WhatsApp API → Recent errors* and the host's logs.
+If any step fails, check *Dashboard → WhatsApp accounts → Recent errors* and the host's logs.

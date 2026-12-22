@@ -193,6 +193,8 @@ export async function setupApp({ extraEnv } = {}) {
     ENABLE_SCHEDULER: 'false',
     CRON_SECRET: 'cron-secret-123',
     LOGIN_RATE_LIMIT: '1000',
+    API_RATE_LIMIT: '100000',
+    META_CHECK_RATE_LIMIT: '100000',
     ...(extraEnv ? extraEnv(mocks) : {}),
   });
   const { pool } = await import('../src/db/pool.js');
@@ -208,11 +210,17 @@ export async function setupApp({ extraEnv } = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const processor = await import('../src/webhook/processor.js');
   const settings = await import('../src/services/settings.js');
+  const accounts = await import('../src/services/accounts.js');
 
   async function reset() {
     await pool.query(`truncate products, product_images, customers, conversations, messages, orders, order_items,
       order_status_history, wholesale_leads, human_handover, automation_settings, admin_notifications, error_logs,
-      payments, payment_proofs, payment_events, activity_events, voice_language_tests, settings_audit restart identity cascade`);
+      payments, payment_proofs, payment_events, activity_events, voice_language_tests, settings_audit,
+      inventory_movements, campaigns, config_versions, audit_log restart identity cascade`);
+    await pool.query(`update whatsapp_accounts set name = 'WhatsApp ' || id, phone_number_id = null, waba_id = null, display_phone = null, verified_name = null,
+      token_encrypted = null, token_hint = null, token_expires_at = null, app_secret_encrypted = null, enabled = true, status = 'not_connected',
+      consecutive_failures = 0, last_ok_at = null, last_error = null, last_error_at = null, alerted_at = null, rate_limited_until = null, last_webhook_at = null`);
+    accounts.invalidateAccounts();
     await pool.query(`delete from admin_users where role <> 'owner'`);
     await pool.query(`select setval('order_number_seq', 1001, false)`);
     settings.invalidateSettings();
@@ -235,10 +243,10 @@ export async function setupApp({ extraEnv } = {}) {
 
   let seq = 0;
   /** POST a signed WhatsApp webhook and wait until processing (incl. AI) finished. */
-  async function sendWebhook(payload, { sign = true, wait = true } = {}) {
+  async function sendWebhook(payload, { sign = true, wait = true, secret = APP_SECRET } = {}) {
     const raw = JSON.stringify(payload);
     const headers = { 'content-type': 'application/json' };
-    if (sign) headers['x-hub-signature-256'] = `sha256=${crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex')}`;
+    if (sign) headers['x-hub-signature-256'] = `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}`;
     const res = await fetch(`${base}/webhook/whatsapp`, { method: 'POST', headers, body: raw });
     if (wait) {
       await new Promise((r) => setTimeout(r, 20));
@@ -247,7 +255,7 @@ export async function setupApp({ extraEnv } = {}) {
     return res;
   }
 
-  function inbound(from, message, { name = 'Ali Khan' } = {}) {
+  function inbound(from, message, { name = 'Ali Khan', phoneId = PHONE_ID } = {}) {
     seq++;
     return {
       object: 'whatsapp_business_account',
@@ -257,7 +265,7 @@ export async function setupApp({ extraEnv } = {}) {
           field: 'messages',
           value: {
             messaging_product: 'whatsapp',
-            metadata: { display_phone_number: '923000000000', phone_number_id: PHONE_ID },
+            metadata: { display_phone_number: '923000000000', phone_number_id: phoneId },
             contacts: [{ wa_id: from, profile: { name } }],
             messages: [{ from, id: message.id || `wamid.IN${Date.now()}${seq}`, timestamp: String(Math.floor(Date.now() / 1000)), ...message }],
           },

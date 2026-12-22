@@ -18,7 +18,7 @@ import { matchCustomerPhoto } from '../services/photoMatch.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
 import { orderedPhotos, spotlightCaption } from '../services/spotlight.js';
 import { createWholesaleLead } from '../services/wholesale.js';
-import { whatsapp, isWhatsAppConfigured } from '../services/whatsapp.js';
+import { isWhatsAppConfigured, whatsappFor } from '../services/whatsapp.js';
 
 const ORDER_FIELDS = {
   customer_name: { type: 'string', description: 'Full name (first and last name) for the parcel' },
@@ -417,14 +417,14 @@ export async function executeTool(name, args, ctx) {
       case 'match_product_photo': {
         const msg = await latestCustomerImage(conversation.id);
         if (!msg) return { error: 'The customer has not sent a photo in this chat' };
-        if (!isWhatsAppConfigured()) return { error: 'Photos cannot be downloaded right now' };
+        if (!(await isWhatsAppConfigured(ctx.customer.account_id))) return { error: 'Photos cannot be downloaded right now' };
         const candidates = [];
         for (const id of [...new Set(args.product_ids || [])].slice(0, 4)) {
           const p = await getProductBySku(id);
           if (p?.active) candidates.push(p);
         }
         if (!candidates.length) return { error: 'None of these product IDs exist; search the inventory first' };
-        const media = await whatsapp.downloadMedia(msg.media_id, { maxBytes: 5 * 1024 * 1024 });
+        const media = await (await whatsappFor(ctx.customer.account_id)).downloadMedia(msg.media_id, { maxBytes: 5 * 1024 * 1024 });
         const result = await matchCustomerPhoto({ image: media, candidates, model: settings.ai_model || undefined });
         const best = result.matches?.find((m) => m.same_model === 'yes' && m.same_colour === 'yes' && m.confidence === 'high');
         await logActivity({ type: 'photo_match', conversationId: conversation.id, customerId: ctx.customer.id, ok: Boolean(best), detail: { candidates: candidates.map((c) => c.sku), best: best?.product_id || null } });

@@ -20,8 +20,9 @@ export function useSettings(keys) {
     setSaving(true);
     try {
       const patch = Object.fromEntries(keys.filter((k) => JSON.stringify(all.settings[k]) !== JSON.stringify(draft[k])).map((k) => [k, draft[k]]));
-      const r = await api.patch('/settings', patch);
-      setAll({ ...all, settings: r.settings });
+      // The version lets the server notice when someone else changed the same setting in the meantime.
+      const r = await api.patch('/settings', { ...patch, expected_version: all.version });
+      setAll({ ...all, settings: r.settings, version: r.version });
       toast('Settings saved');
     } catch (e) {
       toast(e.message, 'err');

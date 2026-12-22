@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { AccountComparison } from '../components/AccountComparison.jsx';
+import { useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { dateTime, LANGUAGE_NAMES, num, pkr, STATUS_LABELS } from '../lib/format.js';
 import { Empty, ErrorBox, PageHead, Spinner, Stat } from '../components/ui.jsx';
@@ -6,7 +8,9 @@ import { ColumnChart, HBars } from '../components/Charts.jsx';
 
 export default function Analytics() {
   const [days, setDays] = useState(30);
-  const { data, error } = useApi(`/analytics?days=${days}`, { deps: [days] });
+  const { withAccount, selected, many, byId } = useAccounts();
+  const { data: cmp } = useApi(many && !selected ? `/analytics/accounts?days=${days}` : null, { deps: [days] });
+  const { data, error } = useApi(withAccount(`/analytics?days=${days}`), { deps: [days] });
   return (
     <>
       <PageHead title="Sales analytics" sub="From orders, payments and chats recorded in the system. Revenue counts only orders the customer confirmed (product price, not the advance).">
@@ -15,7 +19,9 @@ export default function Analytics() {
         </select>
       </PageHead>
       <ErrorBox error={error} />
+      {selected && <p className="muted small" style={{ marginTop: 0 }}>Only {byId(selected)?.name}.</p>}
       {!data ? <Spinner /> : <Body data={data} />}
+      {cmp && <div style={{ marginTop: 14 }}><AccountComparison data={cmp} /></div>}
     </>
   );
 }

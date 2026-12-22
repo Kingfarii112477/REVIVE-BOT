@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
+import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { customerName, num, timeAgo } from '../lib/format.js';
 import { Badge, Empty, ErrorBox, ModeBadge, PageHead, Spinner, useToast } from '../components/ui.jsx';
@@ -8,7 +9,8 @@ import { Badge, Empty, ErrorBox, ModeBadge, PageHead, Spinner, useToast } from '
 export default function AIConversations() {
   const toast = useToast();
   const [intent, setIntent] = useState('');
-  const { data, error, reload } = useApi(`/conversations${qs({ mode: 'ai', intent })}`, { interval: 15000, deps: [intent] });
+  const { withAccount } = useAccounts();
+  const { data, error, reload } = useApi(withAccount(`/conversations${qs({ mode: 'ai', intent })}`), { interval: 15000, deps: [intent] });
   const [busy, setBusy] = useState(null);
   const run = async (id, path, msg) => {
     setBusy(id);
@@ -38,7 +40,7 @@ export default function AIConversations() {
             <tbody>
               {data.map((c) => (
                 <tr key={c.id}>
-                  <td><Link to={`/conversations/${c.id}`}><strong>{customerName(c)}</strong></Link><div><ModeBadge mode={c.mode} /></div></td>
+                  <td><Link to={`/conversations/${c.id}`}><strong>{customerName(c)}</strong></Link><div className="row wrap"><ModeBadge mode={c.mode} /><AccountBadge id={c.account_id} /></div></td>
                   <td>{c.intent ? <Badge tone="violet" plain>{c.intent}</Badge> : <span className="faint">—</span>}</td>
                   <td>{num(c.ai_message_count)}</td>
                   <td className="nowrap faint small">{timeAgo(c.last_message_at)}</td>

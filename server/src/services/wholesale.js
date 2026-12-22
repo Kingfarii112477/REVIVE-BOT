@@ -1,4 +1,5 @@
 import { many, one } from '../db/pool.js';
+import { accountSql } from './accounts.js';
 import { notifyAdmin } from './notifications.js';
 import { addCustomerTags } from './customers.js';
 import { query } from '../db/pool.js';
@@ -38,10 +39,10 @@ export async function createWholesaleLead({ customer, conversation, data }) {
   return { lead, updated: Boolean(existing) };
 }
 
-export async function listWholesaleLeads({ status } = {}) {
+export async function listWholesaleLeads({ status, accounts = null } = {}) {
   return many(
-    `select l.*, c.wa_id, c.profile_name, c.name as customer_name from wholesale_leads l join customers c on c.id = l.customer_id
-      where ($1::text is null or l.status = $1) order by l.created_at desc limit 500`,
+    `select l.*, c.account_id, c.wa_id, c.profile_name, c.name as customer_name from wholesale_leads l join customers c on c.id = l.customer_id
+      where ($1::text is null or l.status = $1) and ${accountSql(accounts, 'c.account_id')} order by l.created_at desc limit 500`,
     [status || null],
   );
 }

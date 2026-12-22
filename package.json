@@ -19,6 +19,7 @@
     "test": "npm test -w server"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.15",
     "@netlify/server": "^0.2.4"
   }
 }

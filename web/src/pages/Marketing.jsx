@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, qs } from '../lib/api.js';
 import { downloadText } from '../lib/csv.js';
+import { useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { dateTime, pkr } from '../lib/format.js';
 import { thumb } from '../lib/media.js';
@@ -45,6 +46,8 @@ function Create() {
   const toast = useToast();
   const [params] = useSearchParams();
   const { data: options } = useApi('/marketing/options');
+  const { accounts } = useAccounts();
+  const numbers = accounts.filter((a) => a.display_phone);
   const [input, setInput] = useState({
     content_type: 'marketing_post', platform: 'facebook', language: 'roman_urdu', style: 'catchy', audience: 'retail',
     variations: 2, include_price: true, instructions: '',
@@ -76,7 +79,7 @@ function Create() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post('/marketing/generate', { ...input, audience, product_ids: picked.map((p) => Number(p.id)), instructions: input.instructions || undefined });
+      const r = await api.post('/marketing/generate', { ...input, audience, product_ids: picked.map((p) => Number(p.id)), instructions: input.instructions || undefined, account_id: input.account_id || null });
       setOut({ ...r, request: { ...input, audience, product_ids: picked.map((p) => Number(p.id)) } });
       // On phones the results are below the form: bring them into view.
       if (window.innerWidth <= 960) setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
@@ -120,6 +123,14 @@ function Create() {
             <Segmented value={input.variations} onChange={(v) => set('variations', v)} options={[1, 2, 3].map((n) => ({ value: n, label: String(n) }))} />
           </Field>
         </div>
+        {numbers.length > 1 && (
+          <Field label="WhatsApp number for the order link">
+            <select className="select" value={input.account_id || ''} onChange={(e) => set('account_id', Number(e.target.value) || null)}>
+              <option value="">Main number</option>
+              {numbers.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.display_phone}</option>)}
+            </select>
+          </Field>
+        )}
         <Switch checked={input.include_price} onChange={(v) => set('include_price', v)} label="Show prices from inventory" />
 
         <Field label={`Products ${type?.needs_products ? '(required)' : '(optional)'} · ${picked.length}/10`} hint="Only in-stock, published products are listed">

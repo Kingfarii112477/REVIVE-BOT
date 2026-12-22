@@ -54,7 +54,7 @@ inventoryRouter.post('/import', requirePermission('inventory'), asyncHandler(asy
   assertPermission(req.admin, 'pricing', 'import products with prices');
   const body = importBody.extend({ rows: importBody.shape.rows.max(250) }).parse(req.body);
   const out = await importRows(body.rows, {
-    mapping: body.mapping, mode: body.mode, defaultSalesCategory: body.default_sales_category,
+    actor: req.admin.email, mapping: body.mapping, mode: body.mode, defaultSalesCategory: body.default_sales_category,
   });
   logger.info('inventory.import', { admin: req.admin.id, ...out.summary });
   res.json(out);
@@ -114,7 +114,7 @@ inventoryRouter.post('/bulk', requirePermission('inventory'), asyncHandler(async
     const { sales_category: cat, ...rest } = body.patch;
     const patch = { ...rest, ...(cat ? channelFlags(cat) : {}) };
     for (const k of ['category', 'shoe_type', 'color']) if (patch[k] === '') patch[k] = null;
-    const r = await bulkUpdateProducts(body.ids, patch);
+    const r = await bulkUpdateProducts(body.ids, patch, { reason: 'adjustment', actor: req.admin.email, note: 'Bulk edit' });
     logger.info('inventory.bulk_update', { admin: req.admin.id, count: r.updated, fields: Object.keys(patch) });
     return res.json(r);
   }

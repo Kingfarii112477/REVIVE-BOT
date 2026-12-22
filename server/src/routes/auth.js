@@ -24,7 +24,7 @@ authRouter.post('/login', loginLimiter, asyncHandler(async (req, res) => {
   if (!admin.active) throw new HttpError(401, 'This account has been disabled by the owner');
   await query('update admin_users set last_login_at = now() where id = $1', [admin.id]);
   issueSession(res, admin);
-  res.json({ admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role, permissions: effectivePermissions(admin) } });
+  res.json({ admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role, permissions: effectivePermissions(admin), account_ids: admin.role === 'owner' ? null : admin.account_ids } });
 }));
 
 authRouter.post('/logout', (req, res) => {

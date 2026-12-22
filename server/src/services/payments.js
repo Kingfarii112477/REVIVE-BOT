@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { many, one, query, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { normalizeDigits } from '../lib/language.js';
+import { accountSql } from './accounts.js';
 import { OrderError } from './orders.js';
 
 /**
@@ -310,11 +311,11 @@ export async function purgeOldProofs(days) {
   return rows.length;
 }
 
-export async function paymentQueue() {
+export async function paymentQueue({ accounts = null } = {}) {
   return many(
-    `select o.id, o.order_number, o.customer_name, o.status, o.advance_amount, p.status as payment_status, p.transaction_ref,
+    `select o.id, o.account_id, o.order_number, o.customer_name, o.status, o.advance_amount, p.status as payment_status, p.transaction_ref,
             p.submitted_at, (select count(*)::int from payment_proofs pp where pp.order_id = o.id) as proofs
        from orders o join payments p on p.order_id = o.id
-      where o.status = 'payment_verification' order by p.submitted_at nulls last`,
+      where o.status = 'payment_verification' and ${accountSql(accounts, 'o.account_id')} order by p.submitted_at nulls last`,
   );
 }

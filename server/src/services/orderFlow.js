@@ -18,7 +18,10 @@ import {
 import { ensurePayment, getPaymentByOrder, normalizeReference, recordProof, submitReference } from './payments.js';
 import { readReceipt } from './receiptReader.js';
 import { getSettings, paymentAccount } from './settings.js';
-import { isWhatsAppConfigured, whatsapp } from './whatsapp.js';
+import { isWhatsAppConfigured, whatsappFor } from './whatsapp.js';
+import { alertAccount } from './accounts.js';
+import { alertLowStock } from './stock.js';
+import { tagVipCustomers } from './vip.js';
 
 const MAX_PROOF_BYTES = 5 * 1024 * 1024;
 
@@ -106,12 +109,12 @@ const CAPTION_REF = /(?:tid|trx(?:\s*id)?|txn|transaction(?:\s*id)?|ref(?:erence
  * Images that are clearly not receipts (e.g. a shoe photo) are left for the AI.
  */
 export async function handlePaymentImage(ctx, message, { silent = false } = {}) {
-  if (message.type !== 'image' || !message.media_id || !isWhatsAppConfigured()) return false;
+  if (message.type !== 'image' || !message.media_id || !(await isWhatsAppConfigured(ctx.customer.account_id))) return false;
   const order = await orderAwaitingProof(ctx.conversation.id);
   if (!order) return false;
   let media;
   try {
-    media = await whatsapp.downloadMedia(message.media_id);
+    media = await (await whatsappFor(ctx.customer.account_id)).downloadMedia(message.media_id);
   } catch (err) {
     await logger.error('payment.proof_download', err, { order: order.order_number });
     if (!silent) await send(ctx, L(ctx).needProof, { order_number: order.order_number });
@@ -257,9 +260,10 @@ async function notifyDispatch(ctx, order) {
   const slip = M.dispatchSlipText(order, payment);
   await notifyAdmin({ type: 'order_confirmed', title: `Order ${order.order_number} confirmed – ready for dispatch`, body: slip, conversationId: ctx.conversation.id });
   const to = normalizePhone(ctx.settings.dispatch_whatsapp_number);
-  if (to && isWhatsAppConfigured()) {
+  const sender = to && (await alertAccount());
+  if (sender) {
     try {
-      await whatsapp.sendText(to, slip);
+      await (await whatsappFor(sender.id)).sendText(to, slip);
     } catch (err) {
       await logger.error('order.dispatch_notify', err, { order: order.order_number });
     }
@@ -275,6 +279,7 @@ export async function confirmOrderApproval(ctx, order, { version, channel }) {
     await send(ctx, T.confirmed(confirmed.order_number, confirmed.advance_amount, confirmed.cod_amount), { order_number: confirmed.order_number, kind: 'order_confirmed' });
     await notifyDispatch(ctx, confirmed);
     await logActivity({ type: 'order_confirmed', conversationId: ctx.conversation.id, customerId: ctx.customer.id, orderId: order.id, value: Number(confirmed.subtotal) - Number(confirmed.bundle_discount || 0), detail: { channel, order_type: confirmed.order_type } });
+    await Promise.all([alertLowStock(), tagVipCustomers()]).catch((err) => logger.error('order.after_confirm', err, { order: order.order_number }));
     return { ok: true, order: confirmed };
   } catch (err) {
     if (!(err instanceof OrderError)) throw err;

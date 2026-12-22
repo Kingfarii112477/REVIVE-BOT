@@ -19,12 +19,15 @@ import Wholesale from './pages/Wholesale.jsx';
 import Analytics from './pages/Analytics.jsx';
 import AISettings from './pages/AISettings.jsx';
 import AutomationSettings from './pages/AutomationSettings.jsx';
-import WhatsAppSettings from './pages/WhatsAppSettings.jsx';
+import WhatsAppAccounts from './pages/WhatsAppAccounts.jsx';
+import Campaigns from './pages/Campaigns.jsx';
+import StockHistory from './pages/StockHistory.jsx';
 import PaymentSettings from './pages/PaymentSettings.jsx';
 import VoiceSettings from './pages/VoiceSettings.jsx';
 import SocialMedia from './pages/SocialMedia.jsx';
 import Team from './pages/Team.jsx';
 import { AdminContext } from './lib/admin.js';
+import { AccountsProvider } from './lib/accounts.jsx';
 
 export default function App() {
   const [admin, setAdmin] = useState(undefined);
@@ -38,6 +41,7 @@ export default function App() {
   if (!admin) return <Login onLogin={setAdmin} />;
   return (
     <AdminContext.Provider value={admin}>
+    <AccountsProvider>
     <Routes>
       <Route element={<Layout admin={admin} onLogout={() => setAdmin(null)} />}>
         <Route index element={<Overview />} />
@@ -56,18 +60,21 @@ export default function App() {
         <Route path="ai/analyzer" element={<ImageAnalyzer />} />
         <Route path="marketing" element={<Marketing />} />
         <Route path="media" element={<MediaLibrary />} />
+        <Route path="campaigns" element={<Campaigns />} />
+        <Route path="stock" element={<StockHistory />} />
         <Route path="orders" element={<Orders />} />
         <Route path="wholesale" element={<Wholesale />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="settings/ai" element={<AISettings />} />
         <Route path="settings/automation" element={<AutomationSettings />} />
-        <Route path="settings/whatsapp" element={<WhatsAppSettings />} />
+        <Route path="settings/whatsapp" element={<WhatsAppAccounts />} />
         <Route path="settings/payment" element={<PaymentSettings />} />
         <Route path="settings/voice" element={<VoiceSettings />} />
         <Route path="team" element={<Team />} />
         <Route path="*" element={<Overview />} />
       </Route>
     </Routes>
+    </AccountsProvider>
     </AdminContext.Provider>
   );
 }

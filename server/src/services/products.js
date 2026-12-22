@@ -1,5 +1,6 @@
 import { many, one, query, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
+import { withStockLabel } from './stock.js';
 
 const IMAGES_SUBQUERY = `coalesce((select json_agg(json_build_object('id', i.id, 'url', i.url, 'public_id', i.public_id, 'position', i.position,
                                                    'angle', i.angle, 'excluded', i.excluded)
@@ -124,14 +125,15 @@ export async function getProductBySku(sku) {
   return one(`select p.*, ${IMAGES_SUBQUERY} from products p where upper(p.sku) = upper($1)`, [String(sku || '').trim()]);
 }
 
-export async function createProduct(data) {
+/** stock: why the quantity changes, for the stock history ({ reason, actor }). */
+export async function createProduct(data, stock = null) {
   if (!data.sku) data = { ...data, sku: await nextSku() };
   const { cols, vals } = columnsFor(data);
   try {
-    const row = await one(
+    const { rows: [row] } = await withStockLabel(stock, (c) => c.query(
       `insert into products (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
       vals,
-    );
+    ));
     return getProduct(row.id);
   } catch (err) {
     if (err.code === '23505') throw new HttpError(409, `A product with SKU "${data.sku}" already exists`);
@@ -139,14 +141,14 @@ export async function createProduct(data) {
   }
 }
 
-export async function updateProduct(id, data) {
+export async function updateProduct(id, data, stock = null) {
   const { cols, vals } = columnsFor(data);
   if (!cols.length) return getProduct(id);
   try {
-    const row = await one(
-      `update products set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = $1 returning id`,
+    const { rows: [row] } = await withStockLabel(stock, (c) => c.query(
+      `update products set ${cols.map((col, i) => `${col} = $${i + 2}`).join(', ')} where id = $1 returning id`,
       [id, ...vals],
-    );
+    ));
     if (!row) throw new HttpError(404, 'Product not found');
     return getProduct(id);
   } catch (err) {
@@ -304,13 +306,13 @@ const BULK_FIELDS = ['category', 'shoe_type', 'condition_grade', 'price', 'whole
   'low_stock_threshold', 'active', 'is_retail', 'is_wholesale', 'color'];
 
 /** Apply the same change to many products at once. */
-export async function bulkUpdateProducts(ids, patch) {
+export async function bulkUpdateProducts(ids, patch, stock = null) {
   const cols = BULK_FIELDS.filter((f) => patch[f] !== undefined);
   if (!cols.length) throw new HttpError(400, 'Nothing to change');
-  const r = await query(
+  const r = await withStockLabel(stock, (client) => client.query(
     `update products set ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = any($1::bigint[])${patch.active === true ? ' and not is_draft' : ''}`,
     [ids, ...cols.map((c) => patch[c])],
-  );
+  ));
   return { updated: r.rowCount };
 }
 

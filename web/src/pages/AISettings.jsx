@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '../lib/admin.js';
+import { ConfigHistory } from '../components/ConfigHistory.jsx';
 import { useSettings } from '../lib/useSettings.js';
 import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
@@ -10,6 +12,7 @@ const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'deli
 
 export default function AISettings() {
   const s = useSettings(KEYS);
+  const [history, setHistory] = useState(false);
   const canPay = useCan('payment_settings');
   if (!s.loaded) return <Spinner />;
   const d = s.draft;
@@ -17,8 +20,10 @@ export default function AISettings() {
   return (
     <>
       <PageHead title="AI configuration" sub="How the Gemini sales agent behaves. Product facts always come from your inventory, never from these texts.">
+        <button className="btn" onClick={() => setHistory(true)}>Change history</button>
         <button className="btn primary" disabled={!s.dirty || s.saving} onClick={s.save}>{s.saving ? 'Saving…' : 'Save changes'}</button>
       </PageHead>
+      {history && <ConfigHistory onClose={() => setHistory(false)} />}
       <div className="stack">
         <div className="card stack">
           <Switch checked={d.ai_enabled} onChange={(v) => s.set('ai_enabled', v)} label={d.ai_enabled ? 'AI replies are ON' : 'AI replies are OFF (messages wait for your team)'} />

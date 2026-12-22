@@ -10,7 +10,8 @@ import { getHistory, sendToCustomer } from '../services/messaging.js';
 import { getActiveOrder } from '../services/orders.js';
 import { getSettings } from '../services/settings.js';
 import { sendVoiceNote, voiceDecision } from '../services/voice.js';
-import { whatsapp, isWhatsAppConfigured } from '../services/whatsapp.js';
+import { getAccount } from '../services/accounts.js';
+import { isWhatsAppConfigured, whatsappFor } from '../services/whatsapp.js';
 import { buildSystemPrompt, SUMMARY_PROMPT } from './prompt.js';
 import { executeTool, TOOL_DECLARATIONS } from './tools.js';
 
@@ -43,17 +44,18 @@ function messageToText(m) {
 }
 
 /** Convert stored messages to Gemini contents, merging consecutive same-role turns. */
-export async function buildContents(history) {
+export async function buildContents(history, accountId) {
   const contents = [];
+  const canDownload = await isWhatsAppConfigured(accountId);
   // The latest unanswered inbound photos are attached so Gemini can actually see them.
   const lastOutboundIdx = history.map((m) => m.direction).lastIndexOf('outbound');
   for (let idx = 0; idx < history.length; idx++) {
     const m = history[idx];
     const role = m.direction === 'inbound' ? 'user' : 'model';
     const parts = [{ text: messageToText(m) }];
-    if (role === 'user' && m.type === 'image' && m.media_id && idx > lastOutboundIdx && isWhatsAppConfigured()) {
+    if (role === 'user' && m.type === 'image' && m.media_id && idx > lastOutboundIdx && canDownload) {
       try {
-        const media = await whatsapp.downloadMedia(m.media_id);
+        const media = await (await whatsappFor(accountId)).downloadMedia(m.media_id);
         if (media.buffer.length <= MAX_INLINE_IMAGE_BYTES && media.mimeType.startsWith('image/')) {
           parts.push({ inlineData: { mimeType: media.mimeType, data: media.buffer.toString('base64') } });
         }
@@ -113,11 +115,12 @@ export async function runAgent(conversationId) {
     [customer.id, draftOrder?.id || 0],
   );
   const ctx = { customer, conversation, settings, effects: {}, lastInbound: last };
-  const contents = await buildContents(history);
+  const account = await getAccount(conversation.account_id);
+  const contents = await buildContents(history, conversation.account_id);
 
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const systemInstruction = buildSystemPrompt({ settings, customer: ctx.customer, conversation, draftOrder, recentOrders });
+      const systemInstruction = buildSystemPrompt({ settings, customer: ctx.customer, conversation, draftOrder, recentOrders, account });
       const { content } = await generateContent({
         model: settings.ai_model || undefined,
         systemInstruction,

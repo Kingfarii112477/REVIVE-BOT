@@ -104,8 +104,22 @@ docker run -p 3000:3000 --env-file .env revive-pk-agent
 
 ## Backups
 
-Supabase free projects have no automatic point-in-time backups. Export regularly:
+Supabase free projects have no automatic backups, so the app makes its own:
+
+- **Automatic (Netlify):** `netlify/functions/backup.mjs` runs daily at 21:17 UTC. It fetches an encrypted copy of the database and keeps the last 14 days in Netlify Blobs. *WhatsApp accounts → Backup* shows the last one. List and fetch them with
+  `npx netlify blobs:list backups` and `npx netlify blobs:get backups 2026-12-22.rvbk -O 2026-12-22.rvbk`.
+- **By hand:** *WhatsApp accounts → Backup → Download now* (owner only). Do this once a month and keep the file somewhere else.
+
+The file holds everything except photos and videos (they stay in Cloudinary) and the error log. It is encrypted with a key made from `JWT_SECRET`. **Without that value nobody can open it**, so keep a copy of `JWT_SECRET` in a password manager.
+
+Restore into a new, empty database. The script refuses to touch a database that already has customers, orders or products:
 
 ```bash
-pg_dump "$DATABASE_URL" --no-owner -Fc -f revive-$(date +%F).dump
+export DATABASE_URL=...  JWT_SECRET=...   # the new database, and the JWT_SECRET of the old installation
+npm run migrate
+npm run restore -w server -- /path/to/2026-12-22.rvbk
 ```
+
+Then set `DATABASE_URL` in Netlify to the new database and redeploy. The test `upgrade.test.js` runs exactly this and compares every table.
+
+On other hosts, call `POST /api/cron/backup` with the `x-cron-secret` header once a day and store the answer.

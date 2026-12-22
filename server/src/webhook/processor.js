@@ -10,7 +10,8 @@ import { notifyAdmin } from '../services/notifications.js';
 import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
 import { getSettings } from '../services/settings.js';
 import { transcribeInbound } from '../services/voice.js';
-import { isWhatsAppConfigured, whatsapp } from '../services/whatsapp.js';
+import { accountByPhoneNumberId, isActive, touchWebhook } from '../services/accounts.js';
+import { clientFor } from '../services/whatsapp.js';
 
 const GREETING_RE =
   /^(hi+|hii+|hello+|helo|hey+|hy|salam|salaam|slam|aoa|a\.o\.a|assalam[\s-]*o?[\s-]*alaikum|asalam[\s-]*o?[\s-]*alaikum|assalamualaikum|السلام علیکم|السلام عليكم)[\s!.?,👋🙂😊]*$/i;
@@ -45,33 +46,68 @@ export async function whenIdle({ maxMs = 5 * 60 * 1000 } = {}) {
   }
 }
 
-export function handleWebhookPayload(payload) {
-  return track(processPayload(payload));
+/**
+ * signedWith: the app secret that proved this payload. An account only accepts payloads of its own Meta app,
+ * so whoever knows one app's secret cannot write into another account.
+ */
+export function handleWebhookPayload(payload, { signedWith } = {}) {
+  return track(processPayload(payload, signedWith));
 }
 
-async function processPayload(payload) {
+const unknownNumbers = new Map(); // phone_number_id -> last time it was logged
+
+async function reportUnknownNumber(phoneId) {
+  const last = unknownNumbers.get(phoneId) || 0;
+  if (Date.now() - last < 3600_000) return;
+  unknownNumbers.set(phoneId, Date.now());
+  await logger.error('webhook.unknown_number', new Error(`A message arrived for Phone Number ID ${phoneId}, which is not connected. It was ignored. Connect it on the WhatsApp accounts page.`));
+}
+
+async function processPayload(payload, signedWith) {
   if (payload?.object !== 'whatsapp_business_account') return;
+  const byNumber = new Map(); // phone_number_id -> its changes, in order
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       if (change.field !== 'messages' && change.field !== 'smb_message_echoes') continue;
-      const value = change.value || {};
-      const phoneId = value.metadata?.phone_number_id;
-      if (config.whatsapp.phoneNumberId && phoneId && phoneId !== config.whatsapp.phoneNumberId) continue;
-      if (change.field === 'smb_message_echoes') {
-        for (const echo of value.message_echoes || value.messages || []) {
-          await handleOwnerEcho(echo).catch((err) => logger.error('webhook.echo', err, { id: echo?.id }));
-        }
-        continue;
-      }
-      for (const status of value.statuses || []) {
-        await applyStatusUpdate(status).catch((err) => logger.error('webhook.status', err));
-      }
-      const contacts = new Map((value.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
-      for (const msg of value.messages || []) {
-        await handleInbound(msg, contacts.get(msg.from)).catch((err) => logger.error('webhook.inbound', err, { id: msg.id }));
-      }
+      const phoneId = String(change.value?.metadata?.phone_number_id || '');
+      byNumber.set(phoneId, [...(byNumber.get(phoneId) || []), change]);
     }
   }
+  // Numbers are handled side by side; a slow or failing one does not hold up the others.
+  await Promise.all([...byNumber].map(async ([phoneId, changes]) => {
+    try {
+      const account = await accountByPhoneNumberId(phoneId);
+      if (!account) return await reportUnknownNumber(phoneId);
+      if (signedWith && account.app_secret !== signedWith) {
+        return await logger.error('webhook.wrong_app', new Error(`A webhook for ${account.name} was signed by another Meta app and was ignored`), { accountId: account.id });
+      }
+      await touchWebhook(account);
+      for (const change of changes) await processChange(account, change);
+    } catch (err) {
+      await logger.error('webhook.account', err, { phoneId });
+    }
+  }));
+}
+
+async function processChange(account, change) {
+  const value = change.value || {};
+  if (change.field === 'smb_message_echoes') {
+    for (const echo of value.message_echoes || value.messages || []) {
+      await handleOwnerEcho(account, echo).catch((err) => logger.error('webhook.echo', err, { id: echo?.id, accountId: account.id }));
+    }
+    return;
+  }
+  for (const status of value.statuses || []) {
+    await applyStatusUpdate(status, account).catch((err) => logger.error('webhook.status', err, { accountId: account.id }));
+  }
+  const contacts = new Map((value.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
+  // The AI starts only after every message of this delivery is stored, so it never answers half of a burst.
+  const toAnswer = new Set();
+  for (const msg of value.messages || []) {
+    const id = await handleInbound(account, msg, contacts.get(msg.from)).catch((err) => logger.error('webhook.inbound', err, { id: msg.id, accountId: account.id }).then(() => null));
+    if (id) toAnswer.add(id);
+  }
+  toAnswer.forEach(scheduleAgent);
 }
 
 export function parseInbound(msg) {
@@ -125,11 +161,11 @@ function matchesKeyword(text, keywords, { exact = false } = {}) {
  * A reply the owner sent from the WhatsApp Business app on this number (coexistence).
  * Record it in the chat and pause the AI for this customer so both don't answer.
  */
-async function handleOwnerEcho(echo) {
+async function handleOwnerEcho(account, echo) {
   const to = normalizePhone(echo?.to);
   if (!to || !echo?.id) return;
   const parsed = parseInbound(echo);
-  const { customer, conversation } = await upsertCustomerAndConversation(to, null);
+  const { customer, conversation } = await upsertCustomerAndConversation(account.id, to, null);
   const saved = await saveOwnerEcho({
     conversation,
     customer,
@@ -157,11 +193,11 @@ async function handleOwnerEcho(echo) {
   await query(`update conversations set needs_attention = false where id = $1`, [conversation.id]);
 }
 
-async function handleInbound(msg, profileName) {
+async function handleInbound(account, msg, profileName) {
   if (!msg?.from || !msg?.id) return;
   if (msg.type === 'unsupported' || msg.type === 'system' || msg.type === 'ephemeral') return;
   const parsed = parseInbound(msg);
-  const { customer, conversation } = await upsertCustomerAndConversation(msg.from, profileName);
+  const { customer, conversation } = await upsertCustomerAndConversation(account.id, msg.from, profileName);
   const saved = await saveInbound({
     conversation,
     customer,
@@ -173,7 +209,12 @@ async function handleInbound(msg, profileName) {
     timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : null,
   });
   if (!saved) return; // duplicate delivery from Meta
-  whatsapp.markRead(msg.id).catch(() => {});
+  // Switched off: the message is kept for the team, but nothing is answered through this number.
+  if (!account.enabled) {
+    await query('update conversations set needs_attention = true where id = $1', [conversation.id]);
+    return;
+  }
+  clientFor(account).markRead(msg.id).catch(() => {});
   if (parsed.type === 'reaction') return;
 
   const settings = await getSettings();
@@ -182,18 +223,25 @@ async function handleInbound(msg, profileName) {
 
   // 1. Consent: opt-out / opt-in for follow-ups and promotional messages.
   if (parsed.type === 'text' && matchesKeyword(text, settings.opt_out_keywords, { exact: true })) {
-    await query('update customers set opted_out = true, opted_out_at = now() where id = $1', [customer.id]);
+    await query('update customers set opted_out = true, opted_out_at = now(), marketing_opt_in_at = null, marketing_opt_in_source = null where id = $1', [customer.id]);
     await sendToCustomer({ ...ctx, sender: 'system', text: 'You have been unsubscribed from REVIVE PK follow-up messages. Reply START anytime to subscribe again. You can still message us whenever you like. 🙏' });
     return;
   }
-  if (parsed.type === 'text' && customer.opted_out && matchesKeyword(text, settings.opt_in_keywords, { exact: true })) {
-    await query('update customers set opted_out = false, opted_out_at = null where id = $1', [customer.id]);
+  const optIn = parsed.type === 'text' && matchesKeyword(text, settings.opt_in_keywords, { exact: true });
+  if (optIn) {
+    await query(
+      `update customers set opted_out = false, opted_out_at = null, marketing_opt_in_at = coalesce(marketing_opt_in_at, now()),
+              marketing_opt_in_source = coalesce(marketing_opt_in_source, 'customer replied ' || $2) where id = $1`,
+      [customer.id, text.trim().slice(0, 40)],
+    );
+  }
+  if (optIn && customer.opted_out) {
     await sendToCustomer({ ...ctx, sender: 'system', text: 'Welcome back! ♻️ You are subscribed to REVIVE PK updates again.' });
     return;
   }
 
   // 2. Voice notes are transcribed so the AI (and the team) can read them.
-  if (parsed.type === 'audio' && parsed.mediaId && settings.voice_transcribe_incoming && isWhatsAppConfigured()) {
+  if (parsed.type === 'audio' && parsed.mediaId && settings.voice_transcribe_incoming && isActive(account)) {
     const voice = await transcribeInbound({ message: saved, settings, conversation, customer });
     if (voice.transcript) text = voice.transcript;
   }
@@ -246,8 +294,8 @@ async function handleInbound(msg, profileName) {
     if (parsed.type === 'text' && GREETING_RE.test(text.trim())) return;
   }
 
-  // 9. AI reply (debounced so a burst of messages gets one coherent answer).
-  scheduleAgent(conversation.id);
+  // 9. AI reply: the caller schedules it (debounced, so a burst of messages gets one coherent answer).
+  return conversation.id;
 }
 
 export function scheduleAgent(conversationId) {
