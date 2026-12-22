@@ -13,6 +13,7 @@ import { logger } from './lib/logger.js';
 import { runScheduledJobs } from './jobs/scheduler.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { legalRouter } from './routes/legal.js';
 import { webhookRouter } from './webhook/router.js';
 import crypto from 'node:crypto';
 
@@ -59,6 +60,9 @@ export function createApp({ webDist = defaultWebDist } = {}) {
     if (!ok) throw new HttpError(401, 'Invalid cron secret');
     res.json(await runScheduledJobs());
   }));
+
+  // Public legal pages (Meta requires a privacy policy URL).
+  app.use(legalRouter);
 
   const apiLimiter = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false });
   app.use('/api', apiLimiter);

@@ -66,6 +66,7 @@ export const config = {
   inboundDebounceMs: int(env.INBOUND_DEBOUNCE_MS, 2500),
   schedulerIntervalMs: int(env.SCHEDULER_INTERVAL_MS, 10 * 60 * 1000),
   enableScheduler: bool(env.ENABLE_SCHEDULER, true),
+  privacyContactEmail: env.PRIVACY_CONTACT_EMAIL || '',
   historyLimit: int(env.AI_HISTORY_LIMIT, 40),
 };
 

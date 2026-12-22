@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS = {
   order_update_notifications: true,
   order_update_template_name: '',
   order_update_template_language: 'en',
-  handover_keywords: ['human', 'agent', 'representative', 'insaan', 'banda', 'manager', 'call me'],
+  handover_keywords: ['human', 'agent', 'representative', 'insaan', 'banda', 'manager', 'call me', 'delete my data'],
   opt_out_keywords: ['stop', 'unsubscribe', 'band karo', 'block'],
   opt_in_keywords: ['start', 'subscribe'],
 };

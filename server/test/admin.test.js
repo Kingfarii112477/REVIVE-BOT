@@ -161,3 +161,21 @@ describe('settings & integrations', () => {
     assert.equal(integ.data.whatsapp.accessToken.includes('test-wa-token'), false, 'token is masked');
   });
 });
+
+describe('public privacy policy', () => {
+  test('serves the privacy page without login, with security headers', async () => {
+    const r = await fetch(`${t.base}/privacy`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /text\/html/);
+    assert.ok(r.headers.get('content-security-policy'));
+    const html = await r.text();
+    assert.match(html, /Privacy Policy/);
+    assert.match(html, /id="data-deletion"/);
+    assert.match(html, /DELETE MY DATA/);
+  });
+  test('data deletion URL redirects to the deletion section', async () => {
+    const r = await fetch(`${t.base}/data-deletion`, { redirect: 'manual' });
+    assert.equal(r.status, 301);
+    assert.equal(r.headers.get('location'), '/privacy#data-deletion');
+  });
+});

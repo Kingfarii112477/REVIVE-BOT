@@ -60,7 +60,7 @@ Every webhook POST is verified with `META_APP_SECRET`. Requests with a bad signa
    The display name is reviewed by Meta, usually within a day or two.
 2. Update `WHATSAPP_PHONE_NUMBER_ID` to the new number's ID and restart.
 3. **Add a payment method** in WhatsApp Manager (*Settings → Payment methods*). It is required for template messages.
-4. Switch the app to **Live** mode (top of the app dashboard). Meta asks for a privacy-policy URL.
+4. Switch the app to **Live** mode (top of the app dashboard). Meta asks for a privacy-policy URL: use `https://<your-app>/privacy`. For **User data deletion**, choose "Data deletion instructions URL" and use `https://<your-app>/data-deletion`. Set `PRIVACY_CONTACT_EMAIL` to show a contact email on the page.
 5. Optional but recommended: complete **Business verification** in the Business portfolio. It raises your messaging limits.
 
 ## 6. Message templates (for messages outside the 24-hour window)

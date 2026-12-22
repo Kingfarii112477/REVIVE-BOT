@@ -52,6 +52,15 @@ describe('human handover', () => {
     assert.match(hist, /team member\) Ji main Ahmed/);
   });
 
+  test('a data deletion request goes to a human instead of the AI', async () => {
+    await t.sendWebhook(t.text(C, 'Please DELETE MY DATA'));
+    const { rows: [conv] } = await t.pool.query('select * from conversations');
+    assert.equal(conv.mode, 'human');
+    assert.equal(t.mocks.gemini.requests.length, 0);
+    const { rows: [h] } = await t.pool.query('select * from human_handover');
+    assert.equal(h.triggered_by, 'keyword');
+  });
+
   test('AI-initiated handover for payment verification marks payment as awaiting verification', async () => {
     await t.pool.query(`insert into products (sku, name, sizes, price, quantity) values ('RV-1', 'Test Shoe', '{40}', 3000, 2)`);
     t.mocks.gemini.script.push(call('create_order_draft', {
