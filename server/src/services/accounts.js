@@ -131,7 +131,7 @@ export async function recordSuccess(account) {
 
 const PROBLEM_TEXT = {
   token_expired: 'The access token has expired or was revoked. Connect this number again with a new token (WhatsApp accounts page).',
-  blocked: 'Meta is refusing some or all messages of this number ("API access blocked"). Often only messages that you start (follow-ups, campaigns) are affected and replies still arrive. Check the payment method and account status in WhatsApp Manager',
+  blocked: 'Meta is refusing requests for this number, so AI replies may not reach customers either. Answer from the phone, and check the alerts of the Meta app and the account status in WhatsApp Manager',
   error: 'The WhatsApp API could not be reached several times in a row.',
 };
 

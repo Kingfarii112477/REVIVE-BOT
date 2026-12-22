@@ -100,5 +100,5 @@ Five busy numbers will probably outgrow the free tiers. Watch the reply count, N
 |---|---|
 | Audit, architecture, database, WhatsApp routing, shared AI, stock, CRM, orders, campaigns, automation, dashboard, permissions, tests | Done |
 | Connecting numbers 2 to 5 | Owner: Meta IDs and tokens |
-| Lifting "API access blocked" on messages the business starts | Owner: payment method and business verification in WhatsApp Manager |
+| Lifting "API access blocked" on account 1 (since 22 December 2026 Meta also refuses the status check, so replies are probably affected) | Owner: alerts of the Meta app, account status, business verification, payment method |
 | Meta ads | Not built; needs an authorised Marketing API connection |
