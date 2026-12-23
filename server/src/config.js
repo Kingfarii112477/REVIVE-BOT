@@ -84,6 +84,9 @@ export const config = {
     advanceCharge: int(env.ADVANCE_DELIVERY_CHARGE, 520),
   },
 
+  // Reply to option 1 of the welcome message (catalog, group links, team numbers). "\\n" in the value is a line break.
+  welcomeReply1: (env.WELCOME_REPLY_1 || '').replace(/\\n/g, '\n').trim(),
+
   voice: {
     ttsModel: env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
     ttsFallbackModel: env.GEMINI_TTS_FALLBACK_MODEL ?? 'gemini-3.8-flash-lite-tts',

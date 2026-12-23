@@ -30,7 +30,7 @@ There is no WhatsApp Web scraping or QR-code automation.
 | **WhatsApp** | Webhook with challenge verification and `X-Hub-Signature-256` signature checks. Covers text, photos, interactive buttons, locations and voice notes. Marks messages read. Tracks sent/delivered/read/failed. De-duplicates Meta's retries. |
 | **AI agent** | Gemini function calling with 15 tools: product search and details, photos and videos, photo matching, customer details, order items, payment terms, payment reference, order summary, confirm, cancel, order status, wholesale lead and human handover. Bursts of messages get one combined reply. The AI can see photos customers send. |
 | **Guardrails** | Prices, sizes and stock come only from the database. Each workflow step is checked by the server and backed by database constraints. Payment details, summaries and confirmations are fixed server texts. Only a team member can verify a payment, and never from a screenshot alone. Stock is reserved only when the customer approves, so it is never oversold. |
-| **Sales flow** | Instant welcome. Retail/wholesale identification. Discovery. Product spotlight cards with all real photos, ordered by angle. Details → advance terms → Easypaisa details → screenshot and TID → team verification → summary with ✅ CONFIRM ORDER / ✏️ CHANGE DETAILS → dispatch slip. See [Orders & payments](docs/ORDERS_PAYMENTS.md). |
+| **Sales flow** | Instant welcome with options 1-3 (texts set in Automation). Retail/wholesale identification. Discovery. Product spotlight cards with all real photos, ordered by angle. Details → advance terms → Easypaisa details → screenshot and TID → team verification → summary with ✅ CONFIRM ORDER / ✏️ CHANGE DETAILS → dispatch slip. See [Orders & payments](docs/ORDERS_PAYMENTS.md). |
 | **Payments** | Admin-controlled payment account with password-confirmed changes and history. One new order needs one fresh payment: transaction IDs and screenshots can't be reused. Payment queue, AI receipt hints, verify/reject/refund, full audit trail. |
 | **Voice** | Voice notes are transcribed (English, Urdu including Urdu-English mix, Hindi, Persian; Pashto partly) and answered like text. Optional voice-note replies only in languages that passed a real test (English, Urdu and Hindi passed), and only when every price and size in the generated voice note checks out. See [Voice agent](docs/VOICE.md). |
 | **Team** | Owner plus team members with permissions (inventory, pricing, chats, orders, verify payments, dispatch, settings, analytics). |
@@ -51,7 +51,7 @@ WhatsApp customer ──► Meta Cloud API ──► POST /webhook/whatsapp (sig
                                              │
                                              ▼
                                inbound processor (per-chat queue + debounce)
-                      opt-out · confirm-button · human mode · handover keywords · welcome
+                      opt-out · confirm-button · human mode · handover keywords · welcome and its options 1-3
                                              │
                                              ▼
                         Gemini agent ⇄ tools ⇄ PostgreSQL (Supabase)

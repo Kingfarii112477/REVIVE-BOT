@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { one, query } from '../db/pool.js';
+import { normalizeDigits } from '../lib/language.js';
 import { logger } from '../lib/logger.js';
 import { normalizePhone } from '../lib/phone.js';
 import { runAgent } from '../agent/agent.js';
@@ -15,6 +16,12 @@ import { clientFor } from '../services/whatsapp.js';
 
 const GREETING_RE =
   /^(hi+|hii+|hello+|helo|hey+|hy|salam|salaam|slam|aoa|a\.o\.a|assalam[\s-]*o?[\s-]*alaikum|asalam[\s-]*o?[\s-]*alaikum|assalamualaikum|السلام علیکم|السلام عليكم)[\s!.?,👋🙂😊]*$/i;
+
+/** The option (1, 2 or 3) a customer picked from the welcome message: "1", "2️⃣", "۳", "option 1". Null for anything else. */
+export function menuChoice(text) {
+  const t = normalizeDigits(text).replace(/[\uFE0F\u20E3]/g, '').trim();
+  return t.match(/^(?:(?:option|number|no)\.?\s*)?([123])\s*[.)]?$/i)?.[1] || null;
+}
 
 const pending = new Set();
 const queues = new Map(); // conversationId -> { timer, running, rerun }
@@ -289,12 +296,25 @@ async function handleInbound(account, msg, profileName) {
 
   // 8. Instant welcome for brand-new chats.
   if (conversation.is_new && settings.welcome_enabled) {
-    await sendToCustomer({ ...ctx, sender: 'system', text: settings.welcome_message });
+    await sendToCustomer({ ...ctx, sender: 'system', text: settings.welcome_message, metadata: { welcome: true } });
     await addCustomerTags(customer.id, ['new-lead']);
     if (parsed.type === 'text' && GREETING_RE.test(text.trim())) return;
   }
 
-  // 9. AI reply: the caller schedules it (debounced, so a burst of messages gets one coherent answer).
+  // 9. An option picked from the welcome message gets the owner's own text. Only directly after the welcome: later on, a
+  // "2" may answer another question (how many pairs, which of these shoes), so the AI reads it in context.
+  const choice = parsed.type === 'text' ? menuChoice(text) : null;
+  const reply = choice && settings[`welcome_reply_${choice}`]?.trim();
+  if (reply) {
+    const last = await one(
+      `select metadata from messages where conversation_id = $1 and direction = 'outbound' order by id desc limit 1`, [conversation.id]);
+    if (last?.metadata?.welcome) {
+      await sendToCustomer({ ...ctx, sender: 'system', text: reply });
+      return;
+    }
+  }
+
+  // 10. AI reply: the caller schedules it (debounced, so a burst of messages gets one coherent answer).
   return conversation.id;
 }
 

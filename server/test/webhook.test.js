@@ -37,7 +37,7 @@ describe('inbound processing', () => {
     assert.equal(r.status, 200);
     assert.equal(t.mocks.gemini.requests.length, 0);
     assert.equal(t.mocks.graph.sent.length, 1);
-    assert.match(t.mocks.graph.sent[0].text.body, /Welcome to REVIVE PK/);
+    assert.match(t.mocks.graph.sent[0].text.body, /REVIVE PK\* mein khush aamdeed/);
     assert.equal(t.mocks.graph.sent[0].to, '923001112233');
     const { rows: [c] } = await t.pool.query('select * from customers');
     assert.equal(c.profile_name, 'Ali Khan');
@@ -50,17 +50,53 @@ describe('inbound processing', () => {
       // The welcome comes before the customer's message, so the model answers the question.
       assert.equal(body.contents.at(-1).role, 'user');
       assert.match(body.contents.at(-1).parts.at(-1).text, /I want RV-1023/);
-      assert.match(body.contents.at(-2).parts[0].text, /Welcome to REVIVE PK/);
+      assert.match(body.contents.at(-2).parts[0].text, /REVIVE PK\* mein khush aamdeed/);
       return say('Ji! RV-1023 ki details bhej raha hoon.');
     });
     await t.sendWebhook(t.text('923001112233', 'Hi, I want RV-1023'));
     assert.equal(t.mocks.graph.sent.length, 2);
-    assert.match(t.mocks.graph.sent[0].text.body, /Welcome to REVIVE PK/);
+    assert.match(t.mocks.graph.sent[0].text.body, /REVIVE PK\* mein khush aamdeed/);
     assert.equal(t.mocks.graph.sent[1].text.body, 'Ji! RV-1023 ki details bhej raha hoon.');
     // A second run (e.g. a duplicate schedule) has nothing left to answer.
     const { runAgent } = await import('../src/agent/agent.js');
     const { rows: [cv] } = await t.pool.query('select id from conversations');
     assert.deepEqual(await runAgent(cv.id), { replied: false, reason: 'nothing_to_answer' });
+  });
+
+  test('an option picked from the welcome message gets the exact text of the owner, without the AI', async () => {
+    const { updateSettings, DEFAULT_SETTINGS } = await import('../src/services/settings.js');
+    const mine = 'Catalog: https://wa.me/c/923450000001\nTeam: 0345 0000001';
+    await updateSettings({ welcome_reply_1: mine }, null);
+    const picks = { 923001110001: ['1', mine], 923001110002: ['2️⃣', DEFAULT_SETTINGS.welcome_reply_2], 923001110003: ['۳', DEFAULT_SETTINGS.welcome_reply_3] };
+    for (const [wa, [pick, expected]] of Object.entries(picks)) {
+      await t.sendWebhook(t.text(wa, 'salam'));
+      await t.sendWebhook(t.text(wa, pick));
+      assert.equal(t.mocks.graph.sent.at(-1).to, wa);
+      assert.equal(t.mocks.graph.sent.at(-1).text.body, expected);
+    }
+    assert.equal(t.mocks.graph.sent.length, 6);
+    assert.equal(t.mocks.gemini.requests.length, 0);
+    // Later in the chat a number answers the last question ("how many pairs?"), so it goes to the AI, which knows the options.
+    t.mocks.gemini.script.push((body) => {
+      assert.equal(body.contents.at(-1).parts.at(-1).text, '1');
+      assert.ok(JSON.stringify(body.systemInstruction || body.system_instruction).includes('https://wa.me/c/923450000001'));
+      return say('Kis city mein chahiye?');
+    });
+    await t.sendWebhook(t.text('923001110002', '1'));
+    assert.equal(t.mocks.graph.sent.at(-1).text.body, 'Kis city mein chahiye?');
+  });
+
+  test('an empty option text leaves the answer to the AI', async () => {
+    await t.sendWebhook(t.text('923001110004', 'salam'));
+    t.mocks.gemini.script.push(say('Ji, aap ka size kya hai?'));
+    await t.sendWebhook(t.text('923001110004', '1'));
+    assert.equal(t.mocks.graph.sent.at(-1).text.body, 'Ji, aap ka size kya hai?');
+  });
+
+  test('only a plain option number counts as a pick', async () => {
+    const { menuChoice } = await import('../src/webhook/processor.js');
+    for (const [text, n] of [['1', '1'], [' 2. ', '2'], ['3️⃣', '3'], ['Option 1', '1'], ['٢', '2']]) assert.equal(menuChoice(text), n, text);
+    for (const text of ['4', '12', '1 pair', 'size 1', '', null, '2 3']) assert.equal(menuChoice(text), null, String(text));
   });
 
   test('duplicate webhook deliveries are processed once', async () => {

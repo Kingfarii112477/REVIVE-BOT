@@ -3,18 +3,37 @@ import { many, one, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { VOICE_LANGUAGES } from '../lib/language.js';
 
-export const WELCOME_MESSAGE = `Assalam-o-Alaikum! 👋 Welcome to REVIVE PK ♻️
+export const WELCOME_MESSAGE = `Assalam o Alaikum! 👋
+*REVIVE PK* mein khush aamdeed ❤️
 
-Looking for premium imported shoes?
+Imported A-grade pre-loved branded shoes, poore Pakistan mein delivery 🚚
 
-We offer carefully selected A-grade imported footwear at affordable prices.
+Aap kya dhoond rahe hain?
 
-Are you shopping for yourself or looking for wholesale stock?`;
+1️⃣ Apne liye 1 ya 2 pairs
+2️⃣ Wholesale (50+ pairs)
+3️⃣ Kuch aur poochna hai
+
+Bas number likh dein, ya seedha apna *size* aur *pasand ka brand* bata dein 👟`;
+
+const WELCOME_REPLY_2 = `Bohat khoob! 🤝 Wholesale ke liye bas 2 cheezein bata dein:
+
+• Kitne pairs chahiye?
+• Kis city mein delivery chahiye?
+
+Phir hum aap ko poori detail bhej dete hain.`;
+
+const WELCOME_REPLY_3 = 'Ji zaroor, poochein! 😊 Size, price, delivery ya payment, jo bhi sawal ho.';
 
 /** Default automation settings. Stored overrides live in automation_settings. */
 export const DEFAULT_SETTINGS = {
   welcome_enabled: true,
   welcome_message: WELCOME_MESSAGE,
+  // Sent word for word when a customer answers the welcome message with 1, 2 or 3 (empty = the AI answers).
+  // Reply 1 holds the team's phone numbers and group links, so its default comes from a private environment variable.
+  welcome_reply_1: config.welcomeReply1,
+  welcome_reply_2: WELCOME_REPLY_2,
+  welcome_reply_3: WELCOME_REPLY_3,
   ai_enabled: true,
   ai_model: '', // empty = GEMINI_MODEL env var
   ai_temperature: 0.6,

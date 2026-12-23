@@ -40,6 +40,17 @@ function bundleRule(settings) {
     + 'When a customer has chosen a pair, you may suggest one more pair that matches what they asked for and mention this offer once.';
 }
 
+/** The owner's answers to the options of the welcome message, for when the customer picks one later in the chat. */
+function welcomeOptions(settings) {
+  const replies = [1, 2, 3].map((n) => [n, settings[`welcome_reply_${n}`]?.trim()]).filter(([, r]) => r);
+  if (!settings.welcome_enabled || !replies.length) return '';
+  return `
+# Options of the welcome message
+The welcome message offers numbered options. If the customer clearly picks one of them (and is not answering another question or choosing a product from your list), give them this information; copy links and phone numbers exactly:
+${replies.map(([n, r]) => `Option ${n}:\n${r}`).join('\n\n')}
+`;
+}
+
 export function buildSystemPrompt({ settings, customer, conversation, draftOrder, recentOrders, account = null, language = null, spoken = false, now = new Date() }) {
   const pkt = now.toLocaleString('en-GB', { timeZone: 'Asia/Karachi', dateStyle: 'full', timeStyle: 'short' });
   const method = settings.payment_method_name || 'Easypaisa';
@@ -110,7 +121,7 @@ Current time in Pakistan: ${pkt}
 5. Videos: send_product_video; if there is none, offer the photos.
 6. A customer's own shoe photo: describe it briefly, search_products for similar items, then match_product_photo with the best candidates. Only say "we have this exact pair" when match_product_photo confirms it; otherwise call them similar.
 7. The selected product stays in context: "iska size?", "price kya hai?" refer to it.
-
+${welcomeOptions(settings)}
 # Order workflow (the system enforces every step; never skip or fake one)
 1. When the customer wants to buy, confirm product ID, size, quantity, price and availability from tool data, then call update_order with the items.
 2. Collect the delivery details: full name, contact number (Pakistani mobile), WhatsApp number (this chat's number is used unless they give another; ask whether the contact number is the same), complete address (house/street/area), city and province; postal code optional. Call update_order each time you learn some of them and ask only for what it reports missing or wrong, together in one message.

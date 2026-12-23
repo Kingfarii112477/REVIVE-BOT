@@ -74,7 +74,7 @@ describe('incoming voice notes', () => {
     await t.sendWebhook(t.inbound('923339990000', { type: 'audio', audio: { id: 'voice-new', mime_type: 'audio/ogg; codecs=opus', voice: true } }));
     const toNew = t.mocks.graph.sent.filter((m) => m.to === '923339990000');
     assert.equal(toNew.length, 2);
-    assert.match(toNew[0].text.body, /Welcome to REVIVE PK/);
+    assert.match(toNew[0].text.body, /REVIVE PK\* mein khush aamdeed/);
     assert.equal(toNew[1].text.body, 'جی، Nike سائز 42 میں دستیاب ہے۔');
   });
 

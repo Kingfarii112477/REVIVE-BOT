@@ -4,7 +4,7 @@ import { useSettings } from '../lib/useSettings.js';
 import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
 const KEYS = [
-  'welcome_enabled', 'welcome_message', 'handover_message', 'human_mode_auto_reply', 'handover_keywords', 'opt_out_keywords', 'owner_reply_pause_hours',
+  'welcome_enabled', 'welcome_message', 'welcome_reply_1', 'welcome_reply_2', 'welcome_reply_3', 'handover_message', 'human_mode_auto_reply', 'handover_keywords', 'opt_out_keywords', 'owner_reply_pause_hours',
   'followup_enabled', 'followup_delay_hours', 'followup_max_count', 'followup_message', 'followup_template_name', 'followup_template_language',
   'order_update_notifications', 'order_update_template_name', 'order_update_template_language', 'admin_whatsapp_number', 'notify_admin_whatsapp',
   'low_stock_alerts', 'vip_enabled', 'vip_min_orders', 'vip_min_spend',
@@ -28,8 +28,13 @@ export default function AutomationSettings() {
           <h2>Welcome message</h2>
           <Switch checked={d.welcome_enabled} onChange={(v) => s.set('welcome_enabled', v)} label="Send instantly to new customers" />
           <Field label="Message" hint={<button className="btn ghost sm" style={{ padding: 0 }} onClick={() => s.reset('welcome_message')}>Reset to default</button>}>
-            <textarea className="textarea" rows={7} value={d.welcome_message} onChange={(e) => s.set('welcome_message', e.target.value)} />
+            <textarea className="textarea" rows={12} value={d.welcome_message} onChange={(e) => s.set('welcome_message', e.target.value)} />
           </Field>
+          {[1, 2, 3].map((n) => (
+            <Field key={n} label={`Reply when the customer answers ${n}`} hint={n === 1 ? 'Sent word for word when the customer answers the welcome message with this number. Leave empty to let the AI answer.' : undefined}>
+              <textarea className="textarea" rows={n === 1 ? 12 : n === 2 ? 6 : 2} value={d[`welcome_reply_${n}`]} onChange={(e) => s.set(`welcome_reply_${n}`, e.target.value)} />
+            </Field>
+          ))}
         </div>
 
         <div className="card stack">
