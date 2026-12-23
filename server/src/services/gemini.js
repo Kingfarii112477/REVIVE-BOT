@@ -9,6 +9,14 @@ export function isGeminiConfigured() {
   return Boolean(config.gemini.apiKey);
 }
 
+/** Thought signatures belong to the model that wrote them; another model gets the documented placeholder. */
+const writtenBy = new WeakMap(); // a model turn → the model that wrote it
+function contentsFor(model, contents) {
+  return contents.map((c) => (c.parts?.some((p) => p.thoughtSignature) && writtenBy.get(c) !== model
+    ? { ...c, parts: c.parts.map((p) => (p.thoughtSignature ? { ...p, thoughtSignature: 'skip_thought_signature_validator' } : p)) }
+    : c));
+}
+
 export async function generateContent({
   model, systemInstruction, contents, tools, temperature = 0.6, maxOutputTokens = 1024, responseSchema, timeoutMs,
 }) {
@@ -32,12 +40,15 @@ export async function generateContent({
     body.toolConfig = { functionCallingConfig: { mode: 'AUTO' } };
   }
 
+  // Rate-limited or overloaded: the second model answers at once (its quota is separate), then both are tried again.
+  const spare = [config.gemini.fallbackModel, config.gemini.fallbackModel && config.gemini.model].find((m) => m && m !== useModel) || null;
+  const plan = spare ? [useModel, spare, useModel, spare] : [useModel, useModel, useModel];
   let lastErr;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(`${config.gemini.apiBase}/models/${encodeURIComponent(useModel)}:generateContent`, {
+  for (const [attempt, tryModel] of plan.entries()) {
+    const res = await fetch(`${config.gemini.apiBase}/models/${encodeURIComponent(tryModel)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini.apiKey },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, contents: contentsFor(tryModel, contents) }),
       signal: AbortSignal.timeout(timeoutMs || config.gemini.timeoutMs),
     });
     const text = await res.text();
@@ -52,15 +63,16 @@ export async function generateContent({
       if (!candidate?.content) {
         throw new ExternalApiError('Gemini', 200, `no content (finishReason=${candidate?.finishReason || data.promptFeedback?.blockReason || 'unknown'})`);
       }
+      writtenBy.set(candidate.content, tryModel);
       return { content: candidate.content, finishReason: candidate.finishReason, usage: data.usageMetadata };
     }
-    lastErr = new ExternalApiError('Gemini', res.status, data?.error?.message || res.statusText);
+    const err = new ExternalApiError('Gemini', res.status, data?.error?.message || res.statusText, { model: tryModel });
+    // A problem of the spare model alone (for example it was retired) must not hide what happened to the main one.
+    if (!lastErr || tryModel === useModel) lastErr = err;
     // Retry on rate limits / transient server errors.
-    if (res.status === 429 || res.status >= 500) {
-      await new Promise((r) => setTimeout(r, config.isTest ? 10 : 800 * (attempt + 1)));
-      continue;
-    }
-    break;
+    if (tryModel === useModel && res.status !== 429 && res.status < 500) break;
+    if (attempt === plan.length - 1) break;
+    if (!(spare && attempt === 0)) await new Promise((r) => setTimeout(r, config.isTest ? 10 : 800 * (attempt + 1)));
   }
   throw lastErr;
 }

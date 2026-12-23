@@ -11,7 +11,8 @@ async function main() {
   await migrate();
   await seedAdmin();
   const app = createApp();
-  const server = app.listen(config.port, () => {
+  const server = app.listen(config.port, (err) => {
+    if (err) throw err;
     logger.info(`REVIVE PK server listening on :${config.port}`, { integrations: integrationStatus() });
     console.log(`Dashboard: ${config.appBaseUrl}  ·  Webhook: ${config.appBaseUrl}/webhook/whatsapp`);
   });

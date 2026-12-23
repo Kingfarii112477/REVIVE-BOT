@@ -33,11 +33,15 @@ beforeEach(async () => {
 });
 
 describe('incoming voice notes', () => {
+  // Listening and answering in text; the spoken answers have their own tests below.
+  beforeEach(async () => { await api('PATCH', '/api/settings', { voice_enabled: false }); });
+
   test('a voice note is downloaded, transcribed with its language, stored, and answered like a typed message', async () => {
     t.mocks.gemini.script.push(
       stt(URDU_ASK, 'ur', { mixed_with_english: true }),
       (body) => {
-        assert.equal(body.contents.at(-1).parts.at(-1).text, `[Voice note, auto-transcribed (Urdu)]: "${URDU_ASK}"`);
+        assert.equal(body.contents.at(-1).parts.at(-1).text, URDU_ASK, 'the customer\'s words arrive without any label');
+        assert.match(body.contents.at(-1).parts.at(-2).text, /^<context>The customer SAID this aloud, in Urdu\./);
         return call('search_products', { brand: 'nike', size: '42' });
       },
       say('جی، Nike سائز 42 میں دستیاب ہے۔'),
@@ -46,7 +50,7 @@ describe('incoming voice notes', () => {
     const sttReq = t.mocks.gemini.requests[0].body;
     assert.equal(sttReq.contents[0].parts[0].inlineData.mimeType, 'audio/ogg');
     assert.ok(Buffer.from(sttReq.contents[0].parts[0].inlineData.data, 'base64').subarray(0, 4).equals(Buffer.from('OggS')));
-    assert.match(sttReq.systemInstruction.parts[0].text, /Never translate/);
+    assert.match(sttReq.systemInstruction.parts[0].text, /Never answer, translate/);
     assert.equal(sttReq.generationConfig.responseMimeType, 'application/json');
     assert.equal(sttReq.generationConfig.temperature, 0);
 
@@ -63,7 +67,8 @@ describe('incoming voice notes', () => {
     const w = parseWav(toneWav(2, 16000));
     t.mocks.graph.media['voice-new'] = { mimeType: 'audio/ogg; codecs=opus', buffer: encodeOggOpus(w.pcm, w.sampleRate).ogg };
     t.mocks.gemini.script.push(stt(URDU_ASK), (body) => {
-      assert.match(body.contents.at(-1).parts.at(-1).text, /Voice note, auto-transcribed \(Urdu\)/);
+      assert.equal(body.contents.at(-1).parts.at(-1).text, URDU_ASK);
+      assert.match(body.contents.at(-1).parts.at(-2).text, /SAID this aloud, in Urdu/);
       return say('جی، Nike سائز 42 میں دستیاب ہے۔');
     });
     await t.sendWebhook(t.inbound('923339990000', { type: 'audio', audio: { id: 'voice-new', mime_type: 'audio/ogg; codecs=opus', voice: true } }));
@@ -80,7 +85,7 @@ describe('incoming voice notes', () => {
     assert.equal(m.metadata.voice.language, 'roman_urdu');
 
     t.mocks.gemini.script.push(stt('', 'unclear', { confidence: 'low' }), (body) => {
-      assert.match(body.contents.at(-1).parts.at(-1).text, /no clear speech: politely ask the customer to repeat or type/);
+      assert.match(body.contents.at(-1).parts.at(-1).text, /no clear speech\. Politely ask them to repeat it or type/);
       return say('Maazrat, awaz saaf nahi aayi. Dobara bhej dein ya likh dein?');
     });
     await t.sendWebhook(voiceNote('voice-u'));
@@ -150,6 +155,98 @@ describe('voice replies', () => {
     assert.deepEqual([a.ok, a.language], [true, 'ur']);
   });
 
+  test('by default a voice note is answered with a voice note only, and a typed message with text only', async () => {
+    t.mocks.gemini.script.push(stt(URDU_ASK), (body) => {
+      const prompt = body.systemInstruction.parts[0].text;
+      assert.match(prompt, /sent as a VOICE NOTE only/);
+      assert.match(prompt, /Write it in URDU SCRIPT/);
+      return say(`[Voice note, auto-transcribed (Urdu)]: "${URDU_REPLY}"`); // a copied label must be neither spoken nor shown
+    }, stt(URDU_REPLY));
+    await t.sendWebhook(voiceNote());
+    assert.deepEqual(t.mocks.graph.sent.map((m) => m.type), ['audio'], 'one voice note, no text copy');
+    assert.equal(t.mocks.gemini.tts[0].body.input[0].text, URDU_REPLY);
+
+    t.mocks.gemini.script.push((body) => {
+      assert.doesNotMatch(body.systemInstruction.parts[0].text, /VOICE NOTE only/);
+      return say('Ji, 5,500 rupees.');
+    });
+    await t.sendWebhook(t.text(C, 'price kitni hai bhai'));
+    assert.deepEqual(t.mocks.graph.sent.map((m) => m.type), ['audio', 'text']);
+
+    // A longer spoken answer stays a voice note, and so does the question to repeat something unclear.
+    const long = `جی، ${'یہ جوتا بہت اچھی حالت میں ہے اور آرام دہ بھی ہے۔ '.repeat(12)}`.trim();
+    assert.ok(long.length > 500);
+    t.mocks.gemini.script.push(stt('اس کے بارے میں بتائیں'), say(long), stt('', 'unclear', { confidence: 'low' }), say('معذرت، دوبارہ بتا دیں؟'));
+    await t.sendWebhook(voiceNote('voice-5'));
+    await t.sendWebhook(voiceNote('voice-6'));
+    assert.deepEqual(t.mocks.graph.sent.map((m) => m.type), ['audio', 'text', 'audio', 'audio']);
+  });
+
+  test('photos asked for by voice: the photos arrive, then the spoken answer', async () => {
+    await t.pool.query(`insert into product_images (product_id, url) values (1, 'https://img.example/rv1.jpg')`);
+    t.mocks.gemini.script.push(stt('تصویر دکھائیں'), call('send_product_photos', { product_ids: ['RV-1'] }), say('یہ رہی تصویر۔ پسند آئی؟'));
+    await t.sendWebhook(voiceNote());
+    assert.deepEqual(t.mocks.graph.sent.map((m) => m.type), ['image', 'audio']);
+  });
+
+  test('live voice models speak first; a full quota moves on to the next model and is not asked again at once', async () => {
+    const { config } = await import('../src/config.js');
+    config.voice.liveModels = ['live-a', 'live-b'];
+    try {
+      const g = t.mocks.gemini;
+      const ask = async (id) => {
+        g.script.push(stt(URDU_ASK), say(URDU_REPLY), stt(URDU_REPLY));
+        await t.sendWebhook(voiceNote(id));
+        assert.equal(lastSent().type, 'audio');
+      };
+      g.liveScript.push('quota');
+      await ask('l1');
+      assert.deepEqual(g.live.map((x) => x.model), ['live-a', 'live-b']);
+      assert.equal(g.live[1].text, URDU_REPLY);
+      assert.equal(g.live[1].setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore');
+      assert.match(g.live[1].setup.systemInstruction.parts[0].text, /word for word[\s\S]*Pakistani Urdu/);
+      assert.equal(g.live[1].closed, true);
+      assert.ok(Math.abs(oggOpusDuration(t.mocks.graph.uploads[0].file) - 1.2) < 0.05);
+      await ask('l2');
+      assert.deepEqual(g.live.map((x) => x.model), ['live-a', 'live-b', 'live-b'], 'live-a rests');
+      g.liveScript.push({ stopAfter: 2 }); // breaks off in the middle: never send half an answer
+      await ask('l3');
+      assert.equal(g.tts.length, 1);
+    } finally {
+      config.voice.liveModels = [];
+    }
+  });
+
+  test('when the chat model is rate-limited the second model answers, with a signature placeholder', async () => {
+    const { config } = await import('../src/config.js');
+    const { generateContent } = await import('../src/services/gemini.js');
+    config.gemini.fallbackModel = 'gemini-spare';
+    try {
+      const g = t.mocks.gemini;
+      const from = g.requests.length;
+      let n = 0;
+      g.beforeRespond = () => { n++; g.failWith = n === 1 ? 429 : null; };
+      g.script.push([{ functionCall: { name: 'x', args: {} }, thoughtSignature: 'spare-sig' }], say('ok'));
+      const user = { role: 'user', parts: [{ text: 'a' }] };
+      const { content } = await generateContent({ contents: [user] });
+      await generateContent({ contents: [user, content] });
+      const reqs = g.requests.slice(from);
+      assert.deepEqual(reqs.map((r) => /models\/([^:]+)/.exec(r.url)[1]), ['gemini-test', 'gemini-spare', 'gemini-test']);
+      assert.equal(reqs[2].body.contents[1].parts[0].thoughtSignature, 'skip_thought_signature_validator');
+    } finally {
+      config.gemini.fallbackModel = '';
+    }
+  });
+
+  test('the language of a reply is decided in code: spoken Urdu in Urdu letters, typed text the way it was typed', async () => {
+    const { replyLanguage } = await import('../src/agent/agent.js');
+    const typed = (body) => ({ direction: 'inbound', type: 'text', body });
+    const spoken = (language) => ({ direction: 'inbound', type: 'audio', body: 'x', metadata: { voice: { transcribed: true, language } } });
+    const cases = [[[spoken('ur')], 'ur'], [[spoken('ps')], 'ur'], [[spoken('en')], 'en'], [[typed('سلام، زه د Nike بوټ غواړم')], 'ur'], [[typed('price kitni hai bhai')], 'roman_urdu'],
+      [[spoken('ur'), typed('tasveer dikhao')], 'roman_urdu'], [[typed('Do you have size 42?')], 'en'], [[typed('kya size 42 hai'), typed('42')], 'roman_urdu'], [[typed('42')], null]];
+    for (const [history, want] of cases) assert.equal(replyLanguage(history), want, JSON.stringify(history));
+  });
+
   test('Voice only: a rate-limited model falls back to the second model; if speech fails, the text is sent', async () => {
     await api('PATCH', '/api/settings', { voice_enabled: true, voice_reply_mode: 'voice' });
     await markTested('ur');
@@ -172,14 +269,21 @@ describe('voice replies', () => {
 
   test('a voice note whose price or size does not come back exactly is never sent; the customer gets the text', async () => {
     await api('PATCH', '/api/settings', { voice_enabled: true, voice_reply_mode: 'voice' });
-    await markTested('ur');
-    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY), stt(URDU_REPLY.replace('5500', '5900')));
+    const wrong = () => stt(URDU_REPLY.replace('5500', '5900'));
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY), wrong(), stt(URDU_REPLY));
     await t.sendWebhook(voiceNote());
-    assert.equal(t.mocks.gemini.tts.length, 1);
+    assert.equal(lastSent().type, 'audio', 'another voice said it correctly');
+    assert.deepEqual(t.mocks.gemini.tts.map((x) => x.body.model), ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+    t.mocks.graph.uploads.length = 0;
+    await t.pool.query('delete from activity_events');
+
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(URDU_REPLY), wrong(), wrong());
+    await t.sendWebhook(voiceNote('voice-8'));
+    assert.equal(t.mocks.gemini.tts.length, 4);
     assert.equal(t.mocks.graph.uploads.length, 0, 'the wrong voice note is not even uploaded');
     assert.equal(lastSent().type, 'text');
     assert.equal(lastSent().text.body, URDU_REPLY);
-    const { rows: [a] } = await t.pool.query(`select ok, detail from activity_events where type = 'voice_out'`);
+    const { rows: [a] } = await t.pool.query(`select ok, detail from activity_events where type = 'voice_out' order by id`);
     assert.equal(a.ok, false);
     assert.deepEqual([a.detail.reason, a.detail.said, a.detail.heard], ['number_check', ['42', '5500'], ['42', '5900']]);
 
@@ -267,11 +371,13 @@ describe('voice settings and language tests', () => {
     assert.ok(v.data.voices.female.includes('Kore') && v.data.voices.male.includes('Charon'));
     assert.deepEqual(v.data.tts_models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
 
-    // A passed test only counts for the TTS model it was run with.
+    // Urdu and English are always ready; for other languages a passed test only counts for the model it was run with.
+    await markTested('hi');
     await api('PATCH', '/api/settings', { voice_tts_model: 'gemini-2.5-flash-preview-tts' });
     const { languageReady } = await import('../src/services/voice.js');
     const { getSettings } = await import('../src/services/settings.js');
-    assert.equal(await languageReady('ur', await getSettings({ fresh: true })), false, 'Urdu was tested with another model: test again');
+    assert.equal(await languageReady('hi', await getSettings({ fresh: true })), false, 'Hindi was tested with another model: test again');
+    assert.equal(await languageReady('ur', await getSettings()), true);
     await api('PATCH', '/api/settings', { voice_tts_model: '' });
     assert.equal(await languageReady('ur', await getSettings({ fresh: true })), true);
   });

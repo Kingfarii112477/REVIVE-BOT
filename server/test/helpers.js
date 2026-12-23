@@ -1,6 +1,7 @@
 // Test harness: real PostgreSQL + local mock HTTP servers standing in for the
 // WhatsApp Graph API and Gemini API. The app under test is the real app.
 import http from 'node:http';
+import { WebSocketServer } from 'ws';
 import crypto from 'node:crypto';
 
 function listen(handler) {
@@ -130,7 +131,9 @@ export async function startMocks() {
   });
 
   // tts: speech requests (Interactions API); ttsFail: [status, ...] answered in order before succeeding.
-  const gemini = { requests: [], script: [], failWith: null, beforeRespond: null, tts: [], ttsFail: [], ttsAudio: null };
+  const gemini = { requests: [], script: [], failWith: null, beforeRespond: null, tts: [], ttsFail: [], ttsAudio: null,
+    // live: speech requests to the Live API (WebSocket). liveScript: what the next ones do ('quota', 'silent', { transcript, stopAfter }).
+    live: [], liveScript: [] };
   const geminiServer = await listen(async (req, res) => {
     const body = JSON.parse(await readBody(req));
     res.setHeader('content-type', 'application/json');
@@ -158,6 +161,35 @@ export async function startMocks() {
     const parts = typeof step === 'function' ? step(body) : step;
     res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] }));
   });
+
+  const wss = new WebSocketServer({ noServer: true });
+  geminiServer.on('upgrade', (req, socket, head) => wss.handleUpgrade(req, socket, head, (ws) => {
+    const call = { url: req.url, key: req.headers['x-goog-api-key'], closed: false };
+    ws.on('close', () => { call.closed = true; });
+    const step = gemini.liveScript.shift() || {};
+    ws.on('message', (raw) => {
+      const m = JSON.parse(raw);
+      const send = (o) => ws.send(Buffer.from(JSON.stringify(o)));
+      if (m.setup) {
+        Object.assign(call, { setup: m.setup, model: m.setup.model.replace('models/', '') });
+        gemini.live.push(call);
+        if (step === 'quota') return ws.close(1011, 'You exceeded your current quota, please check your plan and billing details.');
+        return send({ setupComplete: {} });
+      }
+      call.text = m.realtimeInput.text.replace(/^<read>|<\/read>$/g, '');
+      if (step === 'silent') return send({ serverContent: { turnComplete: true } });
+      const pcm = toneWav(1.2).subarray(44);
+      const pieces = 6;
+      const size = Math.floor(pcm.length / pieces / 2) * 2;
+      for (let i = 0; i < (step.stopAfter ?? pieces); i++) {
+        send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm.subarray(i * size, (i + 1) * size).toString('base64') } }] } } });
+      }
+      if (step.hang) return undefined;
+      if (step.stopAfter !== undefined) return ws.close(1011, 'internal error');
+      send({ serverContent: { outputTranscription: { text: step.transcript ?? call.text } } });
+      return send({ serverContent: { turnComplete: true } });
+    });
+  }));
 
   graph.base = `http://127.0.0.1:${graphServer.address().port}`;
   return {
@@ -189,6 +221,8 @@ export async function setupApp({ extraEnv } = {}) {
     GEMINI_API_KEY: 'test-gemini-key',
     GEMINI_API_BASE: mocks.geminiUrl,
     GEMINI_MODEL: 'gemini-test',
+    GEMINI_FALLBACK_MODEL: '',
+    GEMINI_LIVE_MODELS: '',
     INBOUND_DEBOUNCE_MS: '0',
     ENABLE_SCHEDULER: 'false',
     CRON_SECRET: 'cron-secret-123',
@@ -211,6 +245,7 @@ export async function setupApp({ extraEnv } = {}) {
   const processor = await import('../src/webhook/processor.js');
   const settings = await import('../src/services/settings.js');
   const accounts = await import('../src/services/accounts.js');
+  const voice = await import('../src/services/voice.js');
 
   async function reset() {
     await pool.query(`truncate products, product_images, customers, conversations, messages, orders, order_items,
@@ -224,6 +259,7 @@ export async function setupApp({ extraEnv } = {}) {
     await pool.query(`delete from admin_users where role <> 'owner'`);
     await pool.query(`select setval('order_number_seq', 1001, false)`);
     settings.invalidateSettings();
+    voice.forgetResting();
     mocks.graph.sent.length = 0;
     mocks.graph.reads.length = 0;
     mocks.graph.cloudinary.length = 0;
@@ -234,6 +270,8 @@ export async function setupApp({ extraEnv } = {}) {
     mocks.graph.handler = null;
     mocks.gemini.tts.length = 0;
     mocks.gemini.ttsFail.length = 0;
+    mocks.gemini.live.length = 0;
+    mocks.gemini.liveScript.length = 0;
     mocks.gemini.ttsAudio = null;
     mocks.gemini.requests.length = 0;
     mocks.gemini.script.length = 0;

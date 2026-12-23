@@ -82,9 +82,9 @@ export const DEFAULT_SETTINGS = {
   photo_max_per_product: 10,
 
   // Voice agent. Replies are spoken only in languages that passed the provider test (Voice settings page).
-  voice_enabled: false,
+  voice_enabled: true,
   voice_transcribe_incoming: true,
-  voice_reply_mode: 'text_voice', // text | voice | text_voice
+  voice_reply_mode: 'voice', // text | voice | text_voice
   voice_reply_when: 'customer_voice', // customer_voice | always
   voice_gender: 'female',
   voice_name: '', // empty = default voice for the gender
@@ -96,7 +96,7 @@ export const DEFAULT_SETTINGS = {
   voice_style: 'conversational', // conversational | clear | expressive
   voice_response_length: 'short', // short | medium
   voice_tts_model: '', // empty = GEMINI_TTS_MODEL (gemini-3.8-flash-tts)
-  voice_stt_model: '', // empty = GEMINI_STT_MODEL or the chat model
+  voice_stt_model: '', // empty = GEMINI_STT_MODEL
 };
 
 /** Gemini prebuilt TTS voices (provider list). The gender is how Google describes each voice. */

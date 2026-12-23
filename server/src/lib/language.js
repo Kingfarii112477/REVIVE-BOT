@@ -109,6 +109,30 @@ export function sameNumbers(a, b) {
   return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
+// Speech recognition sometimes writes a small number as a word: "size 7" → "سائز سات", "Air Force 1" → "Air Force One".
+const NUMBER_WORDS = { 1: 'ایک|ون|one|ek', 2: 'دو|ٹو|two|do', 3: 'تین|three|teen', 4: 'چار|four|char', 5: 'پانچ|five|panch', 6: 'چھ|چھہ|six|che|chhe', 7: 'سات|seven|saat',
+  8: 'آٹھ|eight|aath', 9: 'نو|nine|nau', 10: 'دس|ten|das', 11: 'گیارہ|eleven|gyarah', 12: 'بارہ|twelve|barah', 13: 'تیرہ|thirteen|terah' };
+
+function hasNumberWord(text, n) {
+  const half = n.endsWith('.5');
+  const w = NUMBER_WORDS[half ? n.slice(0, -2) : n];
+  return Boolean(w) && new RegExp(`(?<!\\p{L})${half ? '(?:ساڑھے|saadhe|sadhe)\\s+' : ''}(?:${w})(?!\\p{L})`, 'u').test(String(text || '').toLowerCase());
+}
+
+/**
+ * True when `heard` has exactly the numbers of `said`. A number may be digits on one side and the word for exactly
+ * that number on the other side; any other difference (5500 / 5900, a missing or an extra number) fails.
+ */
+export function numbersHeard(said, heard) {
+  const extra = numbersIn(heard);
+  const missing = numbersIn(said).filter((n) => {
+    const at = extra.indexOf(n);
+    if (at >= 0) extra.splice(at, 1);
+    return at < 0;
+  });
+  return missing.every((n) => hasNumberWord(heard, n)) && extra.every((n) => hasNumberWord(said, n));
+}
+
 /** Text reduced to comparable letters/digits (for the voice round-trip test). */
 export function comparableText(s) {
   return normalizeDigits(s)
@@ -144,16 +168,29 @@ export function textSimilarity(a, b) {
   return 1 - levenshtein(x, y) / Math.max(x.length, y.length);
 }
 
+const DEVANAGARI = { अ: 'ا', आ: 'آ', इ: 'اِ', ई: 'ای', उ: 'اُ', ऊ: 'او', ए: 'اے', ऐ: 'اے', ओ: 'او', औ: 'او', क: 'ک', ख: 'کھ', ग: 'گ', घ: 'گھ', ङ: 'ن',
+  च: 'چ', छ: 'چھ', ज: 'ج', झ: 'جھ', ञ: 'ن', ट: 'ٹ', ठ: 'ٹھ', ड: 'ڈ', ढ: 'ڈھ', ण: 'ن', त: 'ت', थ: 'تھ', द: 'د', ध: 'دھ', न: 'ن', प: 'پ', फ: 'پھ',
+  ब: 'ب', भ: 'بھ', म: 'م', य: 'ی', र: 'ر', ल: 'ل', व: 'و', श: 'ش', ष: 'ش', स: 'س', ह: 'ہ', 'ा': 'ا', 'ि': '', 'ी': 'ی', 'ु': '', 'ू': 'و', 'े': 'ے', 'ै': 'ے',
+  'ो': 'و', 'ौ': 'و', 'ं': 'ں', 'ँ': 'ں', '्': '', '़': '', 'ः': 'ہ', '।': '۔' };
+
+/** Single Hindi-script words that speech recognition leaves in an Urdu transcript, written in Urdu letters. */
+export function urduLetters(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0900-\u0965]+/g, (w) => [...w].map((ch) => DEVANAGARI[ch] ?? '').join('')
+    .replace(/ے(?=[^\s])/g, 'ی')).normalize('NFC');
+}
+
 /**
  * Turn a WhatsApp chat reply into text a speech engine reads naturally:
- * no emojis, formatting marks, links or bullet symbols; prices read as amounts.
+ * no emojis, formatting marks, links or bullet symbols; prices read as amounts ("Rs. 10,500" → "10500 rupees").
  */
 export function speechText(text) {
+  const rupees = /[\u0600-\u06FF]/.test(text || '') ? 'روپے' : 'rupees';
   return String(text || '')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/[*_~`]/g, '')
-    .replace(/\bRs\.?\s?(?=\d)/gi, 'PKR ')
     .replace(/(\d),(\d{3})/g, '$1$2')
+    .replace(/\b(?:Rs\.?|PKR)\s?(\d+(?:\.\d+)?)(?:\s?\/-)?(?![\d.]*\d|\s*(?:rupees|rupay|rupaye|روپ))/gi, `$1 ${rupees}`)
+    .replace(/\b(?:Rs\.?|PKR)\s?(?=\d)/gi, '')
     .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}\u{20E3}]/gu, '')
     .replace(/^\s*[•\-–]\s*/gm, '')
     .replace(/\s*\n+\s*/g, '. ')

@@ -247,9 +247,10 @@ describe('AI sales agent', () => {
     t.mocks.gemini.script.push(say('Ye white sneaker lag raha hai. Main similar stock check karta hoon.'));
     await t.sendWebhook(t.inbound(CUSTOMER, { type: 'image', image: { id: 'media-77', mime_type: 'image/jpeg', caption: 'ye wala hai?' } }));
     const parts = t.mocks.gemini.requests[0].body.contents.at(-1).parts;
-    assert.match(parts[0].text, /Customer sent a photo.*ye wala hai/);
-    assert.equal(parts[1].inlineData.mimeType, 'image/jpeg');
-    assert.equal(Buffer.from(parts[1].inlineData.data, 'base64').toString(), 'fake-jpeg-bytes');
+    assert.match(parts[0].text, /^<context>The customer sent a photo/);
+    assert.equal(parts[1].text, 'ye wala hai?');
+    assert.equal(parts[2].inlineData.mimeType, 'image/jpeg');
+    assert.equal(Buffer.from(parts[2].inlineData.data, 'base64').toString(), 'fake-jpeg-bytes');
   });
 
   test('Markdown from the model is converted to WhatsApp formatting', async () => {

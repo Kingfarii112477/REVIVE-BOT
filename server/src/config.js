@@ -35,6 +35,8 @@ export const config = {
   gemini: {
     apiKey: env.GEMINI_API_KEY || '',
     model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    // Used when the main model is rate-limited or overloaded. Free-tier limits are counted per model.
+    fallbackModel: env.GEMINI_FALLBACK_MODEL ?? 'gemini-3.1-flash-lite',
     apiBase: (env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, ''),
     timeoutMs: int(env.GEMINI_TIMEOUT_MS, 30000),
   },
@@ -85,7 +87,11 @@ export const config = {
   voice: {
     ttsModel: env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
     ttsFallbackModel: env.GEMINI_TTS_FALLBACK_MODEL ?? 'gemini-3.8-flash-lite-tts',
-    sttModel: env.GEMINI_STT_MODEL || '',
+    // Its own model, so listening does not use up the chat model's requests per minute.
+    sttModel: env.GEMINI_STT_MODEL || 'gemini-3.1-flash-lite',
+    // Native-audio models that speak the voice notes, in order of preference. The text-to-speech models above are the backup.
+    liveModels: (env.GEMINI_LIVE_MODELS ?? 'gemini-3.1-flash-live-preview,gemini-3.8-live,gemini-4-live,gemini-2.5-flash-native-audio-latest')
+      .split(',').map((s) => s.trim()).filter(Boolean),
   },
 
   inboundDebounceMs: int(env.INBOUND_DEBOUNCE_MS, 2500),

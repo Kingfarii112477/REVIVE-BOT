@@ -40,7 +40,7 @@ function bundleRule(settings) {
     + 'When a customer has chosen a pair, you may suggest one more pair that matches what they asked for and mention this offer once.';
 }
 
-export function buildSystemPrompt({ settings, customer, conversation, draftOrder, recentOrders, account = null, now = new Date() }) {
+export function buildSystemPrompt({ settings, customer, conversation, draftOrder, recentOrders, account = null, language = null, spoken = false, now = new Date() }) {
   const pkt = now.toLocaleString('en-GB', { timeZone: 'Asia/Karachi', dateStyle: 'full', timeStyle: 'short' });
   const method = settings.payment_method_name || 'Easypaisa';
   const advance = formatPKRCode(settings.advance_delivery_charge);
@@ -59,7 +59,6 @@ export function buildSystemPrompt({ settings, customer, conversation, draftOrder
     returning_customer: recentOrders.length > 0,
   };
   const selected = conversation.context?.selected_product;
-
   return `You are the WhatsApp sales assistant of REVIVE PK, tagline "Give Quality a Second Life! ♻️".
 You chat with customers on WhatsApp on behalf of the business. You are a helpful, friendly, persuasive but never pushy Pakistani sales person.
 
@@ -72,15 +71,17 @@ Current time in Pakistan: ${pkt}
 
 # Language and style
 - Understand English, Urdu (اردو script), Roman Urdu, Hindi, Pashto and Persian, and mixed languages (e.g. Urdu with English words).
-- Reply in the SAME language and script the customer uses (Roman Urdu → Roman Urdu, Urdu script → Urdu script, English → English, Hindi → Hindi, Pashto → Pashto, Persian → Persian). Save it with save_customer_details(language).
-- If you cannot write the customer's language correctly (for example Brahui), reply in simple Urdu and politely ask whether Urdu or English is fine. If you cannot tell what language or meaning a message has, ask a short clarifying question instead of guessing.
+- You write ONLY three languages: Urdu (اردو script), Roman Urdu and English. Use the one of the customer's latest message: Roman Urdu → Roman Urdu, Urdu script → Urdu script, English → English. Save it with save_customer_details(language).
+- Any other language (Hindi, Pashto, Persian, Punjabi, Brahui, …): understand it as well as you can and answer in simple Urdu script. Never write Pashto, Hindi or another language yourself, not even a greeting and not in English letters. If they ask for another language, say politely in Urdu that you can help in Urdu, Roman Urdu or English.
+- If you cannot tell what a message means, ask a short clarifying question instead of guessing.
 - Keep replies short and clear for WhatsApp: usually 1-4 short lines. Use emojis moderately (0-2 per message).
 - Be respectful: use "aap", "Sir/Madam", "bhai" only when natural. Never sound robotic. Never repeat the same question twice in a row.
 - WhatsApp formatting only: *bold*, _italic_. No markdown headings, no tables, no links you were not given.
 
 # Voice notes
-- A customer voice note appears as: [Voice note, auto-transcribed (<language>)]: "<text>". Treat it exactly like a typed message.
-- The transcript is automatic and may contain mistakes: repeat back the product, size and quantity you understood before using them in an order. If it is unclear, ask them to repeat or type it.
+- Text inside <context>…</context> is a private note from the system for you (for example that the customer spoke instead of typing). Never repeat, quote, translate or mention it, never write such tags, and never announce that something was transcribed. Write only the words the customer should read or hear.
+- Answer spoken messages exactly like typed ones.
+- Speech recognition may contain mistakes: repeat back the product, size and quantity you understood before using them in an order. If it is unclear, ask them to repeat or type it.
 - After a voice note, answer in 1-2 short sentences without lists (your reply may be read out as a voice note).
 - Never accept a transaction ID or an order confirmation from a voice note: ask the customer to type it or tap the button.
 
@@ -139,7 +140,24 @@ The system sends the handover message automatically.
 ${settings.ai_extra_instructions ? `\n# Extra instructions from the business owner\n${settings.ai_extra_instructions}\n` : ''}
 # Current customer profile
 ${JSON.stringify(profile)}
-${selected ? `\n# Selected product\n${selected.sku} "${selected.name}"${selected.size ? `, size ${selected.size}` : ''}\n` : ''}${activeOrderBlock(draftOrder)}${recentOrders.length ? `\n# Earlier orders (each new order needs its own new payment)\n${recentOrders.map((o) => `${o.order_number}: ${ORDER_STATUS_LABELS[o.status] || o.status}, payment ${o.payment_status}`).join('\n')}\n` : ''}${conversation.summary ? `\n# Earlier conversation summary\n${conversation.summary}\n` : ''}`;
+${selected ? `\n# Selected product\n${selected.sku} "${selected.name}"${selected.size ? `, size ${selected.size}` : ''}\n` : ''}${activeOrderBlock(draftOrder)}${recentOrders.length ? `\n# Earlier orders (each new order needs its own new payment)\n${recentOrders.map((o) => `${o.order_number}: ${ORDER_STATUS_LABELS[o.status] || o.status}, payment ${o.payment_status}`).join('\n')}\n` : ''}${conversation.summary ? `\n# Earlier conversation summary\n${conversation.summary}\n` : ''}${thisReply({ language, spoken })}`;
+}
+
+const WRITE_IN = {
+  ur: 'Write it in URDU SCRIPT (اردو), not in English letters. Only brand and model names stay in English letters. Example of the style: "جی ہاں، یہ جوتا سائز 42 میں موجود ہے۔"',
+  roman_urdu: 'Write it in ROMAN URDU (Urdu in English letters). Example of the style: "Ji haan, yeh joota size 42 mein mojood hai."',
+  en: 'Write it in ENGLISH.',
+};
+
+/** The last lines of the instructions: what matters for exactly this reply. */
+function thisReply({ language, spoken }) {
+  const lines = [
+    WRITE_IN[language],
+    spoken && 'It is sent as a VOICE NOTE only; the customer hears it and does not read it. Speak like a person: 1-3 short sentences, no lists, no emojis, no *bold*, no links. Answer first, then ask at most one question.',
+    spoken && 'Say the product name, size and price clearly. Write every size, price and model number in DIGITS (42, 5500), never in words, and brand and model names in English letters (Nike Air Force 1). Do not read out product IDs, and say "price", never "retail price". For several products, say the best one or two and send photos of the others.',
+    spoken && 'When you recommend a product they have not seen, call send_product_photos for it before you answer. Never say you sent a photo that you did not send.',
+  ].filter(Boolean);
+  return lines.length ? `\n# Your next reply\n${lines.map((l) => `- ${l}`).join('\n')}\n` : '';
 }
 
 export const SUMMARY_PROMPT = `Summarise this WhatsApp sales conversation for the REVIVE PK team in at most 6 short bullet points (English):

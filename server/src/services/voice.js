@@ -2,7 +2,9 @@
  * Voice agent: transcribes customers' WhatsApp voice notes and (optionally) answers with a voice note.
  *
  *  incoming: WhatsApp media → Gemini transcription (+ language) → stored as the message text → AI
- *  outgoing: AI reply → speech text → Gemini text-to-speech (WAV) → Ogg/Opus (libopus) → WhatsApp upload → voice note
+ *  outgoing: AI reply → speech text → Gemini speech (text-to-speech, or a Live native-audio model when its daily quota
+ *            is used up) → Ogg/Opus (libopus) → WhatsApp upload → voice note
+ *  web page: AI reply → speech text → Gemini Live audio, streamed to the browser while it is generated (streamSpeech)
  *
  * Audio is only handled in memory: nothing is written to disk or the database. WhatsApp keeps media for 30 days.
  * Voice replies are only sent in languages that passed the round-trip provider test (testLanguage).
@@ -13,21 +15,49 @@ import { ExternalApiError, HttpError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { decodeOggOpus, encodeOggOpus, isWav, oggOpusDuration, opusInfo, parseWav, pcmRms, toMono, writeWav } from '../lib/audio.js';
 import {
-  detectLanguage, LANGUAGES, normalizeLanguage, numbersIn, sameNumbers, speechLanguage, speechText, textSimilarity, VOICE_LANGUAGES,
+  detectLanguage, LANGUAGES, normalizeLanguage, numbersIn, numbersHeard, speechLanguage, speechText, textSimilarity, urduLetters,
+  VOICE_LANGUAGES,
 } from '../lib/language.js';
 import { logActivity } from './activity.js';
 import { generateJson, isGeminiConfigured } from './gemini.js';
+import { liveSpeak } from './liveVoice.js';
 import { sendToCustomer } from './messaging.js';
 import { DEFAULT_VOICE } from './settings.js';
 import { whatsappFor } from './whatsapp.js';
 
-export const VOICE_LIMITS = { short: 350, medium: 700 }; // characters of speech per reply
+export const VOICE_LIMITS = { short: 350, medium: 700, answer: 1000 }; // characters of speech per reply
 const MAX_INBOUND_BYTES = 16 * 1024 * 1024;
 
 // ------------------------------------------------------------------ text-to-speech
 export function ttsModels(settings) {
   const list = [settings.voice_tts_model || config.voice.ttsModel, config.voice.ttsFallbackModel];
   return list.filter((m, i) => m && list.indexOf(m) === i);
+}
+
+/**
+ * Every model that can speak, in the order used. The native-audio models come first: on the free tier the
+ * text-to-speech models stop after about 10 voice notes a day. A model chosen in the dashboard goes before all.
+ */
+export function speechModels(settings) {
+  const list = [settings.voice_tts_model, ...config.voice.liveModels, ...ttsModels(settings)];
+  return list.filter((m, i) => m && list.indexOf(m) === i);
+}
+const isLive = (model) => config.voice.liveModels.includes(model);
+
+// A model that reported a full quota is skipped for a while instead of costing every reply a failed request.
+const resting = new Map(); // model -> time it may be tried again
+
+export function restModel(model, err) {
+  const s = Number(err?.status);
+  if (s === 429) resting.set(model, Date.now() + (/per day|daily|PerDay/i.test(err.message) ? 3600_000 : 20_000));
+  else if (s === 404) resting.set(model, Date.now() + 6 * 3600_000);
+  else if (s >= 500) resting.set(model, Date.now() + 10_000);
+}
+export const forgetResting = () => resting.clear();
+
+function available(models) {
+  const ready = models.filter((m) => !(resting.get(m) > Date.now()));
+  return ready.length ? ready : models;
 }
 
 export function voiceName(settings) {
@@ -96,55 +126,82 @@ async function ttsRequest({ model, text, voice, language, style, timeoutMs = 450
   return { buffer: Buffer.from(audio.data, 'base64'), mimeType: audio.mime_type || 'audio/wav', sampleRate: Number(audio.sample_rate) || 24000 };
 }
 
+async function ttsPcm({ model, text, voice, language, style }) {
+  const out = await ttsRequest({ model, text, voice, language, style });
+  if (isWav(out.buffer)) {
+    const w = parseWav(out.buffer);
+    return { pcm: toMono(w.pcm, w.channels), rate: w.sampleRate };
+  }
+  if (/l16|pcm/i.test(out.mimeType)) return { pcm: out.buffer.subarray(0, out.buffer.length - (out.buffer.length % 2)), rate: out.sampleRate };
+  throw new ExternalApiError('Gemini TTS', 200, `unexpected audio format ${out.mimeType}`, { model });
+}
+
+const tryNextModel = (err) => {
+  const s = Number(err.status);
+  return s === 429 || s >= 500 || s === 404 || err.name === 'TimeoutError' || err.service === 'Gemini Live';
+};
+
 /**
  * Text → WhatsApp voice note. Returns { ogg, wav, durationSec, model, voice, language }.
- * Tries the configured model, then the fallback model on rate limits / provider errors.
+ * Tries the configured model, then the others on rate limits / provider errors.
  */
-export async function synthesize({ text, settings, language }) {
+export async function synthesize({ text, settings, language, skip = [] }) {
   if (!isGeminiConfigured()) throw new ExternalApiError('Gemini', 0, 'GEMINI_API_KEY is not configured');
   const voice = voiceName(settings);
   const lang = speechLanguage(language) || undefined;
   const style = speakingStyle(settings, lang);
-  let lastErr;
-  for (const model of ttsModels(settings)) {
+  let firstErr;
+  for (const model of available(speechModels(settings).filter((m) => !skip.includes(m)))) {
     try {
-      const out = await ttsRequest({ model, text, voice, language: lang, style });
-      let pcm;
-      let rate = out.sampleRate;
-      if (isWav(out.buffer)) {
-        const w = parseWav(out.buffer);
-        pcm = toMono(w.pcm, w.channels);
-        rate = w.sampleRate;
-      } else if (/l16|pcm/i.test(out.mimeType)) {
-        pcm = out.buffer.subarray(0, out.buffer.length - (out.buffer.length % 2));
-      } else {
-        throw new ExternalApiError('Gemini TTS', 200, `unexpected audio format ${out.mimeType}`, { model });
-      }
+      const { pcm, rate } = isLive(model)
+        ? await liveSpeak({ model, text, voice, style }).then((r) => ({ pcm: r.pcm, rate: r.sampleRate }))
+        : await ttsPcm({ model, text, voice, language: lang, style });
       if (pcm.length < rate * 2 * 0.3 || pcmRms(pcm) < 30) throw new ExternalApiError('Gemini TTS', 200, 'the generated audio is silent', { model });
       const { ogg, durationSec } = encodeOggOpus(pcm, rate);
       return { ogg, wav: writeWav(pcm, rate), durationSec, model, voice, language: lang };
     } catch (err) {
-      lastErr = err;
-      const s = Number(err.status);
-      if (!(s === 429 || s >= 500 || s === 404 || err.name === 'TimeoutError')) break;
+      firstErr ||= err;
+      restModel(model, err);
+      if (!tryNextModel(err)) break;
     }
   }
-  throw lastErr;
+  throw firstErr || new ExternalApiError('Gemini TTS', 0, 'no speech model is left to try');
 }
 
 // ------------------------------------------------------------------ speech-to-text
-const STT_SCHEMA = {
+// Spoken Hindi and Urdu sound alike. Customers are in Pakistan, so both are written as Urdu; Hindi letters are only
+// expected when the dashboard tests the Hindi voice.
+const sttSchema = (hindi) => ({
   type: 'OBJECT',
   properties: {
-    transcript: { type: 'STRING', description: 'Exact words spoken, in the script described in the instructions' },
-    language: { type: 'STRING', enum: ['en', 'ur', 'hi', 'ps', 'fa', 'brh', 'pa', 'sd', 'other', 'unclear'] },
+    language: { type: 'STRING', enum: ['en', 'ur', ...(hindi ? ['hi'] : []), 'ps', 'fa', 'brh', 'pa', 'sd', 'other', 'unclear'] },
+    transcript: {
+      type: 'STRING',
+      description: hindi ? 'Exact words spoken, in the script described in the instructions'
+        : 'What was said: in Urdu letters (اردو رسم الخط) when language is ur, in English when language is en.',
+    },
     mixed_with_english: { type: 'BOOLEAN' },
     confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
   },
-  required: ['transcript', 'language', 'mixed_with_english', 'confidence'],
-};
+  required: ['language', 'transcript', 'mixed_with_english', 'confidence'],
+  propertyOrdering: ['language', 'transcript', 'mixed_with_english', 'confidence'],
+});
 
-function sttSystem(expect) {
+/** Brands on sale: "ASICS" and "Hoka" are easily misheard when nobody tells the recogniser that they exist. */
+async function brandNames() {
+  const rows = await many(`select brand from products where active and brand is not null and brand <> '' group by brand order by count(*) desc limit 25`);
+  return rows.map((r) => r.brand);
+}
+
+function sttSystem(expect, brands = []) {
+  if (!expect || expect === 'ur') {
+    // A narrow instruction with one example: the general one below let Urdu come back in Hindi letters.
+    return `You are the speech recogniser of a shoe shop in Lahore, Pakistan. Write exactly what was said. Never answer, translate or summarise.
+English speech: write English.
+Urdu/Hindustani speech, also when mixed with English: write it as a Pakistani newspaper would, in Urdu letters. Brand names, sizes and English words stay in English letters, numbers as digits. Example: جی، مجھے Nike Air Max سائز 9 چاہیے، قیمت 5500 ہے؟
+Pashto → Pashto script. Persian/Dari → Persian script. Punjabi and Sindhi → their Pakistani scripts.
+If you cannot understand the speech, set language to "unclear" and confidence to "low"; never invent words.${brands.length ? `\nBrands of this shop, for spelling only when you hear them: ${brands.join(', ')}.` : ''}${expect ? '\nThe speaker uses Urdu.' : ''}`;
+  }
   return `You transcribe WhatsApp voice notes sent to a Pakistani shoe shop. Write exactly what was said. Never translate, summarise or answer.
 Script rules: Urdu → Urdu (Nastaliq/Arabic) script. Hindi → Devanagari. Pashto → Pashto script. Persian/Dari → Persian script.
 English words inside other languages stay in English letters. Numbers, sizes and prices as digits.
@@ -178,11 +235,12 @@ export async function transcribe({ buffer, mimeType, settings, expectLanguage })
   if (type === 'audio/ogg' && opusInfo(buffer)) durationSec = oggOpusDuration(buffer);
   if (!type) throw new HttpError(415, `Unsupported audio type ${mimeType}`);
   const model = sttModel(settings);
+  const system = sttSystem(expectLanguage, await brandNames());
   const ask = async () => generateJson({
     model,
-    systemInstruction: sttSystem(expectLanguage),
-    parts: [{ inlineData: { mimeType: type, data: data.toString('base64') } }, { text: 'Transcribe this voice note.' }],
-    schema: STT_SCHEMA,
+    systemInstruction: system,
+    parts: [{ inlineData: { mimeType: type, data: data.toString('base64') } }, { text: expectLanguage === 'hi' ? 'Transcribe this voice note.' : 'یہ آڈیو اردو رسم الخط میں لکھیں۔ (Transcribe. English speech stays English.)' }],
+    schema: sttSchema(expectLanguage === 'hi'),
     temperature: 0,
     maxOutputTokens: 2048,
     timeoutMs: 45000,
@@ -198,7 +256,8 @@ export async function transcribe({ buffer, mimeType, settings, expectLanguage })
     type = 'audio/wav';
     out = await ask();
   }
-  const transcript = String(out.transcript || '').trim();
+  const heard = String(out.transcript || '').trim();
+  const transcript = expectLanguage === 'hi' ? heard : urduLetters(heard);
   // Languages outside the supported list (e.g. Punjabi "pa", Sindhi "sd") keep their code: the AI still reads the text.
   let language = normalizeLanguage(out.language) || (out.language && !['other', 'unclear'].includes(out.language) ? out.language : 'unclear');
   const byScript = detectLanguage(transcript);
@@ -270,7 +329,7 @@ export async function testLanguage({ language, settings, sampleText, adminId }) 
     row.similarity = Math.round(textSimilarity(sample, stt.transcript) * 100) / 100;
     row.status = row.similarity >= 0.8 ? 'passed' : row.similarity >= 0.5 ? 'partial' : 'failed';
     // Prices and sizes must come back exactly: a voice that says 5900 for 5500 is never used.
-    if (!sameNumbers(sample, stt.transcript)) {
+    if (!numbersHeard(sample, stt.transcript)) {
       row.status = 'failed';
       row.error = `The numbers changed: the sentence has ${numbersIn(sample).join(', ') || 'none'}, the voice note was heard as ${
         numbersIn(stt.transcript).join(', ') || 'none'}. Prices and sizes must be spoken exactly, so this language is not used for voice.`;
@@ -320,15 +379,23 @@ export async function languageTests() {
   return Object.fromEntries(rows.map((r) => [r.language, r]));
 }
 
-/** A language can be spoken only after it passed the test with one of the TTS models in use. */
+/** Checked by round trips with these models; every voice note's numbers are checked again before it is sent. */
+export const READY_LANGUAGES = ['ur', 'en'];
+
+/** Other languages are spoken only after they passed the test with one of the speech models in use. */
 export async function languageReady(language, settings) {
   const lang = speechLanguage(language);
   if (!lang) return false;
+  if (READY_LANGUAGES.includes(lang)) return true;
   const row = await one('select status, tts_model from voice_language_tests where language = $1', [lang]);
-  return Boolean(row && row.status === 'passed' && ttsModels(settings).includes(row.tts_model));
+  return Boolean(row && row.status === 'passed' && speechModels(settings).includes(row.tts_model));
 }
 
 // ------------------------------------------------------------------ voice replies
+/** Will the answer to this message be spoken? A voice note is answered with a voice note, a typed message with text. */
+export const answersAloud = (settings, lastInbound) => Boolean(settings.voice_enabled && settings.voice_reply_mode !== 'text' && isGeminiConfigured()
+  && (settings.voice_reply_when === 'always' || lastInbound?.type === 'audio'));
+
 /** Should this AI reply also (or only) go out as a voice note? */
 export async function voiceDecision({ settings, lastInbound, replyText, customerLanguage }) {
   if (!settings.voice_enabled) return { speak: false, reason: 'voice_disabled' };
@@ -342,7 +409,8 @@ export async function voiceDecision({ settings, lastInbound, replyText, customer
     language = d.language !== 'unclear' ? speechLanguage(d.language) : speechLanguage(customerLanguage) || settings.voice_preferred_language;
   }
   const speech = speechText(replyText);
-  const limit = VOICE_LIMITS[settings.voice_response_length] || VOICE_LIMITS.short;
+  // Somebody who spoke gets a spoken answer, even when it became a little longer than planned.
+  const limit = lastInbound?.type === 'audio' ? VOICE_LIMITS.answer : VOICE_LIMITS[settings.voice_response_length] || VOICE_LIMITS.short;
   if (!speech) return { speak: false, reason: 'nothing_to_say' };
   if (speech.length > limit) return { speak: false, reason: 'too_long', language };
   if (!(await languageReady(language, settings))) return { speak: false, reason: 'language_not_tested', language };
@@ -353,16 +421,20 @@ export async function voiceDecision({ settings, lastInbound, replyText, customer
 export async function sendVoiceNote({ conversation, customer, settings, speech, language, sender = 'ai' }) {
   const started = Date.now();
   try {
-    const tts = await synthesize({ text: speech, settings, language });
     // Prices, sizes and product IDs are checked by listening to the generated voice note before it is sent.
-    if (numbersIn(speech).length) {
+    // When a number is wrong, another voice model gets one chance.
+    let tts;
+    const skip = [];
+    for (;;) {
+      tts = await synthesize({ text: speech, settings, language, skip });
+      if (!numbersIn(speech).length) break;
       const check = await transcribe({ buffer: tts.ogg, mimeType: 'audio/ogg', settings, expectLanguage: language });
-      if (!sameNumbers(speech, check.transcript)) {
-        await logActivity({ type: 'voice_out', conversationId: conversation.id, customerId: customer.id, language, ok: false,
-          detail: { reason: 'number_check', said: numbersIn(speech), heard: numbersIn(check.transcript), model: tts.model } });
-        logger.warn('Voice reply not sent: the numbers in the generated speech did not match', { conversationId: conversation.id, language });
-        return { ok: false, reason: 'number_check_failed' };
-      }
+      if (numbersHeard(speech, check.transcript)) break;
+      await logActivity({ type: 'voice_out', conversationId: conversation.id, customerId: customer.id, language, ok: false,
+        detail: { reason: 'number_check', said: numbersIn(speech), heard: numbersIn(check.transcript), model: tts.model } });
+      logger.warn('Voice note not sent: the numbers in the generated speech did not match', { conversationId: conversation.id, language, model: tts.model });
+      skip.push(tts.model);
+      if (skip.length > 1 || !speechModels(settings).some((m) => !skip.includes(m))) return { ok: false, reason: 'number_check_failed' };
     }
     const mediaId = await (await whatsappFor(customer.account_id)).uploadMedia(tts.ogg, 'audio/ogg', 'reply.ogg');
     const r = await sendToCustomer({

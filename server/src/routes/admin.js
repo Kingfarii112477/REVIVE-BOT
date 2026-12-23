@@ -41,7 +41,7 @@ import {
 import {
   compareVersion, currentVersion, DEFAULT_SETTINGS, getSettings, listSettingsAudit, listVersions, PAYMENT_KEYS, settingPermission, updateSettings, validateSettingsPatch, VOICE_NAMES,
 } from '../services/settings.js';
-import { languageTests, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
+import { languageTests, READY_LANGUAGES, speechModels, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';
 import { paymentDetailsText } from '../services/orderMessages.js';
@@ -691,6 +691,8 @@ adminRouter.get('/voice', asyncHandler(async (_req, res) => {
     languages: VOICE_LANGUAGES.map((code) => ({ code, ...LANGUAGES[code], sample: TEST_SAMPLES[code] || null })),
     voices: VOICE_NAMES,
     tts_models: ttsModels(settings),
+    speech_models: speechModels(settings),
+    ready_languages: READY_LANGUAGES,
     stt_model: settings.voice_stt_model || config.voice.sttModel || settings.ai_model || config.gemini.model,
     gemini_configured: Boolean(config.gemini.apiKey),
     whatsapp_configured: (await listAccounts()).some(isActive),

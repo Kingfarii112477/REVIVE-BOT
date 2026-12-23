@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeOggOpus, encodeOggOpus, oggOpusDuration, oggPackets, opusInfo, parseWav, pcmRms } from '../src/lib/audio.js';
-import { detectLanguage, normalizeLanguage, numbersIn, sameNumbers, speechLanguage, speechText, textSimilarity } from '../src/lib/language.js';
+import { detectLanguage, normalizeLanguage, numbersHeard, numbersIn, sameNumbers, speechLanguage, speechText, textSimilarity } from '../src/lib/language.js';
 import {
   provinceForCity, validateAddress, validateMobile, validateName, validatePostalCode, validateProvince,
 } from '../src/lib/pakistan.js';
@@ -32,7 +32,7 @@ describe('language detection', () => {
     assert.equal(speechLanguage('roman_urdu'), 'ur', 'Roman Urdu is spoken as Urdu');
   });
   test('speech text and similarity', () => {
-    assert.equal(speechText('*Price:* Rs. 5,500 👟\nhttps://x.y/z'), 'Price: PKR 5500.');
+    assert.equal(speechText('*Price:* Rs. 5,500 👟\nhttps://x.y/z'), 'Price: 5500 rupees.');
     assert.ok(textSimilarity('جی بالکل، یہ جوتا سائز 8 میں دستیاب ہے', 'جی بالکل یہ جوتا سائز ۸ میں دستیاب ہے') > 0.95, 'Urdu digits and punctuation ignored');
     assert.ok(textSimilarity('size 42 available', 'something else entirely') < 0.5);
   });
@@ -44,6 +44,13 @@ describe('language detection', () => {
     assert.ok(textSimilarity('قیمت آن 5500 روپیه است', 'قیمت آن ۵۹۰۰ روپیه است') > 0.9);
     assert.ok(!sameNumbers('قیمت آن 5500 روپیه است', 'قیمت آن ۵۹۰۰ روپیه است'));
     assert.ok(!sameNumbers('size 8, PKR 5500', 'size 8'), 'a missing number fails too');
+    // The check of a spoken reply also accepts the word for exactly the same small number.
+    assert.ok(numbersHeard('Nike Air Force 1 سائز 7، 5500 روپے', 'نائیکی ایئر فورس ون سائز سات، 5500 روپے'));
+    assert.ok(numbersHeard('سائز 42 میں ائیر فورس ون، 5500 روپے', 'سائز 42 میں Air Force 1، 5500 روپے'), 'the other way round');
+    assert.ok(numbersHeard('size 6.5', 'سائز ساڑھے چھ'));
+    assert.ok(!numbersHeard('سائز 8، 5500 روپے', 'سائز سات، 5500 روپے'));
+    assert.ok(!numbersHeard('5500 روپے', '5900 روپے'));
+    assert.ok(!numbersHeard('سائز 8', 'سائز 8، 5500 روپے'), 'an extra number fails');
   });
 });
 

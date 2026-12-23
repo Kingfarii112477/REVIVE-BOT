@@ -38,6 +38,27 @@ export function truncate(s, n) {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
+// Notes this system writes for the AI (see historyParts in agent.js) and the labels older versions used.
+const INTERNAL_LABEL = /\[\s*(?:voice (?:note|message)|audio|auto-?transcri|transcri|sent (?:as a )?(?:voice|product|photo|audio)|customer (?:sent|shared|spoke))[^\]\n]*\]\s*:?\s*/gi;
+
+/**
+ * The AI's text as a customer may see or hear it: internal notes and labels are removed. The model sometimes copies
+ * the notes of its own history ("[Voice note, auto-transcribed (Urdu)]: "…""); customers must never receive them.
+ */
+export function cleanReply(text) {
+  const raw = String(text || '');
+  let out = raw
+    .replace(/<\s*context\b[^>]*>[\s\S]*?<\s*\/\s*context\s*>/gi, '')
+    .replace(/<\s*\/?\s*context\b[^>]*>/gi, '')
+    .replace(INTERNAL_LABEL, '')
+    .replace(/\(\s*message from revive pk team member\s*\)\s*/gi, '')
+    .replace(/^\s*(?:auto-?)?transcri(?:pt|ption|bed)\s*(?:\([^)\n]*\))?\s*:\s*/gim, '')
+    .trim();
+  // What the label announced was quoted: "…" → …
+  if (out !== raw.trim()) out = out.replace(/^["“”]([\s\S]*)["“”]$/, '$1').trim();
+  return out;
+}
+
 /** Convert common Markdown from the model into WhatsApp formatting. */
 export function toWhatsAppFormat(text) {
   return String(text || '')

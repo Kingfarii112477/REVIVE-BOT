@@ -20,12 +20,12 @@ export default function VoiceSettings() {
   const v = voice.data;
   const set = (k) => (val) => s.set(k, val);
   const save = async () => { await s.save(); voice.reload(); };
-  const ready = (code) => readiness(v.tests[code], v.tts_models).ready;
+  const ready = (code) => readiness(v, code).ready;
   const readyList = v.languages.filter((l) => ready(l.code));
 
   return (
     <>
-      <PageHead title="Voice agent" sub="Understands customer voice notes and can answer with WhatsApp voice notes.">
+      <PageHead title="Voice agent" sub="A customer's voice note is answered with a voice note in the same WhatsApp chat.">
         {canEdit && <button className="btn primary" disabled={!s.dirty || s.saving} onClick={save}>{s.saving ? 'Saving…' : 'Save changes'}</button>}
       </PageHead>
       <div className="stack">
@@ -34,11 +34,12 @@ export default function VoiceSettings() {
             <Badge tone={v.gemini_configured ? 'good' : 'bad'}>{v.gemini_configured ? 'Gemini connected' : 'Gemini key missing'}</Badge>
             <Badge tone={v.whatsapp_configured ? 'good' : 'bad'}>{v.whatsapp_configured ? 'WhatsApp connected' : 'WhatsApp not configured'}</Badge>
             <Badge tone={v.encoder?.ok ? 'good' : 'bad'}>{v.encoder?.ok ? `Voice-note encoder: ${v.encoder.engine}` : `Voice-note encoder unavailable: ${v.encoder?.error}`}</Badge>
-            <span className="faint small">Speech: {v.tts_models.join(' → ')} · Transcription: {v.stt_model}</span>
+            <span className="faint small">Speech: {v.speech_models.join(' → ')} · Transcription: {v.stt_model}</span>
           </div>
           <p className="faint small" style={{ marginTop: 8 }}>
             Payment details, order summaries and confirmations always go as text. Orders and payments are never confirmed from a voice note.
-            Voice replies are sent only in languages that passed the test below with the current speech model.
+            Urdu (also for Roman Urdu speakers) and English are ready. Other languages are spoken only after they pass the test below.
+            Every price and size is checked in the finished voice note; if no voice says it correctly, the customer gets the text.
           </p>
         </div>
 
@@ -57,7 +58,7 @@ export default function VoiceSettings() {
                 <Segmented value={d.voice_reply_when} onChange={set('voice_reply_when')}
                   options={[{ value: 'customer_voice', label: 'When the customer sends voice' }, { value: 'always', label: 'Always' }]} />
               </Field>
-              <Field label="Reply length" hint="Longer answers (lists, prices of many shoes) stay text.">
+              <Field label="Reply length" hint="For answers to typed messages. A voice note always gets a voice note, except very long answers.">
                 <Segmented value={d.voice_response_length} onChange={set('voice_response_length')}
                   options={[{ value: 'short', label: 'Short (≈20 s)' }, { value: 'medium', label: 'Medium (≈40 s)' }]} />
               </Field>
@@ -106,10 +107,10 @@ export default function VoiceSettings() {
             <details>
               <summary className="small muted" style={{ cursor: 'pointer' }}>Models (advanced)</summary>
               <div className="form-grid" style={{ marginTop: 8 }}>
-                <Field label="Speech model" hint="Empty = server default. Changing it means every language must be tested again.">
-                  <input className="input mono" value={d.voice_tts_model} onChange={(e) => s.set('voice_tts_model', e.target.value.trim())} placeholder={v.tts_models[0]} />
+                <Field label="Speech model" hint="Empty = server default. A model entered here speaks first.">
+                  <input className="input mono" value={d.voice_tts_model} onChange={(e) => s.set('voice_tts_model', e.target.value.trim())} placeholder={v.speech_models[0]} />
                 </Field>
-                <Field label="Transcription model" hint="Empty = the chat model.">
+                <Field label="Transcription model" hint="Empty = server default.">
                   <input className="input mono" value={d.voice_stt_model} onChange={(e) => s.set('voice_stt_model', e.target.value.trim())} placeholder={v.stt_model} />
                 </Field>
               </div>
@@ -123,9 +124,11 @@ export default function VoiceSettings() {
   );
 }
 
-function readiness(test, models) {
+function readiness(v, code) {
+  const test = v.tests[code];
+  if (v.ready_languages.includes(code)) return { ready: true, tone: 'good', label: 'Ready for voice replies' };
   if (!test) return { ready: false, tone: 'gray', label: 'Not tested' };
-  if (test.status === 'passed' && !models.includes(test.tts_model)) return { ready: false, tone: 'warn', label: 'Passed with another model — test again' };
+  if (test.status === 'passed' && !v.speech_models.includes(test.tts_model)) return { ready: false, tone: 'warn', label: 'Passed with another model — test again' };
   if (test.status === 'passed') return { ready: true, tone: 'good', label: 'Ready for voice replies' };
   if (test.status === 'partial') return { ready: false, tone: 'warn', label: 'Partly understood — not used' };
   return { ready: false, tone: 'bad', label: 'Failed — not used' };
@@ -137,10 +140,10 @@ function LanguageTests({ v, dirty, canEdit, onTested }) {
       <h2>Test voice per language</h2>
       <p className="faint small" style={{ margin: '4px 0 8px' }}>
         Each test speaks a sentence with your saved voice, turns it into a WhatsApp voice note, transcribes it again and compares.
-        A language is used for voice replies only when the test passes. Each test uses one speech request from your Gemini quota (the free tier allows only a few a day).
+        Play it and judge the accent yourself. Languages other than Urdu and English are used only when the test passes.
       </p>
       {dirty && <div className="alert info" style={{ marginBottom: 8 }}>Save your changes first — tests use the saved voice settings.</div>}
-      {v.languages.map((l) => <LangRow key={l.code} lang={l} test={v.tests[l.code]} models={v.tts_models} disabled={dirty || !canEdit || !v.gemini_configured} onTested={onTested} />)}
+      {v.languages.map((l) => <LangRow key={l.code} v={v} lang={l} test={v.tests[l.code]} disabled={dirty || !canEdit || !v.gemini_configured} onTested={onTested} />)}
       <p className="faint small" style={{ marginTop: 8 }}>
         Transcription of customer voice notes works for more languages than speech. Customers who write in Roman Urdu are answered in Urdu speech.
       </p>
@@ -148,12 +151,12 @@ function LanguageTests({ v, dirty, canEdit, onTested }) {
   );
 }
 
-function LangRow({ lang, test, models, disabled, onTested }) {
+function LangRow({ v, lang, test, disabled, onTested }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [audio, setAudio] = useState(null);
-  const r = readiness(test, models);
+  const r = readiness(v, lang.code);
   const needsText = !lang.sample;
   useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); }, [audio]);
   const run = async () => {

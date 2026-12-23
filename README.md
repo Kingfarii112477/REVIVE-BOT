@@ -122,7 +122,7 @@ Each integration reports its status on **Dashboard → WhatsApp accounts**. When
 - Without a Gemini key, chats are handed to a human instead of getting an answer.
 - Without Cloudinary, photo uploads ask you to paste an image URL instead.
 - Without a payment account (`PAYMENT_ACCOUNT_TITLE`/`PAYMENT_ACCOUNT_NUMBER` or the dashboard), payment questions go to your team.
-- Voice replies stay off until you switch them on and a language passes its test.
+- A customer's voice note is answered with a voice note (Urdu and English); other languages must pass their voice test first.
 
 ## How the AI stays honest
 

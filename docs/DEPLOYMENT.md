@@ -96,7 +96,7 @@ docker run -p 3000:3000 --env-file .env revive-pk-agent
 - [ ] Payment account set (`PAYMENT_*` variables or *Payments & orders* in the dashboard) and checked in the live preview.
 - [ ] *Dispatch WhatsApp number* set if your dispatch team should get order slips.
 - [ ] Team members created with only the permissions they need (*Team & permissions*).
-- [ ] If you want voice replies: Gemini billing enabled, each language tested in *Voice agent*, and the samples checked by a native speaker.
+- [ ] Voice replies: listen to the Urdu and English samples in *Voice agent*. For many customers a day, enable Gemini billing.
 - [ ] Products have accurate sizes, stock and prices, plus at least one photo each.
 - [ ] Templates approved and set in *Automation* if you want follow-ups and status updates outside 24h.
 - [ ] cron-job.org job created.

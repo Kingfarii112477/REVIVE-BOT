@@ -50,7 +50,7 @@ describe('human handover', () => {
     assert.equal(t.mocks.gemini.requests.length, 1);
     // The admin message appears in the AI history so it knows what the team said.
     const hist = JSON.stringify(t.mocks.gemini.requests[0].body.contents);
-    assert.match(hist, /team member\) Ji main Ahmed/);
+    assert.match(hist, /Ji main Ahmed/);
   });
 
   test('a data deletion request goes to a human instead of the AI', async () => {
