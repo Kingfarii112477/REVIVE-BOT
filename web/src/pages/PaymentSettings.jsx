@@ -5,11 +5,11 @@ import { useCan } from '../lib/admin.js';
 import { dateTime } from '../lib/format.js';
 import { ErrorBox, Field, Modal, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
 
-const PAYMENT = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number', 'advance_delivery_charge', 'payment_instructions'];
+const PAYMENT = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number', 'advance_delivery_charge', 'wholesale_token_amount', 'payment_instructions'];
 const ORDER = ['dispatch_whatsapp_number', 'order_abandon_days', 'payment_proof_retention_days', 'photo_max_per_product'];
 const LABELS = {
   payment_method_name: 'Payment method', payment_bank_name: 'Bank', payment_account_title: 'Account title', payment_account_number: 'Account number',
-  advance_delivery_charge: 'Advance delivery charge', payment_instructions: 'Extra instructions',
+  advance_delivery_charge: 'Advance delivery charge', wholesale_token_amount: 'Wholesale token', payment_instructions: 'Extra instructions',
 };
 
 export default function PaymentSettings() {
@@ -75,6 +75,9 @@ export default function PaymentSettings() {
             <Field label="Account number"><input className="input mono" disabled={ro} inputMode="numeric" value={d.payment_account_number} onChange={(e) => set('payment_account_number', e.target.value)} /></Field>
             <Field label="Advance delivery charge (PKR)" hint="Paid in advance for every order. The product price is paid in cash on delivery.">
               <input className="input" disabled={ro} type="number" min="0" max="10000" value={d.advance_delivery_charge} onChange={(e) => set('advance_delivery_charge', e.target.value === '' ? '' : Number(e.target.value))} />
+            </Field>
+            <Field label="Wholesale token (PKR)" hint="Refundable. Asked right after the lot videos are sent to a wholesale buyer.">
+              <input className="input" disabled={ro} type="number" min="100" value={d.wholesale_token_amount} onChange={(e) => set('wholesale_token_amount', e.target.value === '' ? '' : Number(e.target.value))} />
             </Field>
           </div>
           <Field label="Extra payment instructions (optional)" hint="Added under the account details, e.g. “Send the screenshot in this chat”.">

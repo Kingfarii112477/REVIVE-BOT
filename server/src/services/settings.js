@@ -69,6 +69,13 @@ export const DEFAULT_SETTINGS = {
   followup_template_name: '',
   followup_template_language: 'en',
   order_update_notifications: true,
+  // Wholesale: what the lot contains (stated as fact for min to max pairs) and the refundable token payment.
+  wholesale_lot_info:
+    'The wholesale lot is a mixed lot of imported pre-loved shoes. It has every size from 37 to 49 and every type of shoe ' +
+    '(sneakers, running, casual, formal, boots, sandals and more).',
+  wholesale_min_pairs: 50,
+  wholesale_max_pairs: 500,
+  wholesale_token_amount: 5000,
   order_update_template_name: '',
   order_update_template_language: 'en',
   handover_keywords: ['human', 'agent', 'representative', 'insaan', 'banda', 'manager', 'call me', 'delete my data'],
@@ -141,6 +148,9 @@ const ENUMS = {
 };
 
 const NUMBER_RANGES = {
+  wholesale_min_pairs: [1, 10000],
+  wholesale_max_pairs: [1, 100000],
+  wholesale_token_amount: [100, 1_000_000],
   ai_temperature: [0, 2],
   followup_delay_hours: [1, 23],
   followup_max_count: [0, 10],
@@ -158,7 +168,7 @@ const NUMBER_RANGES = {
 
 /** Settings that change what customers are asked to pay, or where. */
 export const PAYMENT_KEYS = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number',
-  'advance_delivery_charge', 'payment_instructions'];
+  'advance_delivery_charge', 'payment_instructions', 'wholesale_token_amount'];
 
 /** Which permission a settings key needs. */
 export function settingPermission(key) {

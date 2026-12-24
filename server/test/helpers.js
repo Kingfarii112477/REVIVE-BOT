@@ -249,7 +249,7 @@ export async function setupApp({ extraEnv } = {}) {
 
   async function reset() {
     await pool.query(`truncate products, product_images, customers, conversations, messages, orders, order_items,
-      order_status_history, wholesale_leads, human_handover, automation_settings, admin_notifications, error_logs,
+      order_status_history, wholesale_leads, wholesale_videos, human_handover, automation_settings, admin_notifications, error_logs,
       payments, payment_proofs, payment_events, activity_events, voice_language_tests, settings_audit,
       inventory_movements, campaigns, config_versions, audit_log restart identity cascade`);
     await pool.query(`update whatsapp_accounts set name = 'WhatsApp ' || id, phone_number_id = null, waba_id = null, display_phone = null, verified_name = null,

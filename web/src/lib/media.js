@@ -58,12 +58,15 @@ export async function compressAll(files) {
 export const VIDEO_EXT = ['mp4', 'mov', 'webm', '3gp', 'm4v', 'avi', 'mkv'];
 export const MAX_VIDEO_MB = 100;
 
-/** Upload a video straight to Cloudinary with a server-issued signature, then record it on the product. */
-export async function uploadProductVideo(productId, file, onProgress) {
+export const uploadProductVideo = (productId, file, onProgress) => uploadVideo(`/products/${productId}/videos`, file, onProgress);
+export const uploadWholesaleVideo = (file, onProgress) => uploadVideo('/wholesale-videos', file, onProgress);
+
+/** Upload a video straight to Cloudinary with a server-issued signature, then record it at the given API path. */
+async function uploadVideo(path, file, onProgress) {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   if (!VIDEO_EXT.includes(ext) && !/^video\//.test(file.type)) throw new Error('Choose an MP4, MOV, WebM, 3GP, M4V, AVI or MKV video');
   if (file.size > MAX_VIDEO_MB * 1024 * 1024) throw new Error(`Video is larger than ${MAX_VIDEO_MB} MB. Trim it on your phone first.`);
-  const sig = await api.post(`/products/${productId}/videos/sign`);
+  const sig = await api.post(`${path}/sign`);
   const form = new FormData();
   form.append('file', file);
   form.append('api_key', sig.api_key);
@@ -82,7 +85,7 @@ export async function uploadProductVideo(productId, file, onProgress) {
     xhr.onerror = () => reject(new Error('Upload failed: check your internet connection'));
     xhr.send(form);
   });
-  return api.post(`/products/${productId}/videos`, {
+  return api.post(path, {
     public_id: uploaded.public_id, format: uploaded.format, duration: uploaded.duration, bytes: uploaded.bytes,
   });
 }

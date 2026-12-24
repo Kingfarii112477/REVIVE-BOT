@@ -45,7 +45,9 @@ import { languageTests, READY_LANGUAGES, speechModels, TEST_SAMPLES, testLanguag
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';
 import { paymentDetailsText } from '../services/orderMessages.js';
-import { listWholesaleLeads, updateWholesaleLead } from '../services/wholesale.js';
+import {
+  addWholesaleVideo, decideWholesalePayment, listWholesaleLeads, listWholesaleVideos, removeWholesaleVideo, sendTracking, updateWholesaleLead,
+} from '../services/wholesale.js';
 import { whatsappFor } from '../services/whatsapp.js';
 import { accountSql, canUseAccount, getAccount, isActive, listAccounts, publicAccount, requestAccounts } from '../services/accounts.js';
 import { audit, listAudit } from '../services/audit.js';
@@ -222,30 +224,34 @@ adminRouter.post('/products/:id/images/detect-angles', requirePermission('invent
 }));
 
 // Videos go straight from the browser to Cloudinary with a short-lived signature, then get recorded here.
-adminRouter.post('/products/:id/videos/sign', requirePermission('inventory'), asyncHandler(async (req, res) => {
+const signVideo = () => {
   if (!isCloudinaryConfigured()) {
     throw new HttpError(400, 'Video upload needs Cloudinary. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify.');
   }
-  const p = await getProduct(id(req.params.id));
-  if (!p) throw new HttpError(404, 'Product not found');
-  res.json(signVideoUpload({ eager: `${VIDEO_TRANSFORMATION}/mp4` }));
-}));
-adminRouter.post('/products/:id/videos', requirePermission('inventory'), asyncHandler(async (req, res) => {
-  const productId = id(req.params.id);
+  return signVideoUpload({ eager: `${VIDEO_TRANSFORMATION}/mp4` });
+};
+const uploadedVideo = (input) => {
   const body = z.object({
     public_id: z.string().max(300).regex(/^[A-Za-z0-9_\-/.]+$/),
     format: z.string().toLowerCase().refine((f) => VIDEO_FORMATS.includes(f), 'Unsupported video format'),
     duration: z.coerce.number().min(0).max(36000).nullish(),
     bytes: z.coerce.number().int().min(0).max(2_000_000_000).nullish(),
-  }).parse(req.body);
+  }).parse(input);
   // Only accept assets from our own signed folder; URLs are built here, not taken from the browser.
   if (!body.public_id.startsWith(`${videoFolder()}/`) || body.public_id.includes('..')) {
     throw new HttpError(400, 'This video was not uploaded through REVIVE PK');
   }
   const urls = cloudinaryVideoUrls(config.cloudinary.cloudName, body.public_id, body.format);
-  const video = await addProductVideo(productId, {
-    ...urls, public_id: body.public_id, duration_sec: body.duration ?? null, bytes: body.bytes ?? null,
-  });
+  return { ...urls, public_id: body.public_id, duration_sec: body.duration ?? null, bytes: body.bytes ?? null };
+};
+adminRouter.post('/products/:id/videos/sign', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const sig = signVideo();
+  if (!(await getProduct(id(req.params.id)))) throw new HttpError(404, 'Product not found');
+  res.json(sig);
+}));
+adminRouter.post('/products/:id/videos', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  const video = await addProductVideo(productId, uploadedVideo(req.body));
   res.status(201).json({ video, product: await getProduct(productId) });
 }));
 adminRouter.post('/products/:id/videos/url', requirePermission('inventory'), asyncHandler(async (req, res) => {
@@ -618,6 +624,31 @@ adminRouter.patch('/wholesale-leads/:id', requirePermission('customers'), asyncH
   const lead = await updateWholesaleLead(id(req.params.id), body);
   if (!lead) throw new HttpError(404, 'Lead not found');
   res.json(lead);
+}));
+/** The team looked at the real account: the token or the remaining payment arrived, did not arrive, or was sent back. */
+adminRouter.post('/wholesale-leads/:id/payment', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
+  const { stage, action } = z.object({ stage: z.enum(['token', 'balance']), action: z.enum(['received', 'rejected', 'refunded']) }).parse(req.body);
+  res.json(await decideWholesalePayment(id(req.params.id), stage, action, req.admin.email));
+}));
+/** Booked with TCS: the customer gets the tracking ID and is asked for the remaining payment. */
+adminRouter.post('/wholesale-leads/:id/tracking', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
+  const body = z.object({
+    tracking_number: z.string().trim().regex(/^[A-Za-z0-9-]{5,40}$/, 'Enter the TCS tracking ID (letters and digits only)'),
+    amount: z.coerce.number().positive('Enter the remaining amount').max(100_000_000),
+  }).parse(req.body);
+  res.json(await sendTracking(id(req.params.id), { trackingNumber: body.tracking_number, amount: body.amount }, req.admin.email));
+}));
+// Videos of the wholesale lot. The AI sends the newest ones to wholesale buyers.
+adminRouter.get('/wholesale-videos', requirePermission('customers'), asyncHandler(async (_req, res) => res.json(await listWholesaleVideos())));
+adminRouter.post('/wholesale-videos/sign', requirePermission('inventory'), asyncHandler(async (_req, res) => res.json(signVideo())));
+adminRouter.post('/wholesale-videos', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  res.status(201).json(await addWholesaleVideo(uploadedVideo(req.body)));
+}));
+adminRouter.delete('/wholesale-videos/:id', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const v = await removeWholesaleVideo(id(req.params.id));
+  if (!v) throw new HttpError(404, 'Video not found');
+  if (v.public_id) await deleteMedia(v.public_id, 'video').catch((e) => logger.error('cloudinary.delete', e));
+  res.json({ ok: true });
 }));
 adminRouter.get('/handovers', requirePermission('customers'), asyncHandler(async (req, res) => res.json(await listHandovers(req.query.status === 'all' ? null : req.query.status || 'active', { accounts: requestAccounts(req) }))));
 

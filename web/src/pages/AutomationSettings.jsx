@@ -7,7 +7,7 @@ const KEYS = [
   'welcome_enabled', 'welcome_message', 'welcome_reply_1', 'welcome_reply_2', 'welcome_reply_3', 'handover_message', 'human_mode_auto_reply', 'handover_keywords', 'opt_out_keywords', 'owner_reply_pause_hours',
   'followup_enabled', 'followup_delay_hours', 'followup_max_count', 'followup_message', 'followup_template_name', 'followup_template_language',
   'order_update_notifications', 'order_update_template_name', 'order_update_template_language', 'admin_whatsapp_number', 'notify_admin_whatsapp',
-  'low_stock_alerts', 'vip_enabled', 'vip_min_orders', 'vip_min_spend',
+  'wholesale_lot_info', 'wholesale_min_pairs', 'wholesale_max_pairs', 'low_stock_alerts', 'vip_enabled', 'vip_min_orders', 'vip_min_spend',
 ];
 const list = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
@@ -35,6 +35,18 @@ export default function AutomationSettings() {
               <textarea className="textarea" rows={n === 1 ? 12 : n === 2 ? 6 : 2} value={d[`welcome_reply_${n}`]} onChange={(e) => s.set(`welcome_reply_${n}`, e.target.value)} />
             </Field>
           ))}
+        </div>
+
+        <div className="card stack">
+          <h2>Wholesale</h2>
+          <p className="faint small">Upload the lot videos on the Wholesale leads page. The token amount is in Payment &amp; order settings.</p>
+          <Field label="What is in the lot" hint="The AI tells wholesale buyers this as a fact, so keep it true.">
+            <textarea className="textarea" rows={3} value={d.wholesale_lot_info} onChange={(e) => s.set('wholesale_lot_info', e.target.value)} />
+          </Field>
+          <div className="form-grid">
+            <Field label="Smallest order (pairs)"><input className="input" type="number" min="1" value={d.wholesale_min_pairs} onChange={(e) => s.set('wholesale_min_pairs', Number(e.target.value))} /></Field>
+            <Field label="Largest order the AI handles (pairs)" hint="Bigger enquiries go to your team."><input className="input" type="number" min="1" value={d.wholesale_max_pairs} onChange={(e) => s.set('wholesale_max_pairs', Number(e.target.value))} /></Field>
+          </div>
         </div>
 
         <div className="card stack">

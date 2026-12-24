@@ -74,7 +74,7 @@ describe('mandatory order workflow', () => {
     // The customer types the TID; the AI records it, the team still verifies.
     t.mocks.gemini.script.push(call('submit_payment_reference', { order_number: 'ORD-1001', transaction_id: 'TID: 0459998887' }), say(''));
     await t.sendWebhook(t.text(C, 'TID: 0459998887'));
-    assert.match(lastText(), /Transaction ID 0459998887 is noted for order ORD-1001/);
+    assert.match(lastText(), /Transaction ID 0459998887 order ORD-1001 ke liye note/);
     const { rows: [pay] } = await t.pool.query('select * from payments');
     assert.equal(pay.status, 'submitted');
     assert.equal(pay.transaction_ref_norm, '0459998887');
@@ -92,6 +92,8 @@ describe('mandatory order workflow', () => {
     assert.equal(Buffer.from(await img.arrayBuffer()).toString(), 'jpeg:a');
     assert.equal((await fetch(`${t.base}/api/orders/${order.id}/proofs/${detail.data.proofs[0].id}/image`)).status, 401);
 
+    // The rest of this order is read in English.
+    await t.pool.query(`update customers set language = 'en'`);
     // Steps 6-7: admin verification sends the summary with versioned buttons.
     const v = await verify(api, order, { ref: '0459998887' });
     assert.deepEqual([v.summary.sent, v.summary.version], [true, 1]);
@@ -152,7 +154,7 @@ describe('mandatory order workflow', () => {
     await t.sendWebhook(t.text(C, 'summary bhejo'));
     // A forged confirm tap for a summary that was never sent.
     await t.sendWebhook(button(t, C, 'order_confirm:ORD-1001:v1'));
-    assert.match(lastText(), /not ready for confirmation/);
+    assert.match(lastText(), /abhi confirm ke liye tayyar nahi/);
     const o = await orderRow();
     assert.equal(o.status, 'payment_pending');
     assert.equal(o.summary_version, 0);
@@ -191,7 +193,7 @@ describe('mandatory order workflow', () => {
     assert.match(lastText(), /Adidas Samba[\s\S]*Size: 41[\s\S]*House 7, Street 2, Gulberg III/);
 
     await t.sendWebhook(button(t, C, 'order_confirm:ORD-1001:v1'));
-    assert.match(lastText(), /summary is out of date/);
+    assert.match(lastText(), /summary purani hai/);
     assert.equal((await orderRow()).status, 'summary_sent');
     await t.sendWebhook(button(t, C, 'order_confirm:ORD-1001:v2'));
     o = await orderRow();

@@ -90,6 +90,12 @@ async function moveToVerification(c, orderId, actor, note) {
  * Record the transaction reference for an order's payment (from the customer, a screenshot or an admin).
  * Refuses references already used by any other order.
  */
+/** A transfer already used for a wholesale order cannot also pay for an order. */
+async function refuseWholesaleReference(norm) {
+  const lead = await one('select id from wholesale_leads where $1 in (token_reference, balance_reference) limit 1', [norm]);
+  if (lead) throw usedRefError(`wholesale lead ${lead.id}`);
+}
+
 export async function submitReference({ order, reference, source = 'customer', actor = 'customer', account, customerPhones }) {
   const norm = normalizeReference(reference);
   const problem = referenceProblem(norm, { accountNumber: account?.number, customerPhones });
@@ -105,6 +111,7 @@ export async function submitReference({ order, reference, source = 'customer', a
     await paymentEvent(null, { paymentId: payment.id, orderId: order.id, event: 'duplicate_reference_blocked', actor, detail: { reference: norm, used_by: other.order_number, source } });
     throw usedRefError(other.order_number);
   }
+  await refuseWholesaleReference(norm);
   try {
     return await tx(async (c) => {
       await c.query(
@@ -243,6 +250,7 @@ export async function verifyPayment({ orderId, adminId, adminName, transactionRe
         if (problem) throw new OrderError(problem, 'invalid_reference');
       }
       if (!norm) throw new OrderError('Enter the transaction ID (TID) you found in the account before verifying', 'reference_required');
+      await refuseWholesaleReference(norm);
       const verifiedAmount = amount == null || amount === '' ? Number(payment.expected_amount) : Number(amount);
       if (!Number.isFinite(verifiedAmount) || verifiedAmount <= 0) throw new OrderError('Invalid amount', 'invalid_amount');
       if (verifiedAmount < Number(payment.expected_amount) && !String(note || '').trim()) {

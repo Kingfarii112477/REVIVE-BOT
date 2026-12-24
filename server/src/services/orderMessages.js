@@ -245,3 +245,73 @@ export function statusUpdateText(order, lang) {
   const fn = t(lang).status[order.status];
   return fn ? fn(order) : null;
 }
+
+const W = {
+  en: {
+    lot: '🎥 REVIVE PK wholesale lot',
+    title: '📦 *Wholesale order: how it works*',
+    steps: (a) => `1️⃣ Watch the video of the lot.\n2️⃣ To go ahead, send a *${pkr(a)}* token.\n3️⃣ If you like the stock, we book it with TCS (bilty).\n4️⃣ As soon as you get the TCS tracking ID, pay the remaining amount in full.\n↩️ If you do not like it, the full token is returned.`,
+    pay: (m) => `💳 *${m} details for the token*`,
+    after: 'After paying, please send the screenshot and the transaction ID (TID) here.',
+    proof: '✅ Thank you, the payment screenshot is received. Our team will check the account and reply here.',
+    reference: (r) => `✅ Transaction ID ${r} is noted for your payment. Our team will check the account and reply here.`,
+    received: (a) => `✅ Your ${pkr(a)} token is received. If you like the stock, tell us here and we will book it with TCS. The remaining payment is due when you get the tracking ID.`,
+    shipped: (n) => `🚚 Your stock is booked with TCS.\nTracking ID: *${n}*`,
+    balance: (a) => `Please send the remaining payment of *${pkr(a)}* now to:`,
+    paid: (a) => `✅ Your payment of ${pkr(a)} is received. Thank you for your wholesale order.`,
+    refunded: (a) => `↩️ Your ${pkr(a)} token has been returned. You are welcome any time.`,
+    rejected: 'We could not find your payment in the account. Please check it and send the screenshot and transaction ID (TID) again.',
+  },
+  roman_urdu: {
+    lot: '🎥 REVIVE PK wholesale lot',
+    title: '📦 *Wholesale order ka tareeqa*',
+    steps: (a) => `1️⃣ Lot ki video dekh lein.\n2️⃣ Order aage barhane ke liye *${pkr(a)}* token bhej dein.\n3️⃣ Maal pasand aaye to hum TCS se bilty kara denge.\n4️⃣ TCS ki tracking ID milte hi baqi poori payment karni hogi.\n↩️ Pasand na aaye to token poora wapas.`,
+    pay: (m) => `💳 *Token ke liye ${m} details*`,
+    after: 'Payment ke baad screenshot aur transaction ID (TID) yahan bhej dein.',
+    proof: '✅ Shukriya, payment ka screenshot mil gaya. Team account check kar ke yahin batayegi.',
+    reference: (r) => `✅ Transaction ID ${r} note kar li hai. Team account check kar ke yahin batayegi.`,
+    received: (a) => `✅ Aap ka ${pkr(a)} token mil gaya hai. Maal pasand hai to yahin bata dein, hum TCS se bilty kara denge. Baqi payment tracking ID milte hi karni hogi.`,
+    shipped: (n) => `🚚 Aap ka maal TCS se book ho gaya hai.\nTracking ID: *${n}*`,
+    balance: (a) => `Baraye meherbani baqi *${pkr(a)}* ki poori payment abhi is account mein bhej dein:`,
+    paid: (a) => `✅ Aap ki ${pkr(a)} ki payment mil gayi hai. Wholesale order ka shukriya.`,
+    refunded: (a) => `↩️ Aap ka ${pkr(a)} token wapas bhej diya gaya hai. Jab chahein dobara rabta karein.`,
+    rejected: 'Aap ki payment account mein nahi mili. Baraye meherbani check kar ke screenshot aur transaction ID (TID) dobara bhej dein.',
+  },
+  ur: {
+    lot: '🎥 REVIVE PK ہول سیل لاٹ',
+    title: '📦 *ہول سیل آرڈر کا طریقہ*',
+    steps: (a) => `1️⃣ لاٹ کی ویڈیو دیکھ لیں۔\n2️⃣ آرڈر آگے بڑھانے کے لیے *${pkr(a)}* ٹوکن بھیج دیں۔\n3️⃣ مال پسند آئے تو ہم TCS سے بلٹی کرا دیں گے۔\n4️⃣ TCS کی ٹریکنگ آئی ڈی ملتے ہی باقی پوری ادائیگی کرنی ہوگی۔\n↩️ پسند نہ آئے تو ٹوکن پورا واپس۔`,
+    pay: (m) => `💳 *ٹوکن کے لیے ${m} کی تفصیل*`,
+    after: 'ادائیگی کے بعد اسکرین شاٹ اور ٹرانزیکشن آئی ڈی (TID) یہاں بھیج دیں۔',
+    proof: '✅ شکریہ، ادائیگی کا اسکرین شاٹ مل گیا۔ ٹیم اکاؤنٹ چیک کر کے یہیں بتائے گی۔',
+    reference: (r) => `✅ ٹرانزیکشن آئی ڈی ${r} نوٹ کر لی ہے۔ ٹیم اکاؤنٹ چیک کر کے یہیں بتائے گی۔`,
+    received: (a) => `✅ آپ کا ${pkr(a)} ٹوکن مل گیا ہے۔ مال پسند ہے تو یہیں بتا دیں، ہم TCS سے بلٹی کرا دیں گے۔ باقی ادائیگی ٹریکنگ آئی ڈی ملتے ہی کرنی ہوگی۔`,
+    shipped: (n) => `🚚 آپ کا مال TCS سے بک ہو گیا ہے۔\nٹریکنگ آئی ڈی: *${n}*`,
+    balance: (a) => `براہ کرم باقی *${pkr(a)}* کی پوری ادائیگی ابھی اس اکاؤنٹ میں بھیج دیں:`,
+    paid: (a) => `✅ آپ کی ${pkr(a)} کی ادائیگی مل گئی ہے۔ ہول سیل آرڈر کا شکریہ۔`,
+    refunded: (a) => `↩️ آپ کا ${pkr(a)} ٹوکن واپس بھیج دیا گیا ہے۔ جب چاہیں دوبارہ رابطہ کریں۔`,
+    rejected: 'آپ کی ادائیگی اکاؤنٹ میں نہیں ملی۔ براہ کرم چیک کر کے اسکرین شاٹ اور ٹرانزیکشن آئی ڈی (TID) دوبارہ بھیج دیں۔',
+  },
+};
+export const wholesaleMessages = (lang) => W[lang] || W.en;
+
+const accountLines = (account, L) => [
+  account.bank ? `🏦 ${L.bank}: ${account.bank}` : null,
+  `👤 ${L.title}: ${account.title}`,
+  `🔢 ${L.number}: ${account.number}`,
+];
+const lines = (list) => list.filter((x) => x !== null).join('\n');
+
+/** How a wholesale order works, with the account for the refundable token. */
+export function wholesaleTokenText(amount, account, lang) {
+  const w = wholesaleMessages(lang);
+  const L = t(lang);
+  return lines([w.title, '', w.steps(amount), '', w.pay(account.method), ...accountLines(account, L), '', w.after, '', L.noPin]);
+}
+
+/** The stock is booked with TCS: tracking ID and the remaining payment, due now. */
+export function wholesaleBalanceText({ tracking, amount }, account, lang) {
+  const w = wholesaleMessages(lang);
+  const L = t(lang);
+  return lines([w.shipped(tracking), '', w.balance(amount), `💳 ${account.method}`, ...accountLines(account, L), '', w.after, '', L.noPin]);
+}

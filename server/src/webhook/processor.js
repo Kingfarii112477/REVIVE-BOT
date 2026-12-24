@@ -10,6 +10,7 @@ import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '.
 import { notifyAdmin } from '../services/notifications.js';
 import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
 import { getSettings } from '../services/settings.js';
+import { handleWholesaleImage } from '../services/wholesale.js';
 import { transcribeInbound } from '../services/voice.js';
 import { accountByPhoneNumberId, isActive, touchWebhook } from '../services/accounts.js';
 import { clientFor } from '../services/whatsapp.js';
@@ -200,6 +201,9 @@ async function handleOwnerEcho(account, echo) {
   await query(`update conversations set needs_attention = false where id = $1`, [conversation.id]);
 }
 
+/** A payment screenshot belongs to the retail order that waits for one, otherwise to the wholesale payment that is due. */
+const paymentImage = async (...args) => (await handlePaymentImage(...args)) || handleWholesaleImage(...args);
+
 async function handleInbound(account, msg, profileName) {
   if (!msg?.from || !msg?.id) return;
   if (msg.type === 'unsupported' || msg.type === 'system' || msg.type === 'ephemeral') return;
@@ -263,7 +267,7 @@ async function handleInbound(account, msg, profileName) {
   // 5. Human takeover: AI stays silent (a payment screenshot is still stored for the team).
   const fresh = await one('select mode from conversations where id = $1', [conversation.id]);
   if (fresh.mode === 'human') {
-    if (parsed.type === 'image') await handlePaymentImage(ctx, saved, { silent: true }).catch((err) => logger.error('payment.proof', err, { id: saved.id }));
+    if (parsed.type === 'image') await paymentImage(ctx, saved, { silent: true }).catch((err) => logger.error('payment.proof', err, { id: saved.id }));
     await query('update conversations set needs_attention = true where id = $1', [conversation.id]);
     const unread = await one('select 1 from admin_notifications where conversation_id = $1 and read_at is null limit 1', [conversation.id]);
     if (!unread) {
@@ -284,8 +288,8 @@ async function handleInbound(account, msg, profileName) {
     return;
   }
 
-  // 6. Payment screenshot for an order waiting for its advance payment.
-  if (parsed.type === 'image' && (await handlePaymentImage(ctx, saved))) return;
+  // 6. Payment screenshot for an order waiting for its advance payment, or for a wholesale order.
+  if (parsed.type === 'image' && (await paymentImage(ctx, saved))) return;
 
   // 7. Explicit request for a human.
   if (parsed.type === 'text' && matchesKeyword(text, settings.handover_keywords)) {

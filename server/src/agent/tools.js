@@ -17,7 +17,7 @@ import {
 import { matchCustomerPhoto } from '../services/photoMatch.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
 import { orderedPhotos, spotlightCaption } from '../services/spotlight.js';
-import { createWholesaleLead } from '../services/wholesale.js';
+import { createWholesaleLead, sendWholesalePaymentDetails, sendWholesaleVideos, submitWholesaleReference } from '../services/wholesale.js';
 import { isWhatsAppConfigured, whatsappFor } from '../services/whatsapp.js';
 
 const ORDER_FIELDS = {
@@ -209,9 +209,24 @@ export const TOOL_DECLARATIONS = [
         approx_quantity: { type: 'integer', description: 'Approximate number of pairs' },
         categories: { type: 'string', description: 'Preferred categories/brands' },
         contact_number: { type: 'string' },
-        notes: { type: 'string' },
+        notes: { type: 'string', description: 'Anything the team must answer, e.g. the rate per pair they asked for' },
       },
     },
+  },
+  {
+    name: 'send_wholesale_videos',
+    description: 'Wholesale buyer whose number of pairs is saved: send the real lot videos, followed automatically by the steps and the token payment details.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'send_wholesale_payment_details',
+    description: 'Wholesale: send the amount that is due now (token, or the remaining payment after the TCS tracking ID) with the payment account again, when the customer asks for it. The videos must have been sent before.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'submit_wholesale_payment_reference',
+    description: 'Record the transaction ID (TID) a wholesale customer TYPED for their token or remaining payment. The team checks it; you never do.',
+    parameters: { type: 'object', properties: { transaction_id: { type: 'string' } }, required: ['transaction_id'] },
   },
   {
     name: 'request_human_handover',
@@ -300,6 +315,8 @@ async function customerOrder(ctx, orderNumber) {
   if (!order || order.customer_id !== ctx.customer.id) return null;
   return order;
 }
+
+const ASKS = /[?؟]|\b(kya|kia|kitn\w*|kab|kahan|kaise|kesy|rate|price|how|what|when|where|which)\b|کیا|کتن|کب|کہاں|کیس|ریٹ|قیمت/i;
 
 /**
  * Execute one tool call. ctx = { customer, conversation, settings, effects, lastInbound }
@@ -619,7 +636,34 @@ export async function executeTool(name, args, ctx) {
 
       case 'create_wholesale_lead': {
         const { lead, updated } = await createWholesaleLead({ customer: ctx.customer, conversation, data: args });
-        return { lead_id: lead.id, updated, note: 'Team has been notified. Custom prices are decided by the team only.' };
+        return {
+          lead_id: lead.id, updated,
+          note: `Team has been notified. Prices are decided by the team only.${lead.approx_quantity && !lead.videos_sent_at ? ' Next step: call send_wholesale_videos.' : ''}`,
+        };
+      }
+
+      case 'send_wholesale_videos':
+      case 'send_wholesale_payment_details': {
+        const r = await (name === 'send_wholesale_videos' ? sendWholesaleVideos : sendWholesalePaymentDetails)(ctx);
+        if (r.sent || r.payment_details_sent) effects.autoSent = true;
+        if (r.payment_details_sent) {
+          effects.suppressReply = true;
+          // The payment message says everything; the AI adds a line only when the customer also asked something.
+          effects.complete = !ASKS.test(ctx.lastInbound?.body || '');
+        }
+        return r;
+      }
+
+      case 'submit_wholesale_payment_reference': {
+        if (voiceOnly(ctx)) {
+          return { error: 'Transaction IDs are not taken from voice notes. Ask the customer to TYPE the transaction ID or send the payment screenshot.' };
+        }
+        const r = await submitWholesaleReference(ctx, args.transaction_id);
+        if (r.recorded) {
+          effects.autoSent = true;
+          effects.suppressReply = true;
+        }
+        return r;
       }
 
       case 'request_human_handover': {

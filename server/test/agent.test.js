@@ -239,7 +239,7 @@ describe('AI sales agent', () => {
     assert.equal(p.quantity, 3);
     // Tapping the old-style confirm button of an earlier summary does nothing.
     await t.sendWebhook(button(t, CUSTOMER, 'confirm_order:ORD-1001'));
-    assert.match(t.mocks.graph.sent.at(-1).text.body, /not ready for confirmation/);
+    assert.match(t.mocks.graph.sent.at(-1).text.body, /abhi confirm ke liye tayyar nahi/);
   });
 
   test('wholesale lead is captured, customer tagged, admin notified', async () => {
