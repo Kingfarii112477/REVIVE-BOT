@@ -48,7 +48,9 @@ const ROMAN_URDU_WORDS = new Set(('hai hain hy ha ka ki ke ko se mein mai mujhe 
   'kya kia kyun kese kaise kesa kaisa kitne kitna kitni kitny bhai bhi nahi nai nhi nahin han haan ji jee acha accha theek thik apka aapka aap ap ' +
   'hum ham wala wali wale yeh ye woh wo kar kr karo kro krdo kardo dein den dena raha rahi rhe tha thi kab kahan yahan ' +
   'paise pese rupay qeemat kimat saiz joota jota jootay karna krna bhejo bhej mera meri mere salam assalam ' +
-  'ne kiya batao bata btao dikhao dikha lena lene milega sakta sakti skta abhi koi aur pehle').split(' '));
+  'ne kiya batao bata btao dikhao dikha lena lene milega sakta sakti skta abhi koi aur pehle ' +
+  'hoon hun hoga hogi honge phir fir tum tumhara lekin magar zyada zyda thora thoda sochta sochti batata batati dekhta dekhti yaar bohat bohot ' +
+  'kaun kaunsa konsa agar warna sirf bilkul milega milegi ayega aayega jayega karunga karoonga lunga loonga').split(' '));
 // Common English words that Roman Urdu writers rarely use.
 const ENGLISH_WORDS = new Set(('the this that these those you your have has what which where when why how much many can could would ' +
   'will should please want need does did it its an of and for with yes my i we they there any from am was were are hello thanks thank').split(' '));
@@ -80,7 +82,7 @@ export function detectLanguage(text) {
     const english = words.filter((w) => ENGLISH_WORDS.has(w)).length;
     if (roman >= 2 && roman > english) return { language: 'roman_urdu', confident: true };
     if (roman >= 1 && english === 0 && words.length <= 3) return { language: 'roman_urdu', confident: false };
-    return { language: 'en', confident: english >= 1 || words.length >= 3 };
+    return { language: 'en', confident: english >= 1 && english >= roman };
   }
   return { language: 'unclear', confident: false };
 }

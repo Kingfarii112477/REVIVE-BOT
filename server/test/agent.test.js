@@ -85,6 +85,25 @@ describe('AI sales agent', () => {
     assert.deepEqual(act.map((a) => [a.ok, Number(a.value)]), [[true, 2]]);
   });
 
+  test('products shown earlier stay in front of the AI with their current facts, flaws included', async () => {
+    await t.pool.query(`update products set condition_notes = 'Small scuff on the left heel.' where sku = 'RV-101'`);
+    t.mocks.gemini.script.push(call('search_products', { brand: 'Nike' }), say('Nike Air Max 90, PKR 5,500. Yeh pair dekhna chahenge?'));
+    await t.sendWebhook(t.text(CUSTOMER, 'nike hai?'));
+    await t.pool.query(`update products set price = 5200 where sku = 'RV-101'`);
+    t.mocks.gemini.script.push((body) => {
+      const system = body.systemInstruction.parts[0].text;
+      const facts = system.split('# Products discussed in this chat')[1];
+      assert.match(facts, /RV-101/);
+      assert.match(facts, /Small scuff on the left heel/);
+      assert.match(facts, /"retail_price_pkr":5200/);
+      assert.doesNotMatch(facts.split('\n#')[0], /RV-102|purchase/);
+      assert.match(system, /already asked: "Yeh pair dekhna chahenge\?"/);
+      return say('A-grade, left heel par chota sa scuff hai.');
+    });
+    await t.sendWebhook(t.text(CUSTOMER, 'condition kaisi hai'));
+    assert.equal(t.mocks.graph.sent.at(-1).text.body, 'A-grade, left heel par chota sa scuff hai.');
+  });
+
   test('never offers out-of-stock or unpriced items as priced, and reports no matches honestly', async () => {
     t.mocks.gemini.script.push(call('search_products', { category: 'boots', size: '45' }), say('Filhal 45 size boots available nahi hain.'));
     await t.sendWebhook(t.text(CUSTOMER, '45 size boots?'));

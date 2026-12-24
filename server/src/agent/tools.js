@@ -272,6 +272,27 @@ async function setSelectedProduct(conversationId, p) {
   ]);
 }
 
+/**
+ * Remember which products this chat is about (newest first, at most 6). Tool results are gone by the customer's next
+ * message, so their facts are read again from the inventory for every reply (discussedProducts).
+ */
+async function rememberProducts(conversationId, items) {
+  const skus = items.map((p) => p.sku);
+  if (!skus.length) return;
+  const row = await one('select context from conversations where id = $1', [conversationId]);
+  const seen = [...new Set([...skus, ...(row?.context?.seen_products || [])])].slice(0, 6);
+  await query('update conversations set context = context || $2::jsonb where id = $1', [conversationId, JSON.stringify({ seen_products: seen })]);
+}
+
+/** Current facts of the products discussed in this chat, as the AI may state them. */
+export async function discussedProducts(conversation, customer) {
+  const { seen_products: seen = [], selected_product: selected } = conversation.context || {};
+  const skus = [...new Set([selected?.sku, ...seen].filter(Boolean))].slice(0, 6);
+  const rows = await Promise.all(skus.map((sku) => getProductBySku(sku)));
+  const audience = customer.customer_type === 'wholesale' ? 'wholesale' : 'retail';
+  return rows.filter((p) => p?.active).map((p) => productForAI(p, { audience }));
+}
+
 const voiceOnly = (ctx) => ctx.lastInbound?.type === 'audio';
 
 async function customerOrder(ctx, orderNumber) {
@@ -308,7 +329,10 @@ export async function executeTool(name, args, ctx) {
         };
         const { items, total } = await searchProducts(filters);
         const view = (p) => productForAI(p, { audience });
-        if (items.length) return { results: items.map(view), total };
+        if (items.length) {
+          await rememberProducts(conversation.id, items);
+          return { results: items.map(view), total };
+        }
         // Nothing matches exactly: look for real alternatives by relaxing one filter at a time.
         const relaxations = [
           ['color', { color: undefined }], ['size', { size: undefined }], ['budget', { maxPrice: undefined, minPrice: undefined }],
@@ -318,6 +342,7 @@ export async function executeTool(name, args, ctx) {
           if (Object.keys(change).every((k) => filters[k] === undefined || filters[k] === null || filters[k] === '')) continue;
           const alt = await searchProducts({ ...filters, ...change, limit: 4 });
           if (alt.items.length) {
+            await rememberProducts(conversation.id, alt.items);
             const hint = dropped === 'size' ? sizeSystemHint(filters.size, alt.items) : null;
             return {
               results: [],
@@ -335,6 +360,7 @@ export async function executeTool(name, args, ctx) {
         const p = await getProductBySku(args.product_id);
         if (!p || !p.active) return { error: `No product with ID ${args.product_id}` };
         await setSelectedProduct(conversation.id, p);
+        await rememberProducts(conversation.id, [p]);
         await logActivity({ type: 'product_viewed', conversationId: conversation.id, customerId: ctx.customer.id, productId: p.id });
         return { product: productForAI(p, { audience }) };
       }
@@ -353,6 +379,7 @@ export async function executeTool(name, args, ctx) {
             problems.push(`${id}: not found`);
             continue;
           }
+          await rememberProducts(conversation.id, [p]);
           const caption = spotlightCaption(p, { audience });
           const ordered = orderedPhotos(p.images, 1000).photos;
           const batch = all ? ordered.slice(start, start + max) : ordered.slice(0, 1);

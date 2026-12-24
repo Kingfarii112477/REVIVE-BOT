@@ -12,8 +12,8 @@ import { getSettings } from '../services/settings.js';
 import { answersAloud, sendVoiceNote, voiceDecision } from '../services/voice.js';
 import { getAccount } from '../services/accounts.js';
 import { isWhatsAppConfigured, whatsappFor } from '../services/whatsapp.js';
-import { buildSystemPrompt, SUMMARY_PROMPT } from './prompt.js';
-import { executeTool, TOOL_DECLARATIONS } from './tools.js';
+import { buildSystemPrompt, lastQuestionOf, SUMMARY_PROMPT } from './prompt.js';
+import { discussedProducts, executeTool, TOOL_DECLARATIONS } from './tools.js';
 
 const MAX_TOOL_ROUNDS = 6;
 const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -184,12 +184,13 @@ export async function runAgent(conversationId) {
   const account = await getAccount(conversation.account_id);
   const contents = await buildContents(history, conversation.account_id);
   const language = replyLanguage(history);
+  const products = await discussedProducts(conversation, customer);
   const spoken = answersAloud(settings, last);
 
   let askedAgain = false;
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const systemInstruction = buildSystemPrompt({ settings, customer: ctx.customer, conversation, draftOrder, recentOrders, account, language, spoken });
+      const systemInstruction = buildSystemPrompt({ settings, customer: ctx.customer, conversation, draftOrder, recentOrders, account, language, spoken, products, lastQuestion: lastQuestionOf(history) });
       const { content } = await generateContent({
         model: settings.ai_model || undefined,
         systemInstruction,

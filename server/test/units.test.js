@@ -9,6 +9,8 @@ import {
 import { normalizeReference, referenceProblem } from '../src/services/payments.js';
 import { orderedPhotos, sellingPoints, spotlightCaption } from '../src/services/spotlight.js';
 import { toneWav } from './helpers.js';
+import { buildSystemPrompt, lastQuestionOf } from '../src/agent/prompt.js';
+import { DEFAULT_SETTINGS } from '../src/services/settings.js';
 import { sizeSystemHint } from '../src/agent/tools.js';
 import { bundleOffer } from '../src/services/bundles.js';
 
@@ -17,6 +19,8 @@ describe('language detection', () => {
     assert.equal(detectLanguage('مجھے Nike کا سائز 42 والا جوتا چاہیے').language, 'ur');
     assert.equal(detectLanguage('mujhe nike ka 42 size chahiye').language, 'roman_urdu');
     assert.equal(detectLanguage('I want size 42 please').language, 'en');
+    assert.deepEqual(detectLanguage('sochta hoon phir batata hoon'), { language: 'roman_urdu', confident: true });
+    assert.equal(detectLanguage('Nike Air Force 1').confident, false, 'a product name says nothing about the language');
     assert.equal(detectLanguage('मुझे साइज़ 42 का जूता चाहिए').language, 'hi');
     assert.equal(detectLanguage('زه د 42 نمبر بوټ غواړم').language, 'ps');
     assert.equal(detectLanguage('من یک کفش سایز 42 می‌خواهم').language, 'fa');
@@ -184,4 +188,18 @@ test('captionFacts: price and sizes the owner wrote in a social media caption', 
   assert.notEqual(seal('page-token-123'), sealed, 'a fresh IV every time');
   assert.equal(open(sealed), 'page-token-123');
   assert.throws(() => open(`${sealed.slice(0, -4)}AAAA`));
+});
+
+test('the AI is told which question it asked last, so that it does not ask it again', () => {
+  const ai = (body, more = {}) => ({ direction: 'outbound', sender: 'ai', type: 'text', body, ...more });
+  const user = { direction: 'inbound', sender: 'customer', type: 'text', body: 'ok' };
+  assert.equal(lastQuestionOf([ai('UK 8 hai. Yeh pair book kar doon?'), user]), 'Yeh pair book kar doon?');
+  assert.equal(lastQuestionOf([ai('جی، موجود ہے۔ کیا بک کر دوں؟', { type: 'audio' }), user]), 'کیا بک کر دوں؟');
+  assert.equal(lastQuestionOf([ai('Size kya hai? 😊'), user]), 'Size kya hai? 😊');
+  assert.equal(lastQuestionOf([ai('Size kya hai?'), user, ai('Ji, mojood hai.'), user]), null);
+  assert.equal(lastQuestionOf([ai('Kya chahiye?', { sender: 'system' }), user]), null);
+  assert.equal(lastQuestionOf([user]), null);
+  const prompt = (more) => buildSystemPrompt({ settings: DEFAULT_SETTINGS, customer: { wa_id: '923001112233', tags: [] }, conversation: {}, recentOrders: [], ...more });
+  assert.match(prompt({ lastQuestion: 'Yeh pair book kar doon?' }), /already asked: "Yeh pair book kar doon\?"/);
+  assert.doesNotMatch(prompt({}), /already asked: /);
 });
