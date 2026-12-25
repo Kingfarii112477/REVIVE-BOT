@@ -119,7 +119,7 @@ Easypaisa has **no public API** for checking incoming payments, so verification 
 
 ## Wholesale orders (lot video, token, TCS, remaining payment)
 
-1. **Upload lot videos** on **Wholesale leads**. The AI sends the 3 newest. Delete old ones when the stock changes.
+1. **Upload lot videos** on **Wholesale leads**. The AI sends the 3 newest. Delete old ones when the stock changes. Files up to 1 GB are accepted; over 100 MB they are cut to the first 90 seconds and made smaller on your phone before the upload.
 2. A buyer names the number of pairs (default 50 to 500). The AI sends the videos and the system adds the steps with the token
    amount (default PKR 5,000) and the account from **Payment & order settings**. Without a video no token is asked for and the team is alerted.
 3. The buyer sends a screenshot or types the transaction ID. The lead shows **Check account**. Look at the real account, then press

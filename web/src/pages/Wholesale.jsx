@@ -4,7 +4,7 @@ import { api } from '../lib/api.js';
 import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { useCan } from '../lib/admin.js';
-import { duration, fileSize, uploadWholesaleVideo } from '../lib/media.js';
+import { duration, fileSize, uploadWholesaleVideo, VIDEO_STAGES } from '../lib/media.js';
 import { dateTime, phone } from '../lib/format.js';
 import { Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, PageHead, Progress, Spinner, useToast } from '../components/ui.jsx';
 
@@ -96,10 +96,11 @@ function LotVideos() {
   const [removing, setRemoving] = useState(null);
   const upload = async (file) => {
     if (!file) return;
-    setProgress(0);
+    setProgress({ stage: 'upload', value: 0 });
     try {
-      await uploadWholesaleVideo(file, setProgress);
-      toast('Lot video saved. The AI sends it to wholesale buyers.');
+      const r = await uploadWholesaleVideo(file, setProgress);
+      if (r.silent) toast('Lot video saved, but without sound: this browser could not keep it. For sound, upload it from Chrome on your phone.', 'err');
+      else toast('Lot video saved. The AI sends it to wholesale buyers.');
       reload();
     } catch (e) {
       toast(e.message, 'err');
@@ -137,12 +138,12 @@ function LotVideos() {
           ))}
         </div>
       )}
-      {canEdit && (progress !== null ? <Progress value={progress} label="Uploading video" /> : (
+      {canEdit && (progress !== null ? <Progress value={progress.value} label={VIDEO_STAGES[progress.stage]} /> : (
         <div><label className="btn">🎥 Upload lot video
           <input type="file" accept="video/*,.mp4,.mov,.webm,.3gp,.m4v,.avi,.mkv" hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
         </label></div>
       ))}
-      <p className="faint small">Up to 100 MB each. On WhatsApp the buyer gets the first 90 seconds.</p>
+      <p className="faint small">Up to 1 GB each. On WhatsApp the buyer gets the first 90 seconds, so show the best pairs first. A video over 100 MB is cut to those 90 seconds and made smaller on your phone before the upload.</p>
       {removing && <ConfirmDialog title="Delete this lot video?" danger confirmLabel="Delete" onConfirm={remove} onCancel={() => setRemoving(null)}><p>Buyers who already received it keep it in their chat.</p></ConfirmDialog>}
     </div>
   );

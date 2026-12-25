@@ -80,9 +80,10 @@ Common header names (`Product Name`, `Price`, `Qty`, `Images` …) are recognise
 
 ## Product videos
 
-In a product, open **Photos & videos → Upload video** (MP4, MOV, WebM, 3GP, M4V, AVI or MKV, up to 100 MB).
+In a product, open **Photos & videos → Upload video** (MP4, MOV, WebM, 3GP, M4V, AVI or MKV, up to 1 GB).
 
 - The video goes straight from your phone to Cloudinary using a short-lived signature, so the Cloudinary secret never reaches the browser.
+- Cloudinary's free plan refuses files over 100 MB. A bigger video is made smaller in the browser first (`web/src/lib/shrinkVideo.js`): cut to the first 90 seconds and, when still too big, scaled to 720p. Keep the page open meanwhile. AVI files over 100 MB cannot be converted.
 - WhatsApp customers get an MP4 copy (H.264/AAC, up to 90 seconds, 720p). When a customer asks for a video, the AI sends it with the `send_product_video` tool.
 - You can also paste an https MP4 link.
 

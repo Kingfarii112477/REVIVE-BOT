@@ -8,7 +8,7 @@ export function ToastProvider({ children }) {
   const push = useCallback((msg, kind = 'ok') => {
     const id = Math.random();
     setItems((x) => [...x, { id, msg, kind }]);
-    setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), 4500);
+    setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), kind === 'err' ? 12000 : 4500);
   }, []);
   return (
     <ToastCtx.Provider value={push}>

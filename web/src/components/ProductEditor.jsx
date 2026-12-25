@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { compressAll, duration, fileSize, thumb, uploadProductVideo } from '../lib/media.js';
+import { compressAll, duration, fileSize, thumb, uploadProductVideo, VIDEO_STAGES } from '../lib/media.js';
 import { AiSuggestion, applySuggestion } from './AiSuggestion.jsx';
 import { Badge, ConfirmDialog, Field, Modal, Progress, Segmented, Switch, useToast } from './ui.jsx';
 
@@ -213,12 +213,13 @@ export function ProductEditor({ initial, onClose, startTab }) {
   };
   const uploadVideo = async (file) => {
     if (!file) return;
-    setVideoProgress(0);
+    setVideoProgress({ stage: 'upload', value: 0 });
     try {
       const r = await uploadProductVideo(p.id, file, setVideoProgress);
       setP((x) => ({ ...x, videos: r.product.videos }));
       setChanged(true);
-      toast('Video uploaded. WhatsApp copy is prepared automatically.');
+      if (r.silent) toast('Video uploaded, but without sound: this browser could not keep it. For sound, upload it from Chrome on your phone.', 'err');
+      else toast('Video uploaded. WhatsApp copy is prepared automatically.');
     } catch (e) {
       toast(e.message, 'err');
     } finally {
@@ -416,7 +417,7 @@ export function ProductEditor({ initial, onClose, startTab }) {
                 </div>
               ))}
             </div>
-            {videoProgress !== null ? <Progress value={videoProgress} label="Uploading video" /> : (
+            {videoProgress !== null ? <Progress value={videoProgress.value} label={VIDEO_STAGES[videoProgress.stage]} /> : (
               <div className="row wrap">
                 <label className="btn">🎥 Upload video
                   <input type="file" accept="video/mp4,video/quicktime,video/webm,video/3gpp,video/x-m4v,.mp4,.mov,.webm,.3gp,.m4v,.avi,.mkv" hidden onChange={(e) => { uploadVideo(e.target.files[0]); e.target.value = ''; }} />
@@ -425,7 +426,7 @@ export function ProductEditor({ initial, onClose, startTab }) {
                 <button className="btn" disabled={!videoUrl.startsWith('https://')} onClick={addVideoUrl}>Add link</button>
               </div>
             )}
-            <p className="faint small">MP4, MOV, WebM, 3GP up to 100 MB. Customers on WhatsApp get an MP4 copy of up to 90 seconds.</p>
+            <p className="faint small">MP4, MOV, WebM, 3GP up to 1 GB. Customers on WhatsApp get an MP4 copy of up to 90 seconds; a video over 100 MB is cut to that and made smaller on your phone before the upload.</p>
           </div>
         ))}
 

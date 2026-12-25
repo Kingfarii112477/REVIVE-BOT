@@ -56,16 +56,33 @@ export async function compressAll(files) {
 }
 
 export const VIDEO_EXT = ['mp4', 'mov', 'webm', '3gp', 'm4v', 'avi', 'mkv'];
-export const MAX_VIDEO_MB = 100;
+/** Cloudinary's free plan refuses videos over 100 MB; bigger ones are made smaller in the browser first. */
+const CLOUDINARY_MB = 100;
+const MAX_VIDEO_MB = 1024;
+export const VIDEO_STAGES = { shrink: 'Step 1 of 2: making the video smaller. Keep this page open', upload: 'Uploading video' };
 
 export const uploadProductVideo = (productId, file, onProgress) => uploadVideo(`/products/${productId}/videos`, file, onProgress);
 export const uploadWholesaleVideo = (file, onProgress) => uploadVideo('/wholesale-videos', file, onProgress);
 
-/** Upload a video straight to Cloudinary with a server-issued signature, then record it at the given API path. */
-async function uploadVideo(path, file, onProgress) {
+/**
+ * Upload a video straight to Cloudinary with a server-issued signature, then record it at the given API path.
+ * onProgress gets { stage, value }. The result says silent: true when the sound could not be kept.
+ */
+async function uploadVideo(path, original, onProgress) {
+  let file = original;
+  let silent = false;
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   if (!VIDEO_EXT.includes(ext) && !/^video\//.test(file.type)) throw new Error('Choose an MP4, MOV, WebM, 3GP, M4V, AVI or MKV video');
-  if (file.size > MAX_VIDEO_MB * 1024 * 1024) throw new Error(`Video is larger than ${MAX_VIDEO_MB} MB. Trim it on your phone first.`);
+  if (file.size > MAX_VIDEO_MB * 1024 * 1024) throw new Error('Video is larger than 1 GB. Trim it on your phone first.');
+  if (file.size > CLOUDINARY_MB * 1024 * 1024) {
+    onProgress?.({ stage: 'shrink', value: 0 });
+    const { shrinkVideo } = await import('./shrinkVideo.js');
+    ({ file, silent } = await shrinkVideo(file, {
+      maxBytes: CLOUDINARY_MB * 1024 * 1024,
+      onProgress: (value) => onProgress?.({ stage: 'shrink', value }),
+    }));
+  }
+  onProgress?.({ stage: 'upload', value: 0 });
   const sig = await api.post(`${path}/sign`);
   const form = new FormData();
   form.append('file', file);
@@ -75,7 +92,7 @@ async function uploadVideo(path, file, onProgress) {
   const uploaded = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', sig.upload_url);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.({ stage: 'upload', value: e.loaded / e.total });
     xhr.onload = () => {
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
@@ -85,9 +102,10 @@ async function uploadVideo(path, file, onProgress) {
     xhr.onerror = () => reject(new Error('Upload failed: check your internet connection'));
     xhr.send(form);
   });
-  return api.post(path, {
+  const saved = await api.post(path, {
     public_id: uploaded.public_id, format: uploaded.format, duration: uploaded.duration, bytes: uploaded.bytes,
   });
+  return { ...saved, silent };
 }
 
 const n = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
