@@ -1,6 +1,6 @@
 # Netlify: the Express app runs on Netlify Server (netlify/server/index.mjs).
-# The publish folder holds only robots.txt so no repository file is served
-# statically; the dashboard is served by the server from web/dist.
+# The publish folder holds only robots.txt and the customer shop app (/shop), so no
+# other repository file is served statically; the dashboard is served by the server from web/dist.
 [build]
   command = "npm run build"
   publish = "netlify/public"
@@ -13,3 +13,11 @@
 [server]
   # opusscript is loaded at runtime (not bundled) so its WebAssembly file sits next to it.
   includedFiles = ["db/migrations/**", "web/dist/**", "node_modules/opusscript/**"]
+
+# The shop app is static: the CDN serves it without touching the server that answers WhatsApp.
+[[headers]]
+  for = "/shop/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; media-src https:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

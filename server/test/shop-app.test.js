@@ -1,0 +1,45 @@
+// The shop app's own logic (messages, filters, prices). Needs no database.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  allBrands, allSizes, bagTotals, esc, filterProducts, img, orderMessage, phone, productMessage, waLink, wholesaleMessage,
+} from '../../netlify/public/shop/lib.js';
+
+const P = [
+  { sku: 'RVV-001', name: 'Nike Winflo 8', brand: 'Nike', gender: 'men', sizes: ['42'], price: 4999, color: 'Black' },
+  { sku: 'RVV-002', name: 'Brooks Glycerin 19', brand: 'Brooks', gender: 'women', sizes: ['38', '38.5'], price: 5499, color: 'Pink' },
+  { sku: '42-05', name: 'New Balance 1080', brand: 'New Balance', gender: 'unisex', sizes: ['EU 42'], price: null, color: 'Navy' },
+];
+const terms = { delivery_charge: 520 };
+const skus = (l) => l.map((p) => p.sku);
+
+describe('shop app', () => {
+  test('filters by size, gender, brand and words', () => {
+    assert.deepEqual(skus(filterProducts(P, { size: '42' })), ['RVV-001', '42-05']);
+    assert.deepEqual(skus(filterProducts(P, { gender: 'women' })), ['RVV-002', '42-05'], 'unisex pairs show for everyone');
+    assert.deepEqual(skus(filterProducts(P, { brand: 'nike' })), ['RVV-001']);
+    assert.deepEqual(skus(filterProducts(P, { q: 'navy 42' })), ['42-05']);
+    assert.deepEqual(skus(filterProducts(P, { sort: 'low' })), ['RVV-001', 'RVV-002', '42-05'], 'pairs without a price come last');
+    assert.deepEqual(allSizes(P), ['38', '38.5', '42']);
+    assert.deepEqual(allBrands([...P, P[1]])[0], 'Brooks');
+  });
+  test('the order message has the product ID, size and price the AI agent needs', () => {
+    assert.equal(productMessage({ ...P[1], size: '38.5' }), 'Assalam o Alaikum! Mujhe yeh pair order karna hai:\nRVV-002 - Brooks Glycerin 19, EUR 38.5, PKR 5,499');
+    const d = { name: 'Ali Khan', phone: '03123456789', address: 'House 5', city: 'Quetta', province: 'Balochistan' };
+    const m = orderMessage([{ ...P[0], size: '42' }, { ...P[1], size: '38' }], d, terms);
+    assert.match(m, /1\. RVV-001 .*\n2\. RVV-002 .*\nTotal: PKR 10,498\n\nNaam: Ali Khan\nPhone: 03123456789\nAddress: House 5\nCity: Quetta\nProvince: Balochistan$/s);
+    assert.doesNotMatch(orderMessage([{ ...P[2], size: '42' }], d, terms), /Total/, 'no total when a price is missing');
+    assert.deepEqual(bagTotals([P[0], P[2]], terms), { shoes: 4999, delivery: 520, unpriced: true });
+    assert.doesNotMatch(wholesaleMessage({ pairs: 100, name: 'Ali', city: 'Quetta' }), /cash|cod/i);
+  });
+  test('phone numbers, links and text are safe', () => {
+    for (const v of ['0312 3456789', '+92 312 3456789', '00923123456789']) assert.equal(phone(v), '03123456789');
+    for (const v of ['12345', '0212345678', '']) assert.equal(phone(v), null);
+    assert.equal(waLink('923001234567', 'a & b'), 'https://wa.me/923001234567?text=a%20%26%20b');
+    assert.equal(waLink(null, 'x'), null);
+    assert.equal(esc('<b>"x"</b>'), '&lt;b&gt;&quot;x&quot;&lt;/b&gt;');
+    assert.equal(img('https://lh3.googleusercontent.com/d/AbC-1_2', 500), 'https://lh3.googleusercontent.com/d/AbC-1_2=w500');
+    assert.equal(img('https://res.cloudinary.com/x/image/upload/v1/a.jpg', 500), 'https://res.cloudinary.com/x/image/upload/f_auto,q_auto,c_limit,w_500/v1/a.jpg');
+    assert.equal(img('javascript:alert(1)', 500), '');
+  });
+});
