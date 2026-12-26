@@ -9,7 +9,7 @@ const MODES = [{ value: 'skip', label: 'Skip existing (safe)' }, { value: 'updat
 const STATUS_TONE = { new: 'good', update: 'blue', skip: 'gray', invalid: 'bad', duplicate: 'bad' };
 const STATUS_LABEL = { new: 'New', update: 'Update', skip: 'Skip', invalid: 'Error', duplicate: 'Duplicate' };
 const VALIDATE_CHUNK = 500;
-const IMPORT_CHUNK = 100;
+const IMPORT_CHUNK = 20; // a batch must finish within a minute; new photo links take about 2 seconds each
 const PREVIEW_PAGE = 50;
 const MAX_ROWS = 20000;
 

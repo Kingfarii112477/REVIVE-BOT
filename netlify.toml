@@ -1,15 +1,33 @@
-# Netlify: the Express app runs on Netlify Server (netlify/server/index.mjs).
-# The publish folder holds only robots.txt so no repository file is served
-# statically; the dashboard is served by the server from web/dist.
+# Netlify: the bot runs as functions (netlify/functions), which cost credits only while they work.
+# The dashboard is static: the CDN serves web/dist, which holds only the built files.
 [build]
-  command = "npm run build"
-  publish = "netlify/public"
+  command = "npm run build && node netlify/publish.mjs"
+  publish = "web/dist"
 
 [build.environment]
   NODE_VERSION = "24"
-  # NODE_ENV=production is set for the server; keep Vite (a dev dependency) installed for the build.
+  # NODE_ENV=production is set for the functions; keep Vite (a dev dependency) installed for the build.
   NPM_CONFIG_INCLUDE = "dev"
 
-[server]
+[functions]
+  directory = "netlify/functions"
   # opusscript is loaded at runtime (not bundled) so its WebAssembly file sits next to it.
-  includedFiles = ["db/migrations/**", "web/dist/**", "node_modules/opusscript/**"]
+  external_node_modules = ["opusscript"]
+  included_files = ["db/migrations/**", "node_modules/opusscript/**"]
+
+# Every other address is a page of the dashboard. Files and functions with their own path come first.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# The same protection the app's own server sends (server/src/app.js).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://api.cloudinary.com; script-src 'self'; script-src-attr 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Cross-Origin-Opener-Policy = "same-origin"

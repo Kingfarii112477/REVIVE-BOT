@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { one, query } from '../db/pool.js';
+import { SharedRateStore } from '../lib/rateStore.js';
 import { asyncHandler, HttpError } from '../lib/errors.js';
 import { clearSession, issueSession, requireAuth } from '../middleware/auth.js';
 import { effectivePermissions } from '../middleware/permissions.js';
@@ -11,6 +12,8 @@ import { effectivePermissions } from '../middleware/permissions.js';
 export const authRouter = express.Router();
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: config.loginRateLimit, standardHeaders: 'draft-7', legacyHeaders: false,
+  // Counted in the database when several copies of the app run, otherwise each copy would allow its own attempts.
+  ...(config.serverless ? { store: new SharedRateStore('login') } : {}),
   message: { error: 'Too many login attempts. Try again in 15 minutes.' } });
 
 // Constant-time-ish failure path: compare against a dummy hash when the user does not exist.

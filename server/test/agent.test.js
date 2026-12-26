@@ -288,4 +288,29 @@ describe('AI sales agent', () => {
     const lastUser = t.mocks.gemini.requests[0].body.contents.at(-1);
     assert.deepEqual(lastUser.parts.map((p) => p.text), ['sneakers', 'white color']);
   });
+
+  test('a message that arrives while the AI is writing gets its own answer right after', async () => {
+    await t.sendWebhook(t.text('923001112233', 'salam'));
+    let first = true;
+    t.mocks.gemini.beforeRespond = async () => {
+      if (!first) return;
+      first = false;
+      await t.sendWebhook(t.text('923001112233', 'aur black color mein?'), { wait: false });
+      await new Promise((r) => setTimeout(r, 60));
+    };
+    t.mocks.gemini.script.push(say('Ji, size 42 hai.'), (body) => {
+      assert.deepEqual(body.contents.slice(-2).map((c) => [c.role, c.parts.at(-1).text]), [['model', 'Ji, size 42 hai.'], ['user', 'aur black color mein?']]);
+      return say('Ji, black bhi hai.');
+    });
+    await t.sendWebhook(t.text('923001112233', 'size 42 hai?'));
+    assert.deepEqual(t.mocks.graph.sent.slice(1).map((m) => m.text.body), ['Ji, size 42 hai.', 'Ji, black bhi hai.']);
+    // Nothing is answered twice, and a message the team already replied to is left alone.
+    const { runAgent, lateMessagesLast } = await import('../src/agent/agent.js');
+    const { rows: [cv] } = await t.pool.query(`select conversation_id as id from messages where body = 'aur black color mein?'`);
+    assert.deepEqual(await runAgent(cv.id), { replied: false, reason: 'nothing_to_answer' });
+    const h = [{ id: 1, direction: 'inbound' }, { id: 2, direction: 'inbound' }, { id: 3, direction: 'outbound', sender: 'ai', metadata: { seen_up_to: 1 } }];
+    assert.deepEqual(lateMessagesLast(h).map((m) => m.id), [1, 3, 2]);
+    assert.deepEqual(lateMessagesLast([...h, { id: 4, direction: 'inbound' }]).map((m) => m.id), [1, 3, 2, 4]);
+    assert.deepEqual(lateMessagesLast([...h, { id: 4, direction: 'outbound', sender: 'admin' }]).map((m) => m.id), [1, 2, 3, 4]);
+  });
 });

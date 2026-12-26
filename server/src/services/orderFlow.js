@@ -9,7 +9,7 @@ import { logActivity } from './activity.js';
 import { addCustomerTags, within24hWindow } from './customers.js';
 import { activateHandover } from './handover.js';
 import { sendBusinessInitiated, sendToCustomer } from './messaging.js';
-import { notifyAdmin } from './notifications.js';
+import { notifyAdmin, sendToTeam } from './notifications.js';
 import * as M from './orderMessages.js';
 import {
   approveOrder, getOrder, getOrderByNumber, markPaymentDetailsSent, markSummarySent, markTermsAccepted, markTermsSent,
@@ -19,7 +19,6 @@ import { ensurePayment, getPaymentByOrder, normalizeReference, recordProof, subm
 import { readReceipt } from './receiptReader.js';
 import { getSettings, paymentAccount } from './settings.js';
 import { isWhatsAppConfigured, whatsappFor } from './whatsapp.js';
-import { alertAccount } from './accounts.js';
 import { alertLowStock } from './stock.js';
 import { tagVipCustomers } from './vip.js';
 
@@ -260,10 +259,9 @@ async function notifyDispatch(ctx, order) {
   const slip = M.dispatchSlipText(order, payment);
   await notifyAdmin({ type: 'order_confirmed', title: `Order ${order.order_number} confirmed – ready for dispatch`, body: slip, conversationId: ctx.conversation.id });
   const to = normalizePhone(ctx.settings.dispatch_whatsapp_number);
-  const sender = to && (await alertAccount());
-  if (sender) {
+  if (to) {
     try {
-      await (await whatsappFor(sender.id)).sendText(to, slip);
+      await sendToTeam(to, slip);
     } catch (err) {
       await logger.error('order.dispatch_notify', err, { order: order.order_number });
     }

@@ -12,7 +12,7 @@ import {
   assertPermission, effectivePermissions, hasPermission, PERMISSION_KEYS, PERMISSIONS, ROLE_DEFAULTS, ROLES, requireOwner, requirePermission,
 } from '../middleware/permissions.js';
 import { summarizeConversation } from '../agent/agent.js';
-import { keepAlive } from '../lib/runtime.js';
+import { inBackground } from '../lib/runtime.js';
 import { scheduleAgent, whenIdle } from '../webhook/processor.js';
 import { compareAccounts, getAnalytics, getOverview } from '../services/analytics.js';
 import {
@@ -459,8 +459,10 @@ adminRouter.post('/conversations/:id/resume', requirePermission('customers'), as
   if (!conv) throw new HttpError(404, 'Conversation not found');
   // If the customer is waiting on an unanswered message, let the AI pick it up.
   if (req.body?.reply_now) {
-    scheduleAgent(convId);
-    keepAlive(whenIdle());
+    inBackground('reply', { conversationId: convId }, () => {
+      scheduleAgent(convId);
+      return whenIdle();
+    });
   }
   res.json({ ok: true, mode: 'ai' });
 }));

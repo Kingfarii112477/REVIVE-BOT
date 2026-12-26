@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { compressAll } from '../lib/media.js';
+import { compressAll, fitOneUpload, uploadBatches } from '../lib/media.js';
 import { AiSuggestion, applySuggestion } from '../components/AiSuggestion.jsx';
 import { Field, PageHead, Segmented, Switch, useToast } from '../components/ui.jsx';
 
@@ -45,7 +45,7 @@ export default function ImageAnalyzer() {
     setBusy('ai');
     try {
       const fd = new FormData();
-      files.forEach((f) => fd.append('files', f));
+      (await fitOneUpload(files)).forEach((f) => fd.append('files', f));
       if (hint.trim()) fd.append('hint', hint.trim());
       const r = await api.upload('/ai/analyze-images', fd);
       setResult(r);
@@ -76,9 +76,13 @@ export default function ImageAnalyzer() {
   });
 
   const uploadPhotos = async (productId) => {
-    const fd = new FormData();
-    files.forEach((f) => fd.append('files', f));
-    return api.upload(`/products/${productId}/images`, fd);
+    let last;
+    for (const batch of uploadBatches(files)) {
+      const fd = new FormData();
+      batch.forEach((f) => fd.append('files', f));
+      last = await api.upload(`/products/${productId}/images`, fd);
+    }
+    return last;
   };
 
   const saveNew = async () => {

@@ -155,10 +155,38 @@ export function answerOrder(history) {
 }
 
 /**
+ * A message that arrived while the AI was still writing is stored BEFORE that answer, although the answer knew nothing
+ * about it. It is moved behind the answer, so it counts as unanswered and the next run replies to it.
+ * Once the team has written after it, the message is theirs and the order stays.
+ */
+export function lateMessagesLast(history) {
+  const idx = history.findLastIndex((m) => m.direction === 'outbound' && m.sender === 'ai' && m.metadata?.seen_up_to);
+  if (idx < 0) return history;
+  const seen = Number(history[idx].metadata.seen_up_to);
+  const late = history.slice(0, idx).filter((m) => m.direction === 'inbound' && m.id > seen);
+  if (!late.length || history.some((m) => m.sender === 'admin' && m.id > late[0].id)) return history;
+  return [...history.slice(0, idx + 1).filter((m) => !late.includes(m)), ...late, ...history.slice(idx + 1)];
+}
+
+/**
  * Generate and send the AI reply for a conversation whose latest message is from the customer.
  * Returns { replied, reason }.
  */
 export async function runAgent(conversationId) {
+  const run = { seenUpTo: null };
+  try {
+    return await answer(conversationId, run);
+  } finally {
+    // Every message of this answer remembers the last customer message it knew about (see lateMessagesLast).
+    if (run.seenUpTo) await query(
+      `update messages set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('seen_up_to', $2::bigint)
+        where conversation_id = $1 and id > $2 and direction = 'outbound' and sender = 'ai'`,
+      [conversationId, run.seenUpTo],
+    ).catch((err) => logger.error('agent.seen', err, { conversationId }));
+  }
+}
+
+async function answer(conversationId, run) {
   const conversation = await one('select * from conversations where id = $1', [conversationId]);
   if (!conversation) return { replied: false, reason: 'no_conversation' };
   const customer = await one('select * from customers where id = $1', [conversation.customer_id]);
@@ -167,9 +195,11 @@ export async function runAgent(conversationId) {
   if (conversation.mode === 'human') return { replied: false, reason: 'human_mode' };
   if (!settings.ai_enabled) return { replied: false, reason: 'ai_disabled' };
 
-  const history = answerOrder(await getHistory(conversationId, config.historyLimit));
+  const stored = await getHistory(conversationId, config.historyLimit);
+  const history = answerOrder(lateMessagesLast(stored));
   const last = history[history.length - 1];
   if (!last || last.direction !== 'inbound') return { replied: false, reason: 'nothing_to_answer' };
+  run.seenUpTo = Math.max(...stored.filter((m) => m.direction === 'inbound').map((m) => m.id));
 
   if (!isGeminiConfigured()) {
     await escalateOnFailure({ conversation, customer, settings, reason: 'GEMINI_API_KEY is not configured' });

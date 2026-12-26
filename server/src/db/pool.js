@@ -16,6 +16,19 @@ pool.on('error', (err) => {
   console.error('[db] idle client error', err.message);
 });
 
+let lastUsed = Date.now();
+
+/**
+ * A function that was paused between two requests may hold connections the database closed in the meantime.
+ * Called at the start of each request: after a longer pause the idle connections are thrown away, not used.
+ */
+export async function dropStaleConnections(maxIdleMs = 30_000) {
+  const paused = Date.now() - lastUsed;
+  lastUsed = Date.now();
+  if (paused < maxIdleMs) return;
+  for (let n = pool.idleCount; n > 0 && pool.idleCount > 0; n--) (await pool.connect()).release(true);
+}
+
 export function query(text, params) {
   return pool.query(text, params);
 }

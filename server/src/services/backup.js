@@ -10,7 +10,7 @@ import { pool } from '../db/pool.js';
  * in Cloudinary; the file holds their links. Restore: `npm run restore -w server -- <file>` into an empty database.
  */
 const MAGIC = Buffer.from('REVIVEBK1');
-const SKIP = new Set(['schema_migrations', 'error_logs']);
+const SKIP = new Set(['schema_migrations', 'error_logs', 'agent_queue', 'job_locks', 'rate_limits']);
 const key = () => crypto.createHash('sha256').update(`${config.jwtSecret}:revive-backup`).digest();
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);

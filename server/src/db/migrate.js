@@ -7,24 +7,27 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const defaultMigrationsDir = path.resolve(here, '../../../db/migrations');
 
 export async function migrate({ log = console.log, dir = defaultMigrationsDir } = {}) {
-  const migrationsDir = dir;
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
   const client = await pool.connect();
   try {
-    // Serialise concurrent deploys.
-    await client.query('select pg_advisory_lock(727274)');
-    await client.query(`create table if not exists schema_migrations (
-      name text primary key, applied_at timestamptz not null default now())`);
-    await client.query('alter table schema_migrations enable row level security');
-    const done = new Set((await client.query('select name from schema_migrations')).rows.map((r) => r.name));
-    const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
-    for (const file of files) {
-      if (done.has(file)) continue;
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-      log(`[migrate] applying ${file}`);
+    // One quick question first: functions start often and almost always find the database up to date.
+    const known = async () => new Set((await client.query('select name from schema_migrations')).rows.map((r) => r.name));
+    const exists = (await client.query(`select to_regclass('schema_migrations') is not null as yes`)).rows[0].yes;
+    const done = exists ? await known() : new Set();
+    for (const file of files.filter((f) => !done.has(f))) {
+      const sql = fs.readFileSync(path.join(dir, file), 'utf8');
       await client.query('begin');
       try {
-        await client.query(sql);
-        await client.query('insert into schema_migrations (name) values ($1)', [file]);
+        // Concurrent starts wait here. The lock belongs to the transaction, so it also works through a transaction pooler.
+        await client.query('select pg_advisory_xact_lock(727274)');
+        await client.query(`create table if not exists schema_migrations (
+          name text primary key, applied_at timestamptz not null default now())`);
+        await client.query('alter table schema_migrations enable row level security');
+        if (!(await known()).has(file)) {
+          log(`[migrate] applying ${file}`);
+          await client.query(sql);
+          await client.query('insert into schema_migrations (name) values ($1)', [file]);
+        }
         await client.query('commit');
       } catch (err) {
         await client.query('rollback');
@@ -33,7 +36,6 @@ export async function migrate({ log = console.log, dir = defaultMigrationsDir } 
     }
     log('[migrate] database is up to date');
   } finally {
-    await client.query('select pg_advisory_unlock(727274)').catch(() => {});
     client.release();
   }
 }

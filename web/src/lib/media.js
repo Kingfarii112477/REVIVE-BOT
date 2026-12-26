@@ -6,6 +6,9 @@ export function thumb(url, size = 240) {
   return m ? `${m[1]}c_fill,w_${size},h_${size},q_auto,f_auto/${m[2]}` : url;
 }
 
+/** One upload may hold about 4.5 MB when the app runs as functions on Netlify. */
+const UPLOAD_BYTES = 4 * 1024 * 1024;
+
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|heic|heif)$/;
 
 /**
@@ -30,7 +33,7 @@ export async function compressImage(file, { max = 1600, quality = 0.85 } = {}) {
     });
   }
   if (!source) {
-    if (file.size > 8 * 1024 * 1024) throw new Error(`${file.name} is over 8 MB and this browser cannot shrink it`);
+    if (file.size > UPLOAD_BYTES) throw new Error(`${file.name} is over 4 MB and this browser cannot shrink it. Save it as JPEG first.`);
     return file;
   }
   const w = source.width;
@@ -52,6 +55,31 @@ export async function compressImage(file, { max = 1600, quality = 0.85 } = {}) {
 export async function compressAll(files) {
   const out = [];
   for (const f of files) out.push(await compressImage(f));
+  return out;
+}
+
+/** Split photos into uploads that are small enough. */
+export function uploadBatches(files, maxBytes = UPLOAD_BYTES) {
+  const batches = [];
+  let size = 0;
+  for (const f of files) {
+    if (!batches.length || size + f.size > maxBytes) {
+      batches.push([]);
+      size = 0;
+    }
+    batches.at(-1).push(f);
+    size += f.size;
+  }
+  return batches;
+}
+
+/** Photos that must travel together (the AI looks at all of them): made smaller until they fit into one upload. */
+export async function fitOneUpload(files, maxBytes = UPLOAD_BYTES) {
+  let out = files;
+  for (const max of [1280, 1024, 800]) {
+    if (out.reduce((n, f) => n + f.size, 0) <= maxBytes) break;
+    out = await Promise.all(files.map((f) => compressImage(f, { max, quality: 0.8 })));
+  }
   return out;
 }
 

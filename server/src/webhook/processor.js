@@ -4,6 +4,7 @@ import { normalizeDigits } from '../lib/language.js';
 import { logger } from '../lib/logger.js';
 import { normalizePhone } from '../lib/phone.js';
 import { runAgent } from '../agent/agent.js';
+import { answerInTurn } from '../services/agentQueue.js';
 import { addCustomerTags, upsertCustomerAndConversation } from '../services/customers.js';
 import { activateHandover } from '../services/handover.js';
 import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '../services/messaging.js';
@@ -42,6 +43,10 @@ export async function waitForIdle() {
     await new Promise((r) => setTimeout(r, 5));
   }
 }
+
+/** Does this delivery hold customer messages? (Delivery and read receipts, most of the traffic, need no AI and no time.) */
+export const hasCustomerMessages = (payload) =>
+  (payload?.entry || []).some((e) => (e.changes || []).some((c) => c.field === 'messages' && c.value?.messages?.length));
 
 /** Resolves once no webhook processing or debounced agent run is pending (capped at maxMs). */
 export async function whenIdle({ maxMs = 5 * 60 * 1000 } = {}) {
@@ -324,6 +329,11 @@ async function handleInbound(account, msg, profileName) {
 }
 
 export function scheduleAgent(conversationId) {
+  // Several copies of the app may handle this chat at once: they take turns through the database.
+  if (config.serverless) {
+    track(answerInTurn(conversationId, runAgent).catch((err) => logger.error('agent.schedule', err, { conversationId })));
+    return;
+  }
   let q = queues.get(conversationId);
   if (!q) {
     q = { timer: null, running: false, rerun: false };

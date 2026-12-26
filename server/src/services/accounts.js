@@ -73,10 +73,10 @@ export async function accountByPhoneNumberId(phoneNumberId) {
   return match(await listAccounts()) || match(await listAccounts({ fresh: true }));
 }
 
-/** Account that sends alerts to the owner's own phone: the first one that works. */
-export async function alertAccount() {
-  const usable = (await listAccounts()).filter(isActive);
-  return usable.find((a) => !['token_expired', 'blocked'].includes(a.status)) || usable[0] || null;
+/** Accounts that can send alerts to the team's own phones, the most reliable first. */
+export async function alertAccounts() {
+  const doubt = (a) => (['token_expired', 'blocked'].includes(a.status) ? 2 : 0) + (a.platform_status && a.platform_status !== 'CONNECTED' ? 1 : 0);
+  return (await listAccounts()).filter(isActive).sort((a, b) => doubt(a) - doubt(b) || a.id - b.id);
 }
 
 /** What the dashboard may see: no token, no secret. */
@@ -101,7 +101,8 @@ export function publicAccount(a, { credentials = true } = {}) {
 
 // ------------------------------------------------------------ health
 const RATE_CODES = new Set([4, 80007, 130429, 131048]);
-const BLOCKED_CODES = new Set([3, 10, 368, 131031, 131042, 131045]);
+// 133010: the number was never registered with the Cloud API (or was removed from it), so it cannot send anything.
+const BLOCKED_CODES = new Set([3, 10, 368, 131031, 131042, 131045, 133010]);
 
 /**
  * What an API failure says about the ACCOUNT. null = only about this message or recipient
@@ -171,7 +172,12 @@ async function alertProblem(account, text, detail) {
   ]);
 }
 
+const touched = new Map(); // account id -> when this copy of the app last saved it
+
+/** "Last message in" on the accounts page, saved about once a minute. */
 export async function touchWebhook(account) {
+  if (Date.now() - (touched.get(account.id) || 0) < 60_000) return;
+  touched.set(account.id, Date.now());
   await query(
     `update whatsapp_accounts set last_webhook_at = now() where id = $1 and (last_webhook_at is null or last_webhook_at < now() - interval '1 minute')`,
     [account.id],

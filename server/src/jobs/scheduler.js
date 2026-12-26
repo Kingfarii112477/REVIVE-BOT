@@ -1,6 +1,8 @@
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
-import { query } from '../db/pool.js';
+import { one, query } from '../db/pool.js';
+import { runAgent } from '../agent/agent.js';
+import { answerMissed } from '../services/agentQueue.js';
 import { runFollowups } from './followups.js';
 import { resumeIdlePhoneHandovers } from '../services/handover.js';
 import { cancelAbandonedOrders } from '../services/orders.js';
@@ -17,10 +19,19 @@ let running = false;
 export async function runScheduledJobs() {
   if (running) return { skipped: 'already running' };
   running = true;
+  let locked = null;
   try {
+    // Another copy of the app may be running the same jobs. A crashed run frees the lock by itself after 14 minutes.
+    locked = await one(
+      `insert into job_locks (name, locked_until) values ('scheduled', now() + interval '14 minutes')
+       on conflict (name) do update set locked_until = excluded.locked_until where job_locks.locked_until <= now() returning name`,
+    );
+    if (!locked) return { skipped: 'already running' };
     const settings = await getSettings({ fresh: true });
     const step = (name, fn) => fn().catch((err) => logger.error(name, err).then(() => ({ error: err.message })));
-    // First find out which numbers work, so the jobs below do not wait on a broken one.
+    // Customers first: messages whose answer was cut off get it now.
+    const missed = config.serverless ? await step('agent.missed', () => answerMissed(runAgent)) : 0;
+    // Then find out which numbers work, so the jobs below do not wait on a broken one.
     const accounts = await step('accounts.health', checkAllAccounts);
     const resumedFromPhone = await resumeIdlePhoneHandovers(settings.owner_reply_pause_hours);
     const followups = await runFollowups();
@@ -34,13 +45,15 @@ export async function runScheduledJobs() {
     // Housekeeping: keep error logs for 30 days, activity statistics for 400 days.
     await query(`delete from error_logs where created_at < now() - interval '30 days'`);
     await query(`delete from activity_events where created_at < now() - interval '400 days'`);
+    await query(`delete from rate_limits where reset_at < now() - interval '1 day'`);
     // New Facebook / Instagram posts become draft products (a few per run, so the AI limit is respected).
     const social = await runSocialImport().catch((err) => logger.error('social.import', err).then(() => ({ error: err.message })));
-    return { accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social };
+    return { missed, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social };
   } catch (err) {
     await logger.error('jobs.scheduler', err);
     return { error: err.message };
   } finally {
+    if (locked) await query(`update job_locks set locked_until = now() where name = 'scheduled'`).catch(() => {});
     running = false;
   }
 }

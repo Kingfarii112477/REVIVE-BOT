@@ -3,6 +3,7 @@ import { logger } from '../lib/logger.js';
 import { whatsappFor } from './whatsapp.js';
 import { classifyFailure } from './accounts.js';
 import { within24hWindow } from './customers.js';
+import { noteUndelivered } from './notifications.js';
 import { onSummaryDelivered } from './orders.js';
 
 /** Store an inbound message. Returns null when this WhatsApp message id was already processed. */
@@ -138,23 +139,33 @@ export async function sendBusinessInitiated({ conversation, customer, sender, te
   return { ok: false, via: null, reason: 'Outside the 24-hour window and no approved template is configured' };
 }
 
-/** account: the number the status arrived for; a status can only change messages of that account. */
+const STATUS_ORDER = ['queued', 'sent', 'delivered', 'read', 'failed'];
+
+/**
+ * account: the number the status arrived for; a status can only change messages of that account.
+ * Receipts are most of the webhook traffic, so this is one trip to the database.
+ */
 export async function applyStatusUpdate(status, account) {
-  // statuses: sent < delivered < read; failed is terminal. Never downgrade.
-  const rank = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
   const next = status.status;
-  if (!(next in rank)) return;
-  const msg = await one(
-    `select m.id, m.status from messages m join conversations c on c.id = m.conversation_id
-      where m.wa_message_id = $1 and c.account_id = $2`,
-    [status.id, account.id],
-  );
-  if (!msg) return;
-  if (rank[next] <= (rank[msg.status] ?? 0) && next !== 'failed') return;
+  // "sent" says nothing new: the message was saved as sent when Meta accepted it.
+  if (!STATUS_ORDER.includes(next) || next === 'queued' || next === 'sent') return;
   const err = status.errors?.[0] ? `${status.errors[0].code}: ${status.errors[0].title || status.errors[0].message || ''}` : null;
-  await query('update messages set status = $2, error = coalesce($3, error) where id = $1', [msg.id, next, err]);
+  // sent < delivered < read; failed is terminal. Never downgrade, also when two receipts are handled side by side.
+  const msg = await one(
+    `with msg as (
+       select m.id, exists (select 1 from orders o where o.summary_wa_message_id = m.wa_message_id and o.status = 'summary_sent') as summary_waits
+         from messages m join conversations c on c.id = m.conversation_id where m.wa_message_id = $1 and c.account_id = $2
+     ), changed as (
+       update messages m set status = $3, error = coalesce($4, m.error) from msg
+        where m.id = msg.id and ($3 = 'failed' or coalesce(array_position($5::text[], m.status::text), 1) < array_position($5::text[], $3::text))
+       returning m.id
+     )
+     select msg.id, msg.summary_waits, exists (select 1 from changed) as changed from msg`,
+    [status.id, account.id, next, err, STATUS_ORDER],
+  );
+  if (!msg) return noteUndelivered(status, account); // not a chat message: perhaps an alert to the team's own phone
   // The order summary reached the customer: the order now waits for their approval.
-  if (next === 'delivered' || next === 'read') await onSummaryDelivered(status.id);
+  if (msg.changed && msg.summary_waits && next !== 'failed') await onSummaryDelivered(status.id);
 }
 
 export async function getHistory(conversationId, limit) {

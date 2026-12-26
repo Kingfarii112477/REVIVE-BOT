@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { compressAll, duration, fileSize, thumb, uploadProductVideo, VIDEO_STAGES } from '../lib/media.js';
+import { compressAll, duration, fileSize, thumb, uploadBatches, uploadProductVideo, VIDEO_STAGES } from '../lib/media.js';
 import { AiSuggestion, applySuggestion } from './AiSuggestion.jsx';
 import { Badge, ConfirmDialog, Field, Modal, Progress, Segmented, Switch, useToast } from './ui.jsx';
 
@@ -124,12 +124,16 @@ export function ProductEditor({ initial, onClose, startTab }) {
     setBusy('photos');
     try {
       const ready = await compressAll(files);
-      const form = new FormData();
-      for (const f of ready) form.append('files', f);
-      const r = await api.upload(`/products/${p.id}/images`, form);
-      setP((x) => ({ ...x, images: r.product.images }));
-      setChanged(true);
-      toast(`${r.added.length} photo(s) uploaded`);
+      let added = 0;
+      for (const batch of uploadBatches(ready)) {
+        const form = new FormData();
+        for (const f of batch) form.append('files', f);
+        const r = await api.upload(`/products/${p.id}/images`, form);
+        setP((x) => ({ ...x, images: r.product.images }));
+        setChanged(true);
+        added += r.added.length;
+      }
+      toast(`${added} photo(s) uploaded`);
       if (autoAnalyze) await analyze(p.id);
     } catch (e) {
       toast(e.message, 'err');

@@ -53,18 +53,36 @@ Sign up at <https://cloudinary.com>. On the dashboard, copy **Cloud name**, **AP
 
 ## Deploy to Netlify (no card needed on the Free plan)
 
-The repo includes `netlify.toml`. It runs the same Express app on **Netlify Server** (Early Access; free while in Early Access, then billed in credits) from `netlify/server/index.mjs`.
+The repo includes `netlify.toml`. The bot runs as **functions**, which use credits only while they work:
 
-1. Create the project at https://app.netlify.com/start, choose GitHub, and pick this repository and branch. The build settings are read from `netlify.toml`: build `npm run build`, Node 24.
-2. Under **Project configuration → Environment variables**, add the same variables as for Render, scoped to **Functions** (or all scopes): `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `TRUST_PROXY=1`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*` values, the WhatsApp/Meta values and the `PAYMENT_*` values. Values are fixed at deploy time, so **redeploy after changing them**.
+| Part | What it does | Time limit |
+|---|---|---|
+| `web/dist` (CDN) | The dashboard. Static, needs no function. | – |
+| `whatsapp.mjs` | Webhook. Stores receipts, hands customer messages to the worker. | 60 s |
+| `api.mjs` | The dashboard's API, `/privacy`, `/data-deletion`. | 60 s |
+| `worker.mjs` | Background: AI answers, campaigns, the scheduled jobs, the backup. | 15 min |
+| `cron.mjs`, `backup.mjs` | Start the worker every 30 minutes / once a day. | 30 s |
+
+1. Create the project at https://app.netlify.com/start, choose GitHub, and pick this repository **and this branch**. The build settings are read from `netlify.toml`.
+2. Before the first deploy, add the environment variables: `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*`, WhatsApp/Meta and `PAYMENT_*` values. Values are fixed at deploy time, so **redeploy after changing them**.
 3. Point the Meta webhook at `https://<project>.netlify.app/webhook/whatsapp`.
 
-How it differs from Render:
-- The server scales to zero after 5 idle minutes. The next request (a WhatsApp message or a dashboard visit) wakes it in a few seconds. That includes running migrations and connecting to the database.
-- AI replies that run after the webhook has answered Meta are kept alive with `context.waitUntil`.
-- Follow-ups run from the scheduled function `netlify/functions/cron.mjs` every 30 minutes, which calls `/api/cron/run` with `CRON_SECRET`. The in-process scheduler is not started on Netlify, so no external cron is needed.
-- Server regions are Ohio (default) and Frankfurt. The Free plan runs one `small` instance (1 GB).
-- `netlify.toml` bundles `node_modules/opusscript/**` with the server (`[server] includedFiles`). That package has the WebAssembly voice-note encoder; keep the line if you edit the file.
+Good to know:
+- **Database connections:** many copies of a function can run at once. With a Supabase *Session pooler* address the app switches to the *Transaction pooler* (port 6543) by itself; `DATABASE_URL` can stay as it is.
+- **Answers:** copies take turns through the table `agent_queue`, so a chat never gets two answers at once. A message whose answer was cut off is answered by the next scheduled run (within 2 hours).
+- **Uploads:** one request holds about 4.5 MB. The dashboard shrinks photos and sends them in parts. Videos go straight to Cloudinary.
+- **Credits** ([rates](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/how-credits-work/)): 10 per hour of running time, 15 per production deploy. Preview deploys are free, so test there and deploy once.
+
+### Moving to another Netlify account
+
+Both installations use the same database, so nothing has to be copied, but only one may do the follow-ups:
+
+1. Copy every environment variable. `JWT_SECRET` must be **exactly the same**: the saved WhatsApp accounts and the backups are locked with it. Change `APP_BASE_URL` (and `PUBLIC_URL`, if set) to the new address.
+2. Add `ENABLE_SCHEDULER=false` in the new project, deploy, and sign in to the dashboard. Chats, products and orders must be there.
+3. Change the callback URL in Meta to the new address (same verify token). Send a test message and wait for the answer.
+4. Stop the old project (*Project configuration → General → Danger zone*). Then remove `ENABLE_SCHEDULER` in the new one and redeploy.
+
+If something is wrong in step 3, put the old callback URL back: the old installation works with this database as before.
 
 ## 5. Cron keep-alive and follow-ups (Render and other hosts)
 
@@ -106,7 +124,7 @@ docker run -p 3000:3000 --env-file .env revive-pk-agent
 
 Supabase free projects have no automatic backups, so the app makes its own:
 
-- **Automatic (Netlify):** `netlify/functions/backup.mjs` runs daily at 21:17 UTC. It fetches an encrypted copy of the database and keeps the last 14 days in Netlify Blobs. *WhatsApp accounts → Backup* shows the last one. List and fetch them with
+- **Automatic (Netlify):** `netlify/functions/backup.mjs` starts the backup daily at 21:17 UTC. An encrypted copy of the database is stored in Netlify Blobs; the last 14 days are kept. They belong to the Netlify project: download one before you delete a project. *WhatsApp accounts → Backup* shows the last one. List and fetch them with
   `npx netlify blobs:list backups` and `npx netlify blobs:get backups 2026-12-22.rvbk -O 2026-12-22.rvbk`.
 - **By hand:** *WhatsApp accounts → Backup → Download now* (owner only). Do this once a month and keep the file somewhere else.
 

@@ -15,7 +15,7 @@ import {
   changeCampaign, copyTemplate, deleteCampaign, getCampaign, launchCampaign, listCampaigns, listCampaignTemplates, listRecipients,
   planAudience, runCampaigns, saveCampaign,
 } from '../services/campaigns.js';
-import { keepAlive } from '../lib/runtime.js';
+import { inBackground } from '../lib/runtime.js';
 import { logger } from '../lib/logger.js';
 
 const idOf = (v, max = Infinity) => {
@@ -174,7 +174,7 @@ campaignsRouter.delete('/:id', asyncHandler(async (req, res) => {
 }));
 
 /** Keep sending after the answer; what does not fit into the time continues with the scheduled runs. */
-const sendInBackground = (id) => keepAlive(runCampaigns({ campaignId: id, budgetMs: 120_000 }).catch((err) => logger.error('campaign.run', err, { campaignId: id })));
+const sendInBackground = (id) => inBackground('campaign', { id }, () => runCampaigns({ campaignId: id, budgetMs: config.serverless ? 45_000 : 120_000 }).catch((err) => logger.error('campaign.run', err, { campaignId: id })));
 
 campaignsRouter.post('/:id/launch', asyncHandler(async (req, res) => {
   const c = await load(req);

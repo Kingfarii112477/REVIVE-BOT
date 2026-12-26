@@ -11,6 +11,16 @@ function int(v, def) {
 
 const env = process.env;
 const isProduction = env.NODE_ENV === 'production';
+// Set by the Netlify Functions entry files: many short-lived copies of the app instead of one server.
+const serverless = bool(env.REVIVE_SERVERLESS);
+
+/**
+ * Every copy opens its own database connections. Supabase's session pooler (port 5432) allows only a few in total;
+ * its transaction pooler (port 6543, same address and password) is made for this.
+ */
+export function databaseUrlFor(url, isServerless) {
+  return isServerless ? url.replace(/(\.pooler\.supabase\.com):5432(?=[/?]|$)/, '$1:6543') : url;
+}
 
 export const config = {
   env: env.NODE_ENV || 'development',
@@ -20,9 +30,10 @@ export const config = {
   appBaseUrl: (env.APP_BASE_URL || `http://localhost:${int(env.PORT, 3000)}`).replace(/\/$/, ''),
   trustProxy: int(env.TRUST_PROXY, isProduction ? 1 : 0),
 
-  databaseUrl: env.DATABASE_URL || '',
+  serverless,
+  databaseUrl: databaseUrlFor(env.DATABASE_URL || '', serverless),
   databaseSsl: env.DATABASE_SSL ? bool(env.DATABASE_SSL) : /supabase\.(co|com)/.test(env.DATABASE_URL || ''),
-  databasePoolMax: int(env.DATABASE_POOL_MAX, 5),
+  databasePoolMax: int(env.DATABASE_POOL_MAX, serverless ? 3 : 5),
 
   jwtSecret: env.JWT_SECRET || '',
   adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
