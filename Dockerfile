@@ -16,6 +16,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/server ./server
 COPY --from=build /app/db ./db
 COPY --from=build /app/web/dist ./web/dist
+COPY --from=build /app/netlify/public ./netlify/public
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1

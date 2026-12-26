@@ -3,6 +3,7 @@ import { many, one, query } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { formatPKR } from '../lib/format.js';
 import { logger } from '../lib/logger.js';
+import { isActive, listAccounts } from './accounts.js';
 import { generateJson, isGeminiConfigured } from './gemini.js';
 import { searchProducts } from './products.js';
 import { getSettings } from './settings.js';
@@ -65,14 +66,25 @@ const VARIATION_SCHEMA = {
 
 const cachedNumbers = new Map(); // account id -> digits
 /**
+ * The account that really receives customers: connected, with the newest customer message. An account can look
+ * connected while no message arrives (for example after its number was unlinked), so the messages decide.
+ */
+async function busiestAccount() {
+  const usable = (await listAccounts()).filter((a) => isActive(a) && a.status === 'connected').map((a) => a.id);
+  if (!usable.length) return 1;
+  const row = await one('select account_id from customers where account_id = any($1::int[]) and last_inbound_at is not null order by last_inbound_at desc limit 1', [usable]);
+  return Number(row?.account_id || usable[0]);
+}
+
+/**
  * Number for click-to-chat links: the chosen account's own number, or without a choice the setting,
- * else account 1.
+ * else the account customers are writing to.
  */
 export async function businessWhatsAppNumber(accountId = null) {
   const settings = await getSettings();
   const fromSetting = String(settings.public_whatsapp_number || '').replace(/\D/g, '');
   if (!accountId && fromSetting.length >= 10) return fromSetting;
-  const id = accountId || 1;
+  const id = accountId || await busiestAccount();
   if (cachedNumbers.has(id)) return cachedNumbers.get(id);
   try {
     const info = await (await whatsappFor(id)).phoneNumberInfo();

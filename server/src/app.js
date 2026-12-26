@@ -17,6 +17,7 @@ import { authRouter } from './routes/auth.js';
 import { inventoryRouter } from './routes/inventory.js';
 import { legalRouter } from './routes/legal.js';
 import { accountsRouter, campaignsRouter } from './routes/accounts.js';
+import { shopRouter } from './routes/shop.js';
 import { socialRouter } from './routes/social.js';
 import { audit } from './services/audit.js';
 import { createBackup } from './services/backup.js';
@@ -25,6 +26,7 @@ import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const defaultWebDist = path.resolve(here, '../../web/dist');
+const shopDir = path.resolve(here, '../../netlify/public/shop');
 
 export function createApp({ webDist = defaultWebDist } = {}) {
   const app = express();
@@ -84,6 +86,7 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   app.use('/api', apiLimiter);
   const aiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: 'Too many AI requests, please wait a minute' } });
+  app.use('/api/shop', shopRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/inventory', inventoryRouter);
   app.use('/api/ai', aiLimiter, aiRouter);
@@ -94,6 +97,9 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   app.use('/api/campaigns', campaignsRouter);
   app.use('/api', adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+  // Customer shop app. On Netlify the CDN serves these files itself and this folder is not in the server bundle.
+  if (fs.existsSync(shopDir)) app.use('/shop', express.static(shopDir, { maxAge: '5m' }));
 
   // Admin dashboard (built React app).
   if (fs.existsSync(webDist)) {

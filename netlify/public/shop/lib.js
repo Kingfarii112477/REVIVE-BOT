@@ -1,0 +1,82 @@
+// Pure helpers of the shop app (no page access), covered by server/test/shop-app.test.js.
+
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const pkr = (n) => `PKR ${Math.round(Number(n)).toLocaleString('en-US')}`;
+export const priceText = (p) => (p.price == null ? 'Price on WhatsApp' : pkr(p.price));
+
+/** Ask the image host for a phone-sized picture instead of the original. */
+export function img(url, width) {
+  const u = String(url || '');
+  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(u)) {
+    return u.replace('/image/upload/', `/image/upload/f_auto,q_auto,c_limit,w_${width}/`);
+  }
+  if (/^https:\/\/lh3\.googleusercontent\.com\/d\/[\w-]+$/.test(u)) return `${u}=w${width}`;
+  return /^(https:\/\/|\/shop\/)/.test(u) ? u : '';
+}
+
+export const normSize = (s) => String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eur|eu|uk|us)/, '');
+export const sizeLabel = (sizes) => (sizes?.length ? `EUR ${sizes.map(normSize).join(', ')}` : 'Ask for size');
+
+export function allSizes(products) {
+  return [...new Set(products.flatMap((p) => p.sizes.map(normSize)))].filter(Boolean)
+    .sort((a, b) => parseFloat(a) - parseFloat(b) || a.localeCompare(b));
+}
+
+/** Brands with the most pairs first. */
+export function allBrands(products) {
+  const n = new Map();
+  for (const p of products) if (p.brand) n.set(p.brand, (n.get(p.brand) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([b]) => b);
+}
+
+const NEWEST = 20;
+export function filterProducts(products, { q, gender, brand, size, sort } = {}) {
+  let list = products;
+  if (gender === 'new') list = list.slice(0, NEWEST); // the catalogue arrives newest first
+  else if (gender) list = list.filter((p) => p.gender === gender || p.gender === 'unisex');
+  if (brand) list = list.filter((p) => p.brand?.toLowerCase() === brand.toLowerCase());
+  if (size) list = list.filter((p) => p.sizes.some((s) => normSize(s) === normSize(size)));
+  for (const w of String(q || '').toLowerCase().split(/\s+/).filter(Boolean)) {
+    list = list.filter((p) => [p.name, p.brand, p.color, p.type, p.sku, ...p.sizes].join(' ').toLowerCase().includes(w));
+  }
+  const last = (v) => v ?? Infinity;
+  if (sort === 'low') list = [...list].sort((a, b) => last(a.price) - last(b.price));
+  if (sort === 'high') list = [...list].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+  return list;
+}
+
+/** 03XX XXXXXXX, +92 3XX XXXXXXX or 0092...: returns 03XXXXXXXXX, or null. */
+export function phone(v) {
+  const d = String(v || '').replace(/\D/g, '').replace(/^00/, '').replace(/^92/, '0');
+  return /^03\d{9}$/.test(d) ? d : null;
+}
+
+export const waLink = (number, text) => (number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null);
+// The product ID in the message is what lets the AI agent find the pair in the inventory.
+const line = (i) => `${i.sku} - ${i.name}${i.size ? `, EUR ${normSize(i.size)}` : ''}, ${priceText(i)}`;
+
+export const productMessage = (item) => `Assalam o Alaikum! Mujhe yeh pair order karna hai:\n${line(item)}`;
+
+export function bagTotals(items, terms) {
+  const shoes = items.reduce((n, i) => n + (Number(i.price) || 0), 0);
+  return { shoes, delivery: terms.delivery_charge, unpriced: items.some((i) => i.price == null) };
+}
+
+export function orderMessage(items, d, terms) {
+  const t = bagTotals(items, terms);
+  return [
+    `Assalam o Alaikum! Mujhe ${items.length === 1 ? 'yeh pair' : `yeh ${items.length} pairs`} order karn${items.length === 1 ? 'a hai' : 'e hain'}:`,
+    ...items.map((i, n) => `${n + 1}. ${line(i)}`),
+    t.unpriced ? null : `Total: ${pkr(t.shoes)}`,
+    '',
+    `Naam: ${d.name}`,
+    `Phone: ${d.phone}`,
+    `Address: ${d.address}`,
+    `City: ${d.city}`,
+    `Province: ${d.province}`,
+  ].filter((x) => x !== null).join('\n');
+}
+
+export function wholesaleMessage({ pairs, name, city }) {
+  return `Assalam o Alaikum! Mujhe wholesale mein ${pairs} pairs chahiye.\nNaam: ${name}\nCity: ${city}`;
+}

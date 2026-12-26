@@ -1,0 +1,389 @@
+import {
+  allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, pkr, priceText, productMessage, sizeLabel,
+  waLink, wholesaleMessage,
+} from './lib.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const PAGE = 12;
+const PROVINCES = ['Punjab', 'Sindh', 'Khyber Pakhtunkhwa', 'Balochistan', 'Islamabad Capital Territory', 'Gilgit-Baltistan', 'Azad Jammu and Kashmir'];
+
+// ---------------------------------------------------------------- state (bag, wishlist and typed details stay on this phone)
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(`revive.${k}`)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(`revive.${k}`, JSON.stringify(v)); } catch { /* private mode: kept for this visit only */ } },
+};
+const S = { products: null, terms: null, failed: false, bag: store.get('bag', []), wish: store.get('wish', []), form: store.get('form', {}),
+  size: {}, shown: PAGE, pairs: null, filterOpen: false };
+const find = (sku) => S.products?.find((p) => p.sku === sku);
+
+// ---------------------------------------------------------------- icons
+const I = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  bag: '<path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  heart: '<path d="M12 20.5C5 16 3 12.5 3 9a4.8 4.8 0 0 1 9-2.3A4.8 4.8 0 0 1 21 9c0 3.500-2 7-9 11.500Z"/>',
+  home: '<path d="m3 11 9-8 9 8"/><path d="M5 9.500V21h5v-6h4v6h5V9.500"/>',
+  shop: '<path d="M4 10v11h16V10"/><path d="M3 10 5 3h14l2 7a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"/>',
+  box: '<path d="M3 7.500 12 3l9 4.500v9L12 21l-9-4.500v-9Z"/><path d="m3 7.500 9 4.500 9-4.500M12 12v9"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700"/><path d="M12 17h.01"/>',
+  arrow: '<path d="M4 12h16M14 6l6 6-6 6"/>',
+  back: '<path d="M20 12H4M10 6l-6 6 6 6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  check: '<path d="m5 13 4 4L19 7"/>',
+  shield: '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
+  truck: '<path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z"/><circle cx="6.500" cy="18.500" r="1.800"/><circle cx="17.500" cy="18.500" r="1.800"/>',
+  cash: '<rect x="3" y="6" width="18" height="12" rx="1.500"/><circle cx="12" cy="12" r="2.500"/><path d="M6.500 12h.01M17.500 12h.01"/>',
+  tune: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  video: '<rect x="3" y="6" width="12" height="12" rx="1.500"/><path d="m15 11 6-3v8l-6-3"/>',
+  chat: '<path d="M4 20.500 5.300 16A8.500 8.500 0 1 1 8.500 19L4 20.500Z"/><path d="M9 9c0 3.500 2.500 6 6 6l.8-1.800-2-1-1 .8a5 5 0 0 1-1.800-1.800l.8-1-1-2L9 9Z"/>',
+};
+const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+
+// ---------------------------------------------------------------- shared pieces
+const photo = (url, w, alt, extra = '') => `<img src="${esc(img(url, w))}" alt="${esc(alt)}" referrerpolicy="no-referrer" ${extra}>`;
+const heart = (p) => {
+  const on = S.wish.includes(p.sku);
+  return `<button class="heart ${on ? 'on' : ''}" data-act="wish" data-sku="${esc(p.sku)}" aria-pressed="${on}" aria-label="Save ${esc(p.name)}">${icon('heart')}</button>`;
+};
+const card = (p) => `<article class="card">
+  <a class="cover" href="#/p/${encodeURIComponent(p.sku)}" aria-label="${esc(p.name)}, ${esc(priceText(p))}">
+    <span class="pic">${photo(p.images[0], 500, '', 'loading="lazy"')}</span>
+    <span class="info"><b>${esc(p.name)}</b><small>${esc(p.condition || 'Pre-Loved')} · Pre-Loved</small><small>${esc(sizeLabel(p.sizes))}</small>
+    <span class="row"><strong>${esc(priceText(p))}</strong><i class="go">${icon('arrow')}</i></span></span>
+  </a>${heart(p)}</article>`;
+const grid = (list) => `<div class="grid">${list.map(card).join('')}</div>`;
+const skeleton = (n = 4) => `<div class="grid" aria-busy="true" aria-label="Loading shoes">${'<div class="card ghost"><span class="pic"></span><span class="info"><b></b><small></small><strong></strong></span></div>'.repeat(n)}</div>`;
+const link = (params) => `#/shop?${new URLSearchParams(params)}`;
+const wa = (text, label, cls) => {
+  const url = waLink(S.terms?.whatsapp, text);
+  return url ? `<a class="btn ${cls}" href="${esc(url)}" target="_blank" rel="noopener">${icon('chat')}${label}</a>`
+    : `<button class="btn ${cls}" disabled>${icon('chat')}${S.terms ? 'WhatsApp not available' : label}</button>`;
+};
+const failed = () => `<div class="empty"><h2>Shoes could not load</h2><p>Check your internet and try again.</p><button class="btn solid" data-act="retry">Try again</button></div>`;
+const stock = (html, n) => (S.failed ? failed() : S.products ? html() : skeleton(n));
+
+// ---------------------------------------------------------------- pages
+const wholesaleBanner = () => {
+  const w = S.terms?.wholesale;
+  return `<section class="bulk"><img src="/shop/img/wholesale.webp" width="908" height="768" alt="Stacked REVIVE PK shoe boxes" loading="lazy">
+    <div><p class="eyebrow">Bulk deals</p><h2>Wholesale available</h2>
+    <ul class="ticks">${[w ? `${w.min_pairs} to ${w.max_pairs} pairs` : 'Bulk lots', 'Stock for resellers and shops', 'Delivery all over Pakistan']
+      .map((x) => `<li>${icon('check')}${x}</li>`).join('')}</ul>
+    <a class="btn solid wide" href="#/wholesale">See wholesale ${icon('arrow')}</a></div></section>`;
+};
+
+const pages = {
+  home() {
+    return { tab: 'home', html: `
+    <form class="search" data-form="search" role="search">${icon('search')}<input name="q" type="search" placeholder="Search shoes, brand or size" aria-label="Search shoes"></form>
+    <section class="hero"><div><p class="eyebrow lead">Premium imported</p><h1>A-Grade <span>Pre-Loved Footwear</span></h1>
+      <p class="muted">Imported brands, checked quality, affordable prices</p>
+      <div class="pair"><a class="btn solid" href="#/shop">Shop now ${icon('arrow')}</a><a class="btn line" href="#/wholesale">Wholesale</a></div></div>
+      <img src="/shop/img/hero.webp" width="928" height="768" alt="Black running shoe above a round stage under a spotlight" fetchpriority="high"></section>
+    <ul class="trust">
+      <li>${icon('shield')}<span><b>A-Grade checked</b><small>Condition shown on every pair</small></span></li>
+      <li>${icon('truck')}<span><b>Nationwide delivery</b><small>All over Pakistan</small></span></li>
+      <li>${icon('cash')}<span><b>Cash on Delivery</b><small>Retail orders only</small></span></li>
+      <li>${icon('box')}<span><b>Retail &amp; wholesale</b><small>Single pairs and bulk</small></span></li></ul>
+    ${S.products?.length ? `
+    <section><h2 class="eyebrow">Shop by size</h2><div class="rail">${allSizes(S.products).map((s) => `<a class="chip" href="${link({ size: s })}">${esc(s)}</a>`).join('')}</div></section>
+    <section><h2 class="eyebrow">Shop by brand</h2><div class="rail">${allBrands(S.products).slice(0, 12).map((b) => `<a class="pill" href="${esc(link({ brand: b }))}">${esc(b)}</a>`).join('')}</div></section>` : ''}
+    <section><div class="head"><h2>New arrivals</h2><a href="${link({ gender: 'new' })}">View all ${icon('arrow')}</a></div>
+      ${stock(() => (S.products.length ? grid(S.products.slice(0, 8)) : '<p class="empty">New stock is coming soon.</p>'))}</section>
+    ${wholesaleBanner()}` };
+  },
+
+  shop(_, f) {
+    const list = S.products ? filterProducts(S.products, f) : [];
+    const set = (k, v) => { const n = { ...f, [k]: v }; for (const x of Object.keys(n)) if (!n[x]) delete n[x]; return esc(link(n)); };
+    const tab = (v, t) => `<a class="pill ${(f.gender || '') === v ? 'on' : ''}" ${(f.gender || '') === v ? 'aria-current="true"' : ''} href="${set('gender', v)}">${t}</a>`;
+    const active = ['q', 'brand', 'size'].filter((k) => f[k]);
+    return { tab: 'shop', html: `
+    <form class="search" data-form="search" role="search">${icon('search')}<input name="q" type="search" value="${esc(f.q || '')}" placeholder="Search shoes, brand or size" aria-label="Search shoes"></form>
+    <h1 class="title">All shoes</h1><p class="muted">A-Grade Pre-Loved Footwear</p>
+    <div class="rail">${tab('', 'All')}${tab('men', 'Men')}${tab('women', 'Women')}${tab('new', 'New arrivals')}</div>
+    <div class="pair tools"><button class="btn line" data-act="filter" aria-expanded="${S.filterOpen}">${icon('tune')}Brand</button>
+      <label class="btn line">Sort: <select data-act="sort" aria-label="Sort shoes">${[['', 'Newest'], ['low', 'Low price'], ['high', 'High price']]
+        .map(([v, t]) => `<option value="${v}" ${(f.sort || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    ${S.products ? `<div class="wrap" ${S.filterOpen ? '' : 'hidden'}>${allBrands(S.products).map((b) => `<a class="pill ${f.brand === b ? 'on' : ''}" href="${set('brand', f.brand === b ? '' : b)}">${esc(b)}</a>`).join('')}</div>
+    <p class="eyebrow">EUR size</p><div class="rail">${allSizes(S.products).map((s) => {
+      const on = f.size && normSize(f.size) === s;
+      return `<a class="chip ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''} href="${set('size', on ? '' : s)}">${esc(s)}</a>`;
+    }).join('')}</div>` : ''}
+    ${active.length ? `<div class="wrap">${active.map((k) => `<a class="pill x" href="${set(k, '')}" aria-label="Remove ${esc(f[k])}">${esc(k === 'size' ? `EUR ${f[k]}` : f[k])}${icon('close')}</a>`).join('')}</div>` : ''}
+    ${stock(() => (list.length ? `<p class="count">${list.length} ${list.length === 1 ? 'pair' : 'pairs'}</p>${grid(list.slice(0, S.shown))}
+      ${list.length > S.shown ? '<button class="btn line wide" data-act="more">Load more</button>' : ''}`
+      : `<div class="empty"><h2>No pair found</h2><p>Try another size or brand, or ask us on WhatsApp.</p>${wa('Assalam o Alaikum! Mujhe shoes chahiye.', 'Ask on WhatsApp', 'solid')}</div>`), 6)}` };
+  },
+
+  p(sku) {
+    if (!S.products) return { bar: 'Product', html: S.failed ? failed() : skeleton(2) };
+    const p = find(sku);
+    if (!p) return { bar: 'Product', html: '<div class="empty"><h2>This pair is sold</h2><p>Every pre-loved pair is a single piece. See what is in stock now.</p><a class="btn solid" href="#/shop">See all shoes</a></div>' };
+    if (p.sizes.length === 1) S.size[sku] = p.sizes[0];
+    const size = S.size[sku];
+    const more = S.products.filter((x) => x.sku !== sku && x.sizes.some((s) => p.sizes.includes(s))).slice(0, 8);
+    const facts = [['Grade', p.condition], ['Condition', p.condition_notes], ['Colour', p.color], ['Material', p.material], ['Type', p.type], ['Product ID', p.sku]].filter(([, v]) => v);
+    const slides = p.images.length + (p.video ? 1 : 0);
+    const inBag = S.bag.some((b) => b.sku === sku);
+    return { bar: 'Product', heart: p, foot: true, html: `<div class="product">
+    <div class="gallery"><div class="slides" tabindex="0" aria-label="Photos of ${esc(p.name)}">${p.images.map((u, i) => photo(u, 1000, `${p.name}, photo ${i + 1}`, i ? 'loading="lazy"' : 'fetchpriority="high"')).join('')}
+      ${p.video ? `<video src="${esc(p.video)}" controls playsinline preload="none" poster="${esc(img(p.images[0], 1000))}"></video>` : ''}</div>
+      ${slides > 1 ? `<div class="thumbs">${p.images.map((u, i) => `<button data-act="slide" data-i="${i}" class="${i ? '' : 'on'}" aria-label="Photo ${i + 1}">${photo(u, 160, '', 'loading="lazy"')}</button>`).join('')}
+      ${p.video ? `<button data-act="slide" data-i="${p.images.length}" aria-label="Video">${icon('video')}</button>` : ''}</div>` : ''}</div>
+    <div class="buy">${p.brand ? `<p class="eyebrow">${esc(p.brand)}</p>` : ''}<h1>${esc(p.name)}</h1><span class="tag">${esc(p.condition || 'A-grade')} · Pre-Loved</span>
+      <p class="price">${esc(priceText(p))}</p>
+      ${p.sizes.length ? `<h2 class="label" id="sz">Select size (EUR)</h2><div class="wrap" role="group" aria-labelledby="sz">${p.sizes.map((s) => `<button class="chip ${s === size ? 'on' : ''}" aria-pressed="${s === size}" data-act="size" data-sku="${esc(sku)}" data-size="${esc(s)}">${esc(normSize(s))}</button>`).join('')}</div>`
+        : '<p class="muted">Ask our team on WhatsApp for the size of this pair.</p>'}
+      <div class="actions"><button class="btn line" data-act="order" data-sku="${esc(sku)}" ${S.terms.whatsapp ? '' : 'disabled'}>${icon('chat')}Order on WhatsApp</button>
+        ${inBag ? '<a class="btn solid" href="#/bag">View bag</a>' : `<button class="btn solid" data-act="add" data-sku="${esc(sku)}">Add to bag</button>`}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      <ul class="plain"><li>${icon('cash')}Cash on Delivery</li><li>${icon('truck')}Delivery all over Pakistan</li><li>${icon('video')}Ask for a live video on WhatsApp</li></ul>
+      ${p.description ? `<details open><summary>Description</summary><p>${esc(p.description)}</p></details>` : ''}
+      <details><summary>Delivery and payment</summary><p>${payText()}</p></details></div></div>
+    ${more.length ? `<section><div class="head"><h2>More in your size</h2></div><div class="rail cards">${more.map(card).join('')}</div></section>` : ''}` };
+  },
+
+  bag() {
+    const items = S.bag.map((b) => ({ ...b, live: find(b.sku) }));
+    if (!S.products && S.bag.length) return { bar: 'Your bag', html: S.failed ? failed() : skeleton(2) };
+    if (!items.length) return { bar: 'Your bag', html: '<div class="empty"><h2>Your bag is empty</h2><p>Add a pair you like and it will wait for you here.</p><a class="btn solid" href="#/shop">See all shoes</a></div>' };
+    const ok = items.filter((i) => i.live).map((i) => ({ ...i.live, size: i.size }));
+    const t = bagTotals(ok, S.terms);
+    const f = S.form;
+    const field = (k, label, attrs) => `<label class="field"><span>${label}</span><input name="${k}" value="${esc(f[k] || '')}" required ${attrs}><em id="e-${k}" role="alert"></em></label>`;
+    return { bar: 'Your bag', html: `<form class="bag" data-form="order" novalidate><div>
+    ${items.map((i) => `<article class="item ${i.live ? '' : 'gone'}">${i.live ? photo(i.live.images[0], 240, '') : '<span class="noimg"></span>'}<div><b>${esc(i.live?.name || i.name)}</b>
+      <small>${i.live ? `${esc(i.live.condition || 'A-grade')} · Pre-Loved` : 'Sold. Please remove this pair.'}</small>${i.size ? `<small>EUR ${esc(normSize(i.size))}</small>` : ''}${i.live ? `<strong>${esc(priceText(i.live))}</strong>` : ''}</div>
+      <button type="button" class="icon" data-act="remove" data-sku="${esc(i.sku)}" aria-label="Remove ${esc(i.live?.name || i.name)}">${icon('close')}</button></article>`).join('')}
+    ${ok.length ? `<h2 class="eyebrow">Delivery details</h2>
+    ${field('name', 'Full name', 'autocomplete="name" placeholder="Your full name"')}
+    ${field('phone', 'WhatsApp number', 'type="tel" inputmode="tel" autocomplete="tel" placeholder="03XX XXXXXXX"')}
+    ${field('address', 'Full address', 'autocomplete="street-address" placeholder="House, street, area"')}
+    <div class="pair">${field('city', 'City', 'autocomplete="address-level2" placeholder="e.g. Quetta"')}
+    <label class="field"><span>Province</span><select name="province" required><option value="">Select</option>${PROVINCES.map((p) => `<option ${f.province === p ? 'selected' : ''}>${p}</option>`).join('')}</select><em id="e-province" role="alert"></em></label></div></div>
+    <div class="sum"><h2 class="eyebrow">Payment</h2><div class="paycard">${icon('cash')}<div><b>Cash on Delivery</b><p>${payText()}</p></div></div>
+    <dl class="facts total"><div><dt>Delivery charge, paid in advance</dt><dd>${pkr(t.delivery)}</dd></div>
+      <div class="big"><dt>Pay on delivery</dt><dd>${t.unpriced ? 'Confirmed on WhatsApp' : pkr(t.shoes)}</dd></div></dl>
+    <button class="btn solid wide" ${S.terms.whatsapp ? '' : 'disabled'}>${icon('chat')}Place order on WhatsApp</button>
+    <p class="muted small">WhatsApp opens with your order written. Press send to finish. Nothing is reserved until our team confirms.</p></div>` : '</div>'}</form>` };
+  },
+
+  wholesale() {
+    const w = S.terms?.wholesale;
+    if (!w) return { tab: 'wholesale', html: S.failed ? failed() : `<h1 class="title">Wholesale</h1>${skeleton(2)}` };
+    const choices = [50, 100, 200, 300, 500].filter((n) => n >= w.min_pairs && n <= w.max_pairs);
+    if (!S.pairs) S.pairs = choices.includes(100) ? 100 : choices[0] || w.min_pairs;
+    const steps = [
+      ['Token', `Send ${w.tokens.map(pkr).join(', ')} or another amount we agree on.`],
+      ['Selection', 'Our team selects your pairs from the lot.'],
+      ['Video', 'You get a video of exactly those pairs on WhatsApp.'],
+      ['Approval', 'Nothing is final without your approval. If you do not like the pairs, the full token is refunded.'],
+      ['Bilty', 'We pack the pairs and book them with TCS. You get the receipt and tracking ID.'],
+      ['Remaining payment', 'Due once you have the bilty details. Your token is deducted from it.'],
+    ];
+    return { tab: 'wholesale', html: `<section class="whole"><div><p class="eyebrow">Bulk deals</p><h1 class="title">Wholesale available</h1><p class="muted">Imported A-grade pre-loved shoes for resellers and shops</p>
+      <img class="boxes" src="/shop/img/wholesale.webp" width="908" height="768" alt="Stacked REVIVE PK shoe boxes">
+      <div class="offer">${w.price ? `<p><b>${pkr(w.price)}</b> per pair</p>` : '<p><b>Best rate</b> on WhatsApp</p>'}<small>${w.min_pairs} to ${w.max_pairs} pairs</small></div>
+      <p class="note">${icon('cash')}<span><b>No Cash on Delivery on wholesale.</b> You pay a refundable token first, and the rest once you have the bilty details.</span></p>
+      ${w.lot_info ? `<h2 class="label">What is in the lot</h2><p class="muted">${esc(w.lot_info)}</p>` : ''}</div>
+    <div><h2 class="label">How it works</h2><ol class="steps">${steps.map(([a, b]) => `<li><div><b>${a}</b><small>${esc(b)}</small></div></li>`).join('')}</ol>
+      <form class="quote" data-form="wholesale" novalidate><h2>Get a quote</h2><p class="label" id="pr">Number of pairs</p>
+      <div class="wrap" role="group" aria-labelledby="pr">${choices.map((n) => `<button type="button" class="chip ${n === S.pairs ? 'on' : ''}" aria-pressed="${n === S.pairs}" data-act="pairs" data-n="${n}">${n}</button>`).join('')}</div>
+      ${w.price ? `<p class="calc">${S.pairs} pairs × ${pkr(w.price)} = <b>${pkr(S.pairs * w.price)}</b></p>` : ''}
+      <label class="field"><span>Your name</span><input name="name" value="${esc(S.form.name || '')}" autocomplete="name" required><em id="e-name" role="alert"></em></label>
+      <label class="field"><span>City</span><input name="city" value="${esc(S.form.city || '')}" autocomplete="address-level2" required><em id="e-city" role="alert"></em></label>
+      <button class="btn solid wide" ${S.terms.whatsapp ? '' : 'disabled'}>${icon('chat')}Get wholesale quote</button></form></div></section>` };
+  },
+
+  wishlist() {
+    const list = (S.products || []).filter((p) => S.wish.includes(p.sku));
+    return { tab: 'wishlist', html: `<h1 class="title">Wishlist</h1>${stock(() => (list.length ? grid(list)
+      : '<div class="empty"><h2>Nothing saved yet</h2><p>Tap the heart on a pair to keep it here.</p><a class="btn solid" href="#/shop">See all shoes</a></div>'), 2)}` };
+  },
+
+  help() {
+    return { tab: 'help', html: `<img class="logo" src="/shop/img/logo.webp" width="192" height="192" alt="REVIVE logo"><h1 class="title mid">How to order</h1>
+    <ol class="steps"><li><div><b>Choose your pair</b><small>Pick your size and look at all the photos.</small></div></li>
+      <li><div><b>Send the order on WhatsApp</b><small>The message is written for you. Just press send.</small></div></li>
+      <li><div><b>Pay the delivery charge</b><small>${S.terms ? `${pkr(S.terms.delivery_charge)} in advance. Account details come on WhatsApp.` : 'Paid in advance. Account details come on WhatsApp.'}</small></div></li>
+      <li><div><b>Pay for the shoes on delivery</b><small>In cash, when the parcel arrives.</small></div></li></ol>
+    <p class="note">${icon('box')}<span>Wholesale has no Cash on Delivery. <a href="#/wholesale">See how wholesale works</a></span></p>
+    ${wa('Assalam o Alaikum! Mujhe ek baat poochni hai.', 'Chat on WhatsApp', 'solid wide')}
+    <p class="muted small mid"><a href="/privacy">Privacy policy</a></p>` };
+  },
+};
+const payText = () => {
+  const t = S.terms;
+  return `The delivery charge${t?.delivery_charge ? ` of ${pkr(t.delivery_charge)}` : ''} is paid in advance${t?.payment_method ? ` by ${esc(t.payment_method)}` : ''}. You pay for the shoes in cash when the parcel arrives.`;
+};
+
+// ---------------------------------------------------------------- render
+function route() {
+  const [path, qs] = (location.hash.slice(2) || '').split('?');
+  const [name, arg] = path.split('/');
+  return { name: Object.hasOwn(pages, name) ? name : 'home', arg: arg ? decodeURIComponent(arg) : '', params: Object.fromEntries(new URLSearchParams(qs)) };
+}
+const TABS = [['home', 'Home', ''], ['shop', 'Shop', 'shop'], ['wholesale', 'Wholesale', 'wholesale'], ['wishlist', 'Wishlist', 'wishlist'], ['help', 'Help', 'help']];
+const TAB_ICON = { home: 'home', shop: 'shop', wholesale: 'box', wishlist: 'heart', help: 'help' };
+
+function render() {
+  const { name, arg, params } = route();
+  const v = pages[name](arg, params);
+  const bagLink = `<a class="icon" href="#/bag" aria-label="Bag, ${S.bag.length} ${S.bag.length === 1 ? 'pair' : 'pairs'}">${icon('bag')}<span class="badge">${S.bag.length}</span></a>`;
+  $('#top').innerHTML = `<div class="in">
+    ${v.bar ? `<button class="icon back" data-act="back" aria-label="Back">${icon('back')}</button><p class="bar">${v.bar}</p>` : ''}
+    <a class="brand ${v.bar ? 'wideonly' : ''}" href="#/" aria-label="REVIVE PK home"><span class="mark"><img src="/shop/img/mark.webp" alt=""></span><span><b>REVIVE PK</b><small>Give Quality a Second Life</small></span></a>
+    <nav class="links" aria-label="Shop">${[['Men', link({ gender: 'men' })], ['Women', link({ gender: 'women' })], ['New arrivals', link({ gender: 'new' })], ['Wholesale', '#/wholesale'], ['Help', '#/help']].map(([t, h]) => `<a href="${h}">${t}</a>`).join('')}</nav>
+    <div class="right">${v.bar ? '' : `<a class="icon" href="#/shop" data-act="gosearch" aria-label="Search">${icon('search')}</a>`}${v.heart ? heart(v.heart) : ''}<a class="icon wideonly" href="#/wishlist" aria-label="Wishlist">${icon('heart')}</a>${bagLink}</div></div>`;
+  $('#main').innerHTML = v.html;
+  document.body.className = [`page-${name}`, v.bar ? 'sub' : '', v.foot ? 'foot' : ''].join(' ');
+  $('#tabs').innerHTML = TABS.map(([k, t, h]) => `<a href="#/${h}" class="${v.tab === k ? 'on' : ''}" ${v.tab === k ? 'aria-current="page"' : ''}>${icon(TAB_ICON[k])}<span>${t}</span></a>`).join('');
+  const chat = waLink(S.terms?.whatsapp, 'Assalam o Alaikum! Mujhe shoes chahiye.');
+  $('#float').innerHTML = !v.bar && name !== 'help' && chat ? `<a href="${esc(chat)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">${icon('chat')}</a>` : '';
+  const p = name === 'p' && find(arg);
+  document.title = p ? `${p.name} | REVIVE PK` : 'REVIVE PK | A-Grade Pre-Loved Footwear';
+  // The chosen size or category is never hidden at the end of its row.
+  document.querySelectorAll('.rail .on').forEach((el) => { const r = el.closest('.rail'); r.scrollLeft = el.offsetLeft - (r.clientWidth - el.offsetWidth) / 2; });
+  const slides = $('.slides');
+  slides?.addEventListener('scroll', () => {
+    const at = Math.round(slides.scrollLeft / slides.clientWidth);
+    document.querySelectorAll('.thumbs button').forEach((b, i) => b.classList.toggle('on', i === at));
+  }, { passive: true });
+}
+/** Redraw without moving the page or the photo the customer is looking at. */
+function refresh() {
+  const y = scrollY;
+  const x = $('.slides')?.scrollLeft || 0;
+  const rails = [...document.querySelectorAll('.rail')].map((r) => r.scrollLeft);
+  render();
+  if ($('.slides')) $('.slides').scrollTo({ left: x, behavior: 'instant' });
+  document.querySelectorAll('.rail').forEach((r, i) => { r.scrollLeft = rails[i] || 0; });
+  scrollTo({ top: y, behavior: 'instant' });
+}
+let toastTimer;
+function toast(t) {
+  $('#toast').textContent = t;
+  $('#toast').className = 'on';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').className = ''; }, 2400);
+}
+
+async function load() {
+  S.failed = false;
+  try {
+    const r = await fetch('/api/shop/catalog');
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    S.products = d.products;
+    S.terms = d.terms;
+  } catch {
+    // Keep showing what is already on screen when a later refresh fails.
+    if (!S.products) S.failed = true;
+  }
+}
+
+// ---------------------------------------------------------------- actions
+const openChat = (text) => { const url = waLink(S.terms.whatsapp, text); if (!window.open(url, '_blank')) location.href = url; };
+const needSize = (p) => p.sizes.length > 1 && !S.size[p.sku];
+const askSize = () => { toast('Select your size first'); $('#sz')?.scrollIntoView({ block: 'center' }); };
+const go = (params) => { S.shown = PAGE; S.fresh = true; location.hash = link(params).slice(1); };
+
+const acts = {
+  back() { if (S.moved) history.back(); else location.hash = '#/shop'; },
+  async retry() { S.failed = false; render(); await load(); render(); },
+  more() { S.shown += PAGE; refresh(); },
+  filter() { S.filterOpen = !S.filterOpen; refresh(); },
+  gosearch() { setTimeout(() => $('.search input')?.focus(), 60); },
+  wish({ sku }) {
+    S.wish = S.wish.includes(sku) ? S.wish.filter((s) => s !== sku) : [...S.wish, sku];
+    store.set('wish', S.wish);
+    refresh();
+  },
+  size({ sku, size }) { S.size[sku] = size; refresh(); },
+  slide({ i }) { const s = $('.slides'); s.scrollTo({ left: i * s.clientWidth }); },
+  add({ sku }) {
+    const p = find(sku);
+    if (needSize(p)) return askSize();
+    S.bag = [...S.bag.filter((b) => b.sku !== sku), { sku, size: S.size[sku] || null, name: p.name }];
+    store.set('bag', S.bag);
+    refresh();
+    return toast('Added to your bag');
+  },
+  remove({ sku }) { S.bag = S.bag.filter((b) => b.sku !== sku); store.set('bag', S.bag); refresh(); },
+  order({ sku }) { const p = find(sku); return needSize(p) ? askSize() : openChat(productMessage({ ...p, size: S.size[sku] })); },
+  pairs({ n }) { S.pairs = Number(n); refresh(); },
+};
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (el && el.tagName !== 'SELECT') acts[el.dataset.act]?.(el.dataset);
+  if (e.target.closest('a[href^="#/"]')) { S.fresh = true; S.shown = PAGE; }
+});
+document.addEventListener('change', (e) => { if (e.target.dataset.act === 'sort') go({ ...route().params, sort: e.target.value }); });
+document.addEventListener('input', (e) => {
+  if (!e.target.closest('[data-form="order"],[data-form="wholesale"]')) return;
+  S.form[e.target.name] = e.target.value;
+  store.set('form', S.form);
+  const err = $(`#e-${e.target.name}`);
+  if (err) err.textContent = '';
+});
+/** Show what is missing next to each field; focus the first one. */
+function check(form, rules) {
+  let first;
+  for (const [k, msg, ok] of rules) {
+    const bad = !ok(form.elements[k].value.trim());
+    $(`#e-${k}`).textContent = bad ? msg : '';
+    form.elements[k].setAttribute('aria-invalid', bad);
+    if (bad) first ??= form.elements[k];
+  }
+  first?.focus();
+  return !first;
+}
+document.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const v = (k) => form.elements[k].value.trim();
+  if (form.dataset.form === 'search') return go({ ...(route().name === 'shop' ? route().params : {}), q: v('q') });
+  if (form.dataset.form === 'wholesale') {
+    if (!check(form, [['name', 'Enter your name', (x) => x.length > 1], ['city', 'Enter your city', (x) => x.length > 1]])) return undefined;
+    return openChat(wholesaleMessage({ pairs: S.pairs, name: v('name'), city: v('city') }));
+  }
+  if (S.bag.some((b) => !find(b.sku))) return toast('Remove the sold pair first');
+  if (!check(form, [['name', 'Enter your full name', (x) => x.length > 2], ['phone', 'Enter a number like 0312 3456789', phone],
+    ['address', 'Enter house, street and area', (x) => x.length > 7], ['city', 'Enter your city', (x) => x.length > 1], ['province', 'Select your province', Boolean]])) return undefined;
+  const items = S.bag.map((b) => ({ ...find(b.sku), size: b.size }));
+  return openChat(orderMessage(items, { name: v('name'), phone: phone(v('phone')), address: v('address'), city: v('city'), province: v('province') }, S.terms));
+});
+// A photo link that no longer works shows the logo instead of a broken picture.
+document.addEventListener('error', (e) => {
+  if (e.target.tagName === 'IMG' && !e.target.src.includes('/shop/img/')) { e.target.src = '/shop/img/logo.webp'; e.target.classList.add('missing'); }
+}, true);
+
+// ---------------------------------------------------------------- start
+const scrolls = new Map();
+let here = location.hash;
+history.scrollRestoration = 'manual';
+addEventListener('scroll', () => scrolls.set(here, scrollY), { passive: true });
+addEventListener('hashchange', () => {
+  const y = S.fresh ? 0 : scrolls.get(location.hash) || 0;
+  // Changing a filter stays where the filters are.
+  const same = here.split('?')[0] === '#/shop' && location.hash.split('?')[0] === '#/shop';
+  const keep = scrollY;
+  S.fresh = false;
+  S.moved = true;
+  here = location.hash;
+  $('#toast').className = '';
+  if (same) { render(); return scrollTo({ top: Math.min(keep, 320), behavior: 'instant' }); }
+  render();
+  $('#main').focus({ preventScroll: true });
+  return scrollTo({ top: y, behavior: 'instant' });
+});
+// Sold pairs disappear when the customer comes back to the app, unless they are typing.
+let loadedAt = Date.now();
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || Date.now() - loadedAt < 60000) return;
+  loadedAt = Date.now();
+  await load();
+  if (!/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) refresh();
+});
+render();
+load().then(render);
