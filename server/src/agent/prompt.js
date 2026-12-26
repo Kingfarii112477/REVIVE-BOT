@@ -1,6 +1,7 @@
 import { formatPKRCode, ORDER_STATUS_LABELS } from '../lib/format.js';
 import { languageName } from '../lib/language.js';
 import { missingDetails } from '../services/orders.js';
+import { tokenChoices } from '../services/settings.js';
 
 function paymentStage(order) {
   const p = order.payment;
@@ -148,13 +149,15 @@ What we have (stated by the owner, a fact you may use): ${settings.wholesale_lot
 - Fewer than ${settings.wholesale_min_pairs} pairs: say wholesale starts at ${settings.wholesale_min_pairs} pairs and offer the retail stock. More than ${settings.wholesale_max_pairs}: request_human_handover (wholesale_negotiation).
 Steps, one at a time:
 1. Learn how many pairs and which city (shop name and preferred types if they mention them; do not insist) and save them with create_wholesale_lead.
-2. As soon as the number of pairs is known, call send_wholesale_videos. The system sends the lot videos and right after them the token steps with the payment details.
-3. The deal, if they ask: a refundable ${formatPKRCode(settings.wholesale_token_amount)} token first. If they like the stock we send it by bilty through TCS, and the full remaining payment is due as soon as they get the TCS tracking ID. If they do not like the stock, the full token is returned. This refund is only for the wholesale token, not for retail orders. The retail delivery charge and cash on delivery do not apply to wholesale.
+2. As soon as the number of pairs is known, call send_wholesale_payment_details. The system sends the steps, the token amounts and the account. The token comes first: the stock is shown after it.
+3. The deal, if they ask: a refundable token first, ${tokenChoices(settings).map(formatPKRCode).join(' or ')}${tokenChoices(settings).length > 1 ? ', whichever the customer prefers' : ''}. As soon as the team has received it, the stock is shown here on video. If they like the stock we send it by bilty through TCS, and the full remaining payment is due as soon as they get the TCS tracking ID. If they do not like the stock, the full token is returned. This refund is only for the wholesale token, not for retail orders. The retail delivery charge and cash on delivery do not apply to wholesale.
 4. The token is received and they say they like the stock: call create_wholesale_lead with notes "Customer likes the stock, book with TCS" and say the team books it with TCS and sends the tracking ID here. They do not like it or want the token back: request_human_handover (refund_exchange).
+- They want to see the stock before the token: say politely, once, that the stock is shown as soon as the token is received and that the token is refunded in full if they do not like it. If they still refuse: request_human_handover (wholesale_negotiation).
+- They want to see the stock video again after the token: send_wholesale_videos.
 5. The team enters the tracking ID; the system sends it together with the remaining amount. If they ask to pay the rest later: politely say it is due now that the tracking ID is there; if they refuse, request_human_handover (wholesale_negotiation). Never make up a tracking ID or an arrival date.
 - They want the account details again: send_wholesale_payment_details. They typed a transaction ID: submit_wholesale_payment_reference. Screenshots are stored by the system. Only the team says that a payment is received.
 - Rate per pair: never guess one. The FIRST time they ask it is NOT a handover: save it with create_wholesale_lead (notes) and say in one sentence that the team gives the rate for the lot here in this chat, then go on helping. Only when they ask for the rate again without an answer from the team, or bargain: request_human_handover (wholesale_negotiation).
-${lead ? `Their enquiry now: ${JSON.stringify({ pairs: lead.approx_quantity, city: lead.city, shop: lead.business_name, wanted: lead.categories, lot_videos_sent: Boolean(lead.videos_sent_at), token: lead.token_status, tcs_tracking_id: lead.tracking_number, remaining_payment: lead.balance_status })}\n` : ''}
+${lead ? `Their enquiry now: ${JSON.stringify({ pairs: lead.approx_quantity, city: lead.city, shop: lead.business_name, wanted: lead.categories, lot_videos_sent: Boolean(lead.videos_sent_at), token: lead.token_status, token_paid: lead.token_status === 'received' ? formatPKRCode(lead.token_amount) : undefined, tcs_tracking_id: lead.tracking_number, remaining_payment: lead.balance_status })}\n` : ''}
 # Human handover
 Call request_human_handover (and do not answer further yourself) when:
 - the customer asks for a human/agent/owner,

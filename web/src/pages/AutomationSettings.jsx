@@ -39,7 +39,7 @@ export default function AutomationSettings() {
 
         <div className="card stack">
           <h2>Wholesale</h2>
-          <p className="faint small">Upload the lot videos on the Wholesale leads page. The token amount is in Payment &amp; order settings.</p>
+          <p className="faint small">Upload the lot videos on the Wholesale leads page. The two token amounts are in Payment &amp; order settings.</p>
           <Field label="What is in the lot" hint="The AI tells wholesale buyers this as a fact, so keep it true.">
             <textarea className="textarea" rows={3} value={d.wholesale_lot_info} onChange={(e) => s.set('wholesale_lot_info', e.target.value)} />
           </Field>

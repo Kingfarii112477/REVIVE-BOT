@@ -627,8 +627,11 @@ adminRouter.patch('/wholesale-leads/:id', requirePermission('customers'), asyncH
 }));
 /** The team looked at the real account: the token or the remaining payment arrived, did not arrive, or was sent back. */
 adminRouter.post('/wholesale-leads/:id/payment', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
-  const { stage, action } = z.object({ stage: z.enum(['token', 'balance']), action: z.enum(['received', 'rejected', 'refunded']) }).parse(req.body);
-  res.json(await decideWholesalePayment(id(req.params.id), stage, action, req.admin.email));
+  const { stage, action, amount } = z.object({
+    stage: z.enum(['token', 'balance']), action: z.enum(['received', 'rejected', 'refunded']),
+    amount: z.coerce.number().positive('Enter the amount that arrived').max(1_000_000).optional(),
+  }).parse(req.body);
+  res.json(await decideWholesalePayment(id(req.params.id), stage, action, req.admin.email, amount));
 }));
 /** Booked with TCS: the customer gets the tracking ID and is asked for the remaining payment. */
 adminRouter.post('/wholesale-leads/:id/tracking', requirePermission('approve_payments'), asyncHandler(async (req, res) => {

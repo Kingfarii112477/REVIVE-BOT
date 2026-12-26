@@ -215,12 +215,12 @@ export const TOOL_DECLARATIONS = [
   },
   {
     name: 'send_wholesale_videos',
-    description: 'Wholesale buyer whose number of pairs is saved: send the real lot videos, followed automatically by the steps and the token payment details.',
+    description: 'Wholesale buyer whose token is received: send the real stock videos again when they ask. The first time the system sends them by itself.',
     parameters: { type: 'object', properties: {} },
   },
   {
     name: 'send_wholesale_payment_details',
-    description: 'Wholesale: send the amount that is due now (token, or the remaining payment after the TCS tracking ID) with the payment account again, when the customer asks for it. The videos must have been sent before.',
+    description: 'Wholesale: send what is due now with the payment account. First the token message (how it works and the token amounts), as soon as the number of pairs is saved; after the TCS tracking ID the remaining payment. Also when the customer asks for the details again.',
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -638,7 +638,7 @@ export async function executeTool(name, args, ctx) {
         const { lead, updated } = await createWholesaleLead({ customer: ctx.customer, conversation, data: args });
         return {
           lead_id: lead.id, updated,
-          note: `Team has been notified. Prices are decided by the team only.${lead.approx_quantity && !lead.videos_sent_at ? ' Next step: call send_wholesale_videos.' : ''}`,
+          note: `Team has been notified. Prices are decided by the team only.${lead.approx_quantity && lead.token_status === 'none' ? ' Next step: call send_wholesale_payment_details.' : ''}`,
         };
       }
 

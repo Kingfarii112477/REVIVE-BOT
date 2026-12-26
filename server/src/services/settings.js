@@ -75,7 +75,9 @@ export const DEFAULT_SETTINGS = {
     '(sneakers, running, casual, formal, boots, sandals and more).',
   wholesale_min_pairs: 50,
   wholesale_max_pairs: 500,
-  wholesale_token_amount: 5000,
+  // The buyer picks one of the two amounts (the same number twice = one fixed amount).
+  wholesale_token_small: 500,
+  wholesale_token_large: 1000,
   order_update_template_name: '',
   order_update_template_language: 'en',
   handover_keywords: ['human', 'agent', 'representative', 'insaan', 'banda', 'manager', 'call me', 'delete my data'],
@@ -150,7 +152,8 @@ const ENUMS = {
 const NUMBER_RANGES = {
   wholesale_min_pairs: [1, 10000],
   wholesale_max_pairs: [1, 100000],
-  wholesale_token_amount: [100, 1_000_000],
+  wholesale_token_small: [100, 1_000_000],
+  wholesale_token_large: [100, 1_000_000],
   ai_temperature: [0, 2],
   followup_delay_hours: [1, 23],
   followup_max_count: [0, 10],
@@ -168,7 +171,11 @@ const NUMBER_RANGES = {
 
 /** Settings that change what customers are asked to pay, or where. */
 export const PAYMENT_KEYS = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number',
-  'advance_delivery_charge', 'payment_instructions', 'wholesale_token_amount'];
+  'advance_delivery_charge', 'payment_instructions', 'wholesale_token_small', 'wholesale_token_large'];
+
+/** The token amounts a wholesale buyer can choose from, smallest first. */
+export const tokenChoices = (settings) =>
+  [...new Set([settings.wholesale_token_small, settings.wholesale_token_large].map(Number))].sort((a, b) => a - b);
 
 /** Which permission a settings key needs. */
 export function settingPermission(key) {
@@ -211,7 +218,7 @@ export function invalidateSettings() {
 }
 
 /** Settings that no longer exist; older dashboards may still send them, so they are accepted and ignored. */
-const RETIRED_KEYS = ['bank_details'];
+const RETIRED_KEYS = ['bank_details', 'wholesale_token_amount'];
 
 export function validateSettingsPatch(patch) {
   const clean = {};

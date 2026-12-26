@@ -117,13 +117,14 @@ Easypaisa has **no public API** for checking incoming payments, so verification 
 - Disabling a member signs them out at once.
 - Each member has their own password, stored as a bcrypt hash. Verifications are recorded with the member's name.
 
-## Wholesale orders (lot video, token, TCS, remaining payment)
+## Wholesale orders (token, lot video, TCS, remaining payment)
 
-1. **Upload lot videos** on **Wholesale leads**. The AI sends the 3 newest. Delete old ones when the stock changes. Files up to 1 GB are accepted; over 100 MB they are cut to the first 90 seconds and made smaller on your phone before the upload.
-2. A buyer names the number of pairs (default 50 to 500). The AI sends the videos and the system adds the steps with the token
-   amount (default PKR 5,000) and the account from **Payment & order settings**. Without a video no token is asked for and the team is alerted.
+1. **Upload lot videos** on **Wholesale leads**. Buyers get the 3 newest. Delete old ones when the stock changes. Files up to 1 GB are accepted; over 100 MB they are cut to the first 90 seconds and made smaller on your phone before the upload.
+2. A buyer names the number of pairs (default 50 to 500). The system sends the steps with the token amounts the buyer can choose
+   from (default PKR 500 or 1,000) and the account from **Payment & order settings**. The stock is shown after the token.
 3. The buyer sends a screenshot or types the transaction ID. The lead shows **Check account**. Look at the real account, then press
-   **Token received** or **Not found**. A transaction ID already used for an order or another wholesale payment is flagged.
+   **Token received** (enter the amount that arrived) or **Not found**. After **Token received** the buyer gets the lot videos at once; without a video,
+   or outside the 24-hour window, the team is alerted to show the stock. A transaction ID already used for an order or another wholesale payment is flagged.
 4. The buyer likes the stock: book it with TCS, press **Enter tracking ID**, and enter the tracking ID and the remaining amount.
    The buyer gets both at once with the account details. When the money is in the account press **Full payment received**.
 5. The buyer does not like the stock: send the token back yourself, then press **Token returned**. This is not possible any more once a tracking ID was sent.

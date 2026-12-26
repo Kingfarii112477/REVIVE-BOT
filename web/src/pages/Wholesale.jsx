@@ -16,7 +16,7 @@ const TOKEN = {
 };
 const DECISIONS = {
   token: {
-    received: ['Token received', 'Have you seen this payment in the real account? The customer is told that the token has arrived.'],
+    received: ['Token received', 'Have you seen this payment in the real account? The customer is told that the token has arrived and gets the stock videos right away.'],
     rejected: ['Not found', 'The customer is asked to check the payment and send the screenshot and transaction ID again.'],
     refunded: ['Token returned', 'Have you sent the money back? The customer is told that the token was returned, and the lead is closed.'],
   },
@@ -40,7 +40,7 @@ function PaymentCell({ lead, stage, onDecide, children }) {
     <div className="stack" style={{ gap: 6 }}>
       <div><Badge tone={tone}>{label}</Badge></div>
       {amount && <div className="small nowrap">{money(amount)}</div>}
-      {shown != null && Number(shown) !== Number(amount) && <div className="small">⚠️ Screenshot reads {money(shown)}</div>}
+      {shown != null && Number(shown) !== Number(amount) && <div className="small">{amount ? '⚠️ ' : ''}Screenshot reads {money(shown)}</div>}
       {lead[`${stage}_reference`] && <div className="mono small">TID {lead[`${stage}_reference`]}</div>}
       {lead[`${stage}_note`] && <div className="small">⚠️ {lead[`${stage}_note`]}</div>}
       {canPay && (
@@ -100,7 +100,7 @@ function LotVideos() {
     try {
       const r = await uploadWholesaleVideo(file, setProgress);
       if (r.silent) toast('Lot video saved, but without sound: this browser could not keep it. For sound, upload it from Chrome on your phone.', 'err');
-      else toast('Lot video saved. The AI sends it to wholesale buyers.');
+      else toast('Lot video saved. Wholesale buyers get it once their token is received.');
       reload();
     } catch (e) {
       toast(e.message, 'err');
@@ -122,9 +122,9 @@ function LotVideos() {
   return (
     <div className="card stack" style={{ marginBottom: 16 }}>
       <h2>Lot videos</h2>
-      <p className="faint small">The AI sends the 3 newest videos to every wholesale buyer, then the token payment details. When the stock changes, delete the old video and upload a new one.</p>
+      <p className="faint small">The AI asks for the token first. When you press “Token received”, the buyer gets the 3 newest videos. When the stock changes, delete the old video and upload a new one.</p>
       <ErrorBox error={error} />
-      {data?.length === 0 && <div className="alert warn">No lot video yet. Until you upload one, the AI does not ask for the token and alerts you to send the video yourself.</div>}
+      {data?.length === 0 && <div className="alert warn">No lot video yet. The AI already asks buyers for the token, so upload one now. Without it you have to show the stock in the chat yourself.</div>}
       {data?.length > 0 && (
         <div className="media-grid">
           {data.map((v, i) => (
@@ -164,13 +164,18 @@ export default function Wholesale() {
     }
   };
   const [asking, setAsking] = useState(null);
+  const [amount, setAmount] = useState('');
+  const ask = (a) => { setAmount(String(a.lead[`${a.stage}_amount`] ?? a.lead[`${a.stage}_receipt`]?.amount ?? '')); setAsking(a); };
+  const needsAmount = asking?.stage === 'token' && asking.action === 'received';
   const [tracking, setTracking] = useState(null);
   const [busy, setBusy] = useState(false);
   const decide = async () => {
+    if (needsAmount && !(Number(amount) > 0)) { toast('Enter the token amount that arrived in the account.', 'err'); return; }
     setBusy(true);
     try {
-      const r = await api.post(`/wholesale-leads/${asking.lead.id}/payment`, { stage: asking.stage, action: asking.action });
-      toast(r.customer_told ? 'Saved. The customer was told.' : `Saved, but the customer was not told: ${r.reason}`, r.customer_told ? undefined : 'err');
+      const r = await api.post(`/wholesale-leads/${asking.lead.id}/payment`, { stage: asking.stage, action: asking.action, ...(needsAmount ? { amount: Number(amount) } : {}) });
+      if (r.customer_told && r.videos_sent === 0) toast('Saved and the customer was told, but no video was sent. Please show the stock in the chat.', 'err');
+      else toast(r.customer_told ? `Saved. The customer was told${r.videos_sent ? ' and got the stock videos' : ''}.` : `Saved, but the customer was not told: ${r.reason}`, r.customer_told ? undefined : 'err');
       reload();
     } catch (e) {
       toast(e.message, 'err');
@@ -181,7 +186,7 @@ export default function Wholesale() {
   };
   return (
     <>
-      <PageHead title="Wholesale leads" sub="Bulk buyers: lot video, then a refundable token, then TCS bilty. The rest is paid when the tracking ID is sent. Your team sets the rates." />
+      <PageHead title="Wholesale leads" sub="Bulk buyers: a refundable token, then the lot video, then TCS bilty. The rest is paid when the tracking ID is sent. Your team sets the rates." />
       <LotVideos />
       <div className="tabs">
         <button className={!status ? 'active' : ''} onClick={() => setStatus('')}>All</button>
@@ -200,11 +205,11 @@ export default function Wholesale() {
                   <td>{l.city || '—'}</td>
                   <td>{l.approx_quantity ?? '—'}</td>
                   <td className="small">{l.categories || '—'}</td>
-                  <td><PaymentCell lead={l} stage="token" onDecide={setAsking} /></td>
+                  <td><PaymentCell lead={l} stage="token" onDecide={ask} /></td>
                   <td>
                     {l.tracking_number && <div className="mono small">TCS {l.tracking_number}</div>}
                     {(l.token_status === 'received' || l.balance_status !== 'none') && (
-                      <PaymentCell lead={l} stage="balance" onDecide={setAsking}>
+                      <PaymentCell lead={l} stage="balance" onDecide={ask}>
                         {['none', 'requested'].includes(l.balance_status) && <button className="btn sm" onClick={() => setTracking(l)}>{l.tracking_number ? 'Send again' : 'Enter tracking ID'}</button>}
                       </PaymentCell>
                     )}
@@ -226,6 +231,11 @@ export default function Wholesale() {
         <ConfirmDialog title={DECISIONS[asking.stage][asking.action][0]} confirmLabel={DECISIONS[asking.stage][asking.action][0]} busy={busy} onConfirm={decide} onCancel={() => setAsking(null)}>
           <p>{who(asking.lead)}{asking.lead[`${asking.stage}_amount`] ? ` · ${money(asking.lead[`${asking.stage}_amount`])}` : ''}</p>
           <p>{DECISIONS[asking.stage][asking.action][1]}</p>
+          {needsAmount && (
+            <Field label="Token that arrived (PKR)" hint="The buyer chooses the amount, so enter what you see in the account.">
+              <input className="input" type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </Field>
+          )}
         </ConfirmDialog>
       )}
       {tracking && <TrackingDialog lead={tracking} onDone={() => { setTracking(null); reload(); }} onClose={() => setTracking(null)} />}
