@@ -43,6 +43,8 @@ export const DEFAULT_SETTINGS = {
     'Every pair is used and is sold in the condition described in our inventory (condition grade and notes). ' +
     'We sell single pairs to retail customers and bulk stock to wholesale buyers such as shops and resellers. ' +
     'Customers order on WhatsApp, and we deliver all over Pakistan by courier.',
+  // Given to customers who ask where the shop is or want to visit (empty = the team answers).
+  business_address: config.businessAddress,
   bundle_enabled: false,
   bundle_two_pairs_percent: 5,
   bundle_three_pairs_percent: 10,
@@ -72,7 +74,11 @@ export const DEFAULT_SETTINGS = {
   // Wholesale: what the lot contains (stated as fact for min to max pairs) and the refundable token payment.
   wholesale_lot_info:
     'The wholesale lot is a mixed lot of imported pre-loved shoes. It has every size from 37 to 49 and every type of shoe ' +
-    '(sneakers, running, casual, formal, boots, sandals and more).',
+    '(sneakers, running, casual, formal, boots, sandals and more). Quality: heavy A+ grade and A grade only, no B or C grade; ' +
+    'clean and wearable, no torn, damaged or expired pairs.',
+  // Price per pair of the lot (0 = the team gives the rate) and the advertised price it is compared with (0 = none).
+  wholesale_price: config.wholesalePrice,
+  wholesale_advertised_price: config.wholesaleAdvertisedPrice,
   wholesale_min_pairs: 50,
   wholesale_max_pairs: 500,
   // The buyer picks one of the two amounts (the same number twice = one fixed amount).
@@ -152,6 +158,8 @@ const ENUMS = {
 const NUMBER_RANGES = {
   wholesale_min_pairs: [1, 10000],
   wholesale_max_pairs: [1, 100000],
+  wholesale_price: [0, 1_000_000],
+  wholesale_advertised_price: [0, 1_000_000],
   wholesale_token_small: [100, 1_000_000],
   wholesale_token_large: [100, 1_000_000],
   ai_temperature: [0, 2],
@@ -171,11 +179,14 @@ const NUMBER_RANGES = {
 
 /** Settings that change what customers are asked to pay, or where. */
 export const PAYMENT_KEYS = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number',
-  'advance_delivery_charge', 'payment_instructions', 'wholesale_token_small', 'wholesale_token_large'];
+  'advance_delivery_charge', 'payment_instructions', 'wholesale_price', 'wholesale_advertised_price', 'wholesale_token_small', 'wholesale_token_large'];
 
 /** The token amounts a wholesale buyer can choose from, smallest first. */
 export const tokenChoices = (settings) =>
   [...new Set([settings.wholesale_token_small, settings.wholesale_token_large].map(Number))].sort((a, b) => a - b);
+
+/** What this many pairs of the lot cost, or null when the owner set no price. */
+export const lotTotal = (settings, pairs) => (settings.wholesale_price > 0 && pairs ? pairs * settings.wholesale_price : null);
 
 /** Which permission a settings key needs. */
 export function settingPermission(key) {
@@ -194,7 +205,7 @@ const TYPES = {
 /** Character limits for text settings; anything not listed allows DEFAULT_TEXT_MAX. */
 export const DEFAULT_TEXT_MAX = 4000;
 export const TEXT_MAX = {
-  ai_extra_instructions: 20000, payment_method_name: 40, payment_bank_name: 60, payment_account_title: 80,
+  ai_extra_instructions: 20000, business_address: 300, payment_method_name: 40, payment_bank_name: 60, payment_account_title: 80,
   payment_account_number: 34, payment_instructions: 1000, dispatch_whatsapp_number: 20, voice_name: 30, voice_tts_model: 60,
   voice_stt_model: 60,
 };

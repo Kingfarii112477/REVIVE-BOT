@@ -325,8 +325,8 @@ export async function setupApp({ extraEnv } = {}) {
     const api = async (method, path, body) => {
       const r = await fetch(`${base}${path}`, {
         method,
-        headers: { cookie, 'x-revive-admin': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
+        headers: { cookie, 'x-revive-admin': '1', ...(body && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}) },
+        body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       });
       const data = await r.json().catch(() => null);
       return { status: r.status, data };

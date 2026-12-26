@@ -7,7 +7,7 @@ import { Field, PageHead, Spinner, Switch } from '../components/ui.jsx';
 
 // Must match TEXT_MAX.ai_extra_instructions in server/src/services/settings.js.
 const EXTRA_MAX = 20000;
-const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'delivery_info', 'ai_extra_instructions',
+const KEYS = ['ai_enabled', 'ai_model', 'ai_temperature', 'business_info', 'business_address', 'delivery_info', 'ai_extra_instructions',
   'bundle_enabled', 'bundle_two_pairs_percent', 'bundle_three_pairs_percent', 'min_profit_margin_percent'];
 
 export default function AISettings() {
@@ -39,6 +39,9 @@ export default function AISettings() {
         <div className="card stack">
           <Field label="Business information" hint="What the AI knows about REVIVE PK.">
             <textarea className="textarea" rows={4} value={d.business_info} onChange={(e) => s.set('business_info', e.target.value)} />
+          </Field>
+          <Field label="Shop address" hint="The AI gives it to customers who ask where you are or want to visit. Leave empty to let your team answer.">
+            <input className="input" maxLength={300} value={d.business_address} onChange={(e) => s.set('business_address', e.target.value)} />
           </Field>
           <Field label="Delivery information" hint="Do not promise exact dates; describe how delivery works.">
             <textarea className="textarea" rows={3} value={d.delivery_info} onChange={(e) => s.set('delivery_info', e.target.value)} />

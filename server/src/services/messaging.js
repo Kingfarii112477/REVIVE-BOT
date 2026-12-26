@@ -60,7 +60,7 @@ export function isRetryableSendError(err) {
  * Never records a fake success: when the API is unavailable the message is stored as failed.
  */
 export async function sendToCustomer({
-  conversation, customer, sender, kind = 'text', text, imageUrl, videoUrl, buttons, template, audio, metadata = {}, retries = 0,
+  conversation, customer, sender, kind = 'text', text, imageUrl, imageMediaId, videoUrl, buttons, template, audio, metadata = {}, retries = 0,
 }) {
   // The reply leaves through the number the customer wrote to. A mix-up is a bug: stop before anything is sent.
   if (!customer.account_id || customer.account_id !== conversation.account_id || customer.id !== conversation.customer_id) {
@@ -79,13 +79,15 @@ export async function sendToCustomer({
       JSON.stringify({ ...metadata, ...(buttons ? { buttons } : {}), ...(audio ? { voice: audio.voice !== false, ...audio.meta } : {}) }),
     ],
   );
-  if (audio?.mediaId) await query('update messages set media_id = $2 where id = $1', [row.id, audio.mediaId]);
+  const mediaId = audio?.mediaId || imageMediaId;
+  if (mediaId) await query('update messages set media_id = $2 where id = $1', [row.id, mediaId]);
   try {
     const whatsapp = await whatsappFor(customer.account_id);
     let result;
     for (let attempt = 0; ; attempt++) {
       try {
-        if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
+        if (kind === 'image' && imageMediaId) result = await whatsapp.sendImageId(customer.wa_id, imageMediaId, text);
+        else if (kind === 'image') result = await whatsapp.sendImage(customer.wa_id, imageUrl, text);
         else if (kind === 'video') result = await whatsapp.sendVideo(customer.wa_id, videoUrl, text);
         else if (kind === 'buttons') result = await whatsapp.sendButtons(customer.wa_id, text, buttons);
         else if (kind === 'template') result = await whatsapp.sendTemplate(customer.wa_id, template.name, template.language, template.params, { headerImage: template.headerImage });

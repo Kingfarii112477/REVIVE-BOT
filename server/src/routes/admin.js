@@ -46,7 +46,7 @@ import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';
 import { paymentDetailsText } from '../services/orderMessages.js';
 import {
-  addWholesaleVideo, decideWholesalePayment, listWholesaleLeads, listWholesaleVideos, removeWholesaleVideo, sendTracking, updateWholesaleLead,
+  addWholesaleVideo, decideWholesalePayment, listWholesaleLeads, listWholesaleVideos, removeWholesaleVideo, sendSelectedVideo, sendTracking, updateWholesaleLead,
 } from '../services/wholesale.js';
 import { whatsappFor } from '../services/whatsapp.js';
 import { accountSql, canUseAccount, getAccount, isActive, listAccounts, publicAccount, requestAccounts } from '../services/accounts.js';
@@ -634,12 +634,25 @@ adminRouter.post('/wholesale-leads/:id/payment', requirePermission('approve_paym
   res.json(await decideWholesalePayment(id(req.params.id), stage, action, req.admin.email, amount));
 }));
 /** Booked with TCS: the customer gets the tracking ID and is asked for the remaining payment. */
-adminRouter.post('/wholesale-leads/:id/tracking', requirePermission('approve_payments'), asyncHandler(async (req, res) => {
+adminRouter.post('/wholesale-leads/:id/tracking', requirePermission('approve_payments'), upload.single('receipt'), asyncHandler(async (req, res) => {
   const body = z.object({
     tracking_number: z.string().trim().regex(/^[A-Za-z0-9-]{5,40}$/, 'Enter the TCS tracking ID (letters and digits only)'),
-    amount: z.coerce.number().positive('Enter the remaining amount').max(100_000_000),
+    total: z.coerce.number({ error: 'Enter the total price. If you see no field for it, reload the page.' }).positive('Enter the total price').max(100_000_000),
   }).parse(req.body);
-  res.json(await sendTracking(id(req.params.id), { trackingNumber: body.tracking_number, amount: body.amount }, req.admin.email));
+  if (req.file && !/^image\/(jpeg|png)$/.test(req.file.mimetype)) throw new HttpError(400, 'The receipt must be a JPEG or PNG photo');
+  if (req.file && req.file.size > 5 * 1024 * 1024) throw new HttpError(400, 'The receipt photo is larger than 5 MB');
+  const receipt = req.file ? { buffer: req.file.buffer, mimeType: req.file.mimetype } : null;
+  res.json(await sendTracking(id(req.params.id), { trackingNumber: body.tracking_number, total: body.total, receipt }, req.admin.email));
+}));
+/** The video of the pairs the team selected for this buyer: uploaded and recorded first, then sent once WhatsApp can fetch it. */
+adminRouter.post('/wholesale-leads/:id/videos/sign', requirePermission('customers'), asyncHandler(async (_req, res) => res.json(signVideo())));
+adminRouter.post('/wholesale-leads/:id/videos', requirePermission('customers'), asyncHandler(async (req, res) => {
+  const leadId = id(req.params.id);
+  if (!(await one('select 1 from wholesale_leads where id = $1', [leadId]))) throw new HttpError(404, 'Lead not found');
+  res.status(201).json(await addWholesaleVideo(uploadedVideo(req.body), leadId));
+}));
+adminRouter.post('/wholesale-leads/:id/videos/:videoId/send', requirePermission('customers'), asyncHandler(async (req, res) => {
+  res.json(await sendSelectedVideo(id(req.params.id), id(req.params.videoId)));
 }));
 // Videos of the wholesale lot. The AI sends the newest ones to wholesale buyers.
 adminRouter.get('/wholesale-videos', requirePermission('customers'), asyncHandler(async (_req, res) => res.json(await listWholesaleVideos())));

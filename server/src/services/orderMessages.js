@@ -246,50 +246,82 @@ export function statusUpdateText(order, lang) {
   return fn ? fn(order) : null;
 }
 
-const choice = (amounts, or) => amounts.map((a) => `*${pkr(a)}*`).join(` ${or} `);
 
 const W = {
   en: {
-    lot: '🎥 REVIVE PK wholesale lot',
-    title: '📦 *Wholesale order: how it works*',
-    steps: (a) => `1️⃣ Send the token money: ${choice(a, 'or')}${a.length > 1 ? ', whichever you prefer' : ''}.\n2️⃣ Once the token is received, we show you the stock.\n3️⃣ If you like it, we book it with TCS (bilty). The remaining payment is due in full as soon as you get the tracking ID.\n↩️ If you do not like it, your token money is refunded in full.`,
+    lot: '🎥 A general video of our wholesale lot. You get a separate video of the pairs selected for you.',
+    how: ({ pairs, price, total, amounts }) => `Our wholesale process is simple and transparent. ❤️
+${total ? `\n📦 *${pairs} pairs × ${pkr(price)} = ${pkr(total)}*\n` : ''}
+1️⃣ *Token:* send a token of your choice, ${amounts.map((a) => `*${pkr(a)}*`).join(', ')} or another amount we agree on.
+2️⃣ *Selection:* once the token is received, our team selects ${pairs} pairs from the lot for you.
+3️⃣ *Video:* we send you a detailed video of exactly those pairs, so you can check the quality yourself.
+4️⃣ *Approval:* no lot is final without your approval. If you do not like it, your token is *refunded in full*.
+5️⃣ *Bilty:* after your approval we pack the pairs and book the bilty with TCS. You get the receipt and the tracking ID here.
+6️⃣ *Remaining payment:* due once you have the bilty details. Your token is deducted from it.
+
+We do not just want to sell shoes, we want a long-term business relationship with you.
+*REVIVE PK – Quality You Can Trust!* ♻️`,
     pay: (m) => `💳 *${m} details for the token*`,
     after: 'After paying, please send the screenshot and the transaction ID (TID) here.',
     proof: '✅ Thank you, the payment screenshot is received. Our team will check the account and reply here.',
     reference: (r) => `✅ Transaction ID ${r} is noted for your payment. Our team will check the account and reply here.`,
-    received: (a) => `✅ Your ${pkr(a)} token is received. We are now sending you the video of the stock here.\n\nIf you like it, tell us here and we will book it with TCS. The remaining payment is due when you get the tracking ID. If you do not like it, the full token is refunded.`,
+    received: (a, pairs) => `✅ Your ${pkr(a)} token is received.\n\nOur team now selects ${pairs ? `${pairs} pairs` : 'the pairs'} for you and sends a detailed video of them here. The lot is only final when you approve it. If you do not like it, the full token is refunded.`,
+    selected: '🎥 This is the stock selected for you. Please check it carefully.\n\nIf you like it, tell us here and we will pack it and book the bilty. If not, your full token is refunded.',
+    receipt: '🧾 Your bilty receipt',
     shipped: (n) => `🚚 Your stock is booked with TCS.\nTracking ID: *${n}*`,
-    balance: (a) => `Please send the remaining payment of *${pkr(a)}* now to:`,
+    balance: ({ total, token, amount }) => `Total: ${pkr(total)}\nToken already paid: − ${pkr(token)}\n*Remaining payment: ${pkr(amount)}*\n\nPlease send the remaining payment now to:`,
     paid: (a) => `✅ Your payment of ${pkr(a)} is received. Thank you for your wholesale order.`,
     refunded: (a) => `↩️ Your ${pkr(a)} token has been returned. You are welcome any time.`,
     rejected: 'We could not find your payment in the account. Please check it and send the screenshot and transaction ID (TID) again.',
   },
   roman_urdu: {
-    lot: '🎥 REVIVE PK wholesale lot',
-    title: '📦 *Wholesale order ka tareeqa*',
-    steps: (a) => `1️⃣ Token money bhej dein: ${choice(a, 'ya')}${a.length > 1 ? ', jo aap ki marzi' : ''}.\n2️⃣ Token milte hi stock aap ko dikhaya jayega.\n3️⃣ Pasand aaye to TCS se bilty kara di jayegi. Tracking ID milte hi baqi poori payment karni hogi.\n↩️ Pasand na aaye to token money poori refund kar di jayegi.`,
+    lot: '🎥 Hamare wholesale lot ki general video. Aap ke liye select kiye gaye pairs ki video alag se bheji jayegi.',
+    how: ({ pairs, price, total, amounts }) => `Sir, hamari wholesale dealing ka process bohat simple aur transparent hai. ❤️
+${total ? `\n📦 *${pairs} pairs × ${pkr(price)} = ${pkr(total)}*\n` : ''}
+1️⃣ *Token:* apni marzi se token bhej dein, chahe ${amounts.map((a) => `*${pkr(a)}*`).join(' ho, ')} ho ya koi aur raqam jo aapas mein tay ho.
+2️⃣ *Selection:* token milte hi hamari team aap ke liye lot mein se ${pairs} pairs select karegi.
+3️⃣ *Video:* un hi selected shoes ki detailed video aap ko yahin bhejenge, taake aap quality khud check kar lein.
+4️⃣ *Approval:* aap ki approval ke baghair lot final nahi hota. Pasand na aaye to token *poora refund*.
+5️⃣ *Bilty:* approval ke baad packing aur TCS se bilty. Receipt aur tracking ID aap ko yahin mil jayegi.
+6️⃣ *Baqi payment:* bilty ki details milne ke baad. Token is mein se minus hoga.
+
+Hamari koshish sirf shoes sell karna nahi, balkay aap ke saath long-term business relationship banana hai.
+*REVIVE PK – Quality You Can Trust!* ♻️`,
     pay: (m) => `💳 *Token ke liye ${m} details*`,
     after: 'Payment ke baad screenshot aur transaction ID (TID) yahan bhej dein.',
     proof: '✅ Shukriya, payment ka screenshot mil gaya. Team account check kar ke yahin batayegi.',
     reference: (r) => `✅ Transaction ID ${r} note kar li hai. Team account check kar ke yahin batayegi.`,
-    received: (a) => `✅ Aap ka ${pkr(a)} token mil gaya hai. Stock ki video ab yahin bheji ja rahi hai.\n\nPasand aaye to yahin bata dein, hum TCS se bilty kara denge. Baqi payment tracking ID milte hi karni hogi. Pasand na aaye to token poora refund.`,
+    received: (a, pairs) => `✅ Aap ka ${pkr(a)} token mil gaya hai.\n\nAb hamari team aap ke liye ${pairs ? `${pairs} pairs` : 'pairs'} select kar ke un ki detailed video yahin bhejegi. Lot aap ki approval ke baad hi final hoga. Pasand na aaye to token poora refund.`,
+    selected: '🎥 Yeh aap ke liye select kiya gaya stock hai. Tasalli se dekh lein.\n\nPasand aaye to yahin bata dein, hum packing aur bilty kara denge. Pasand na aaye to token poora refund.',
+    receipt: '🧾 Aap ki bilty ki receipt',
     shipped: (n) => `🚚 Aap ka maal TCS se book ho gaya hai.\nTracking ID: *${n}*`,
-    balance: (a) => `Baraye meherbani baqi *${pkr(a)}* ki poori payment abhi is account mein bhej dein:`,
+    balance: ({ total, token, amount }) => `Total: ${pkr(total)}\nToken jo mil chuka hai: − ${pkr(token)}\n*Baqi payment: ${pkr(amount)}*\n\nBaraye meherbani baqi poori payment abhi is account mein bhej dein:`,
     paid: (a) => `✅ Aap ki ${pkr(a)} ki payment mil gayi hai. Wholesale order ka shukriya.`,
     refunded: (a) => `↩️ Aap ka ${pkr(a)} token wapas bhej diya gaya hai. Jab chahein dobara rabta karein.`,
     rejected: 'Aap ki payment account mein nahi mili. Baraye meherbani check kar ke screenshot aur transaction ID (TID) dobara bhej dein.',
   },
   ur: {
-    lot: '🎥 REVIVE PK ہول سیل لاٹ',
-    title: '📦 *ہول سیل آرڈر کا طریقہ*',
-    steps: (a) => `1️⃣ ٹوکن منی بھیج دیں: ${choice(a, 'یا')}${a.length > 1 ? '، جو آپ کی مرضی' : ''}۔\n2️⃣ ٹوکن ملتے ہی اسٹاک آپ کو دکھایا جائے گا۔\n3️⃣ پسند آئے تو TCS سے بلٹی کرا دی جائے گی۔ ٹریکنگ آئی ڈی ملتے ہی باقی پوری ادائیگی کرنی ہوگی۔\n↩️ پسند نہ آئے تو ٹوکن منی پوری واپس کر دی جائے گی۔`,
+    lot: '🎥 ہمارے ہول سیل لاٹ کی عمومی ویڈیو۔ آپ کے لیے منتخب کیے گئے جوڑوں کی ویڈیو الگ سے بھیجی جائے گی۔',
+    how: ({ pairs, price, total, amounts }) => `سر، ہماری ہول سیل ڈیلنگ کا طریقہ بہت آسان اور شفاف ہے۔ ❤️
+${total ? `\n📦 *${pairs} جوڑے × ${pkr(price)} = ${pkr(total)}*\n` : ''}
+1️⃣ *ٹوکن:* اپنی مرضی سے ٹوکن بھیج دیں، چاہے ${amounts.map((a) => `*${pkr(a)}*`).join(' ہو، ')} ہو یا کوئی اور رقم جو آپس میں طے ہو۔
+2️⃣ *سلیکشن:* ٹوکن ملتے ہی ہماری ٹیم آپ کے لیے لاٹ میں سے ${pairs} جوڑے منتخب کرے گی۔
+3️⃣ *ویڈیو:* انہی منتخب جوتوں کی تفصیلی ویڈیو آپ کو یہیں بھیجیں گے، تاکہ آپ کوالٹی خود چیک کر لیں۔
+4️⃣ *منظوری:* آپ کی منظوری کے بغیر لاٹ فائنل نہیں ہوتا۔ پسند نہ آئے تو ٹوکن *پورا واپس*۔
+5️⃣ *بلٹی:* منظوری کے بعد پیکنگ اور TCS سے بلٹی۔ رسید اور ٹریکنگ آئی ڈی آپ کو یہیں مل جائے گی۔
+6️⃣ *باقی ادائیگی:* بلٹی کی تفصیل ملنے کے بعد۔ ٹوکن اس میں سے منہا ہوگا۔
+
+ہماری کوشش صرف جوتے بیچنا نہیں، بلکہ آپ کے ساتھ طویل مدتی کاروباری تعلق بنانا ہے۔
+*REVIVE PK – Quality You Can Trust!* ♻️`,
     pay: (m) => `💳 *ٹوکن کے لیے ${m} کی تفصیل*`,
     after: 'ادائیگی کے بعد اسکرین شاٹ اور ٹرانزیکشن آئی ڈی (TID) یہاں بھیج دیں۔',
     proof: '✅ شکریہ، ادائیگی کا اسکرین شاٹ مل گیا۔ ٹیم اکاؤنٹ چیک کر کے یہیں بتائے گی۔',
     reference: (r) => `✅ ٹرانزیکشن آئی ڈی ${r} نوٹ کر لی ہے۔ ٹیم اکاؤنٹ چیک کر کے یہیں بتائے گی۔`,
-    received: (a) => `✅ آپ کا ${pkr(a)} ٹوکن مل گیا ہے۔ اسٹاک کی ویڈیو اب یہیں بھیجی جا رہی ہے۔\n\nپسند آئے تو یہیں بتا دیں، ہم TCS سے بلٹی کرا دیں گے۔ باقی ادائیگی ٹریکنگ آئی ڈی ملتے ہی کرنی ہوگی۔ پسند نہ آئے تو ٹوکن پورا واپس۔`,
+    received: (a, pairs) => `✅ آپ کا ${pkr(a)} ٹوکن مل گیا ہے۔\n\nاب ہماری ٹیم آپ کے لیے ${pairs ? `${pairs} جوڑے` : 'جوڑے'} منتخب کر کے ان کی تفصیلی ویڈیو یہیں بھیجے گی۔ لاٹ آپ کی منظوری کے بعد ہی فائنل ہوگا۔ پسند نہ آئے تو ٹوکن پورا واپس۔`,
+    selected: '🎥 یہ آپ کے لیے منتخب کیا گیا اسٹاک ہے۔ تسلی سے دیکھ لیں۔\n\nپسند آئے تو یہیں بتا دیں، ہم پیکنگ اور بلٹی کرا دیں گے۔ پسند نہ آئے تو ٹوکن پورا واپس۔',
+    receipt: '🧾 آپ کی بلٹی کی رسید',
     shipped: (n) => `🚚 آپ کا مال TCS سے بک ہو گیا ہے۔\nٹریکنگ آئی ڈی: *${n}*`,
-    balance: (a) => `براہ کرم باقی *${pkr(a)}* کی پوری ادائیگی ابھی اس اکاؤنٹ میں بھیج دیں:`,
+    balance: ({ total, token, amount }) => `کل رقم: ${pkr(total)}\nٹوکن جو مل چکا ہے: − ${pkr(token)}\n*باقی ادائیگی: ${pkr(amount)}*\n\nبراہ کرم باقی پوری ادائیگی ابھی اس اکاؤنٹ میں بھیج دیں:`,
     paid: (a) => `✅ آپ کی ${pkr(a)} کی ادائیگی مل گئی ہے۔ ہول سیل آرڈر کا شکریہ۔`,
     refunded: (a) => `↩️ آپ کا ${pkr(a)} ٹوکن واپس بھیج دیا گیا ہے۔ جب چاہیں دوبارہ رابطہ کریں۔`,
     rejected: 'آپ کی ادائیگی اکاؤنٹ میں نہیں ملی۔ براہ کرم چیک کر کے اسکرین شاٹ اور ٹرانزیکشن آئی ڈی (TID) دوبارہ بھیج دیں۔',
@@ -304,16 +336,16 @@ const accountLines = (account, L) => [
 ];
 const lines = (list) => list.filter((x) => x !== null).join('\n');
 
-/** How a wholesale order works, with the account for the refundable token (amounts: what the buyer can choose from). */
-export function wholesaleTokenText(amounts, account, lang) {
+/** The account for the refundable token. The steps themselves are the message before it (`how`). */
+export function wholesaleTokenText(account, lang) {
   const w = wholesaleMessages(lang);
   const L = t(lang);
-  return lines([w.title, '', w.steps(amounts), '', w.pay(account.method), ...accountLines(account, L), '', w.after, '', L.noPin]);
+  return lines([w.pay(account.method), ...accountLines(account, L), '', w.after, '', L.noPin]);
 }
 
 /** The stock is booked with TCS: tracking ID and the remaining payment, due now. */
-export function wholesaleBalanceText({ tracking, amount }, account, lang) {
+export function wholesaleBalanceText({ tracking, total, token, amount }, account, lang) {
   const w = wholesaleMessages(lang);
   const L = t(lang);
-  return lines([w.shipped(tracking), '', w.balance(amount), `💳 ${account.method}`, ...accountLines(account, L), '', w.after, '', L.noPin]);
+  return lines([w.shipped(tracking), '', w.balance({ total, token, amount }), `💳 ${account.method}`, ...accountLines(account, L), '', w.after, '', L.noPin]);
 }

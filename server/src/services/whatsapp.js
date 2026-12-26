@@ -80,6 +80,10 @@ export function clientFor(account) {
     sendImage(to, link, caption) {
       return sendMessage({ to, type: 'image', image: { link, ...(caption ? { caption: caption.slice(0, 1024) } : {}) } });
     },
+    /** An image uploaded with uploadMedia, so that it needs no public link. */
+    sendImageId(to, mediaId, caption) {
+      return sendMessage({ to, type: 'image', image: { id: mediaId, ...(caption ? { caption: caption.slice(0, 1024) } : {}) } });
+    },
     /** MP4 (H.264 + AAC), max 16 MB, by public https link. */
     sendVideo(to, link, caption) {
       return sendMessage({ to, type: 'video', video: { link, ...(caption ? { caption: caption.slice(0, 1024) } : {}) } });

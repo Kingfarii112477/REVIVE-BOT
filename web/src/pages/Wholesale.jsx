@@ -4,7 +4,7 @@ import { api } from '../lib/api.js';
 import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { useCan } from '../lib/admin.js';
-import { duration, fileSize, uploadWholesaleVideo, VIDEO_STAGES } from '../lib/media.js';
+import { compressImage, duration, fileSize, uploadSelectedVideo, uploadWholesaleVideo, VIDEO_STAGES } from '../lib/media.js';
 import { dateTime, phone } from '../lib/format.js';
 import { Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, PageHead, Progress, Spinner, useToast } from '../components/ui.jsx';
 
@@ -16,7 +16,7 @@ const TOKEN = {
 };
 const DECISIONS = {
   token: {
-    received: ['Token received', 'Have you seen this payment in the real account? The customer is told that the token has arrived and gets the stock videos right away.'],
+    received: ['Token received', 'Have you seen this payment in the real account? The customer is told that the token has arrived and that your team now selects the pairs and sends their video.'],
     rejected: ['Not found', 'The customer is asked to check the payment and send the screenshot and transaction ID again.'],
     refunded: ['Token returned', 'Have you sent the money back? The customer is told that the token was returned, and the lead is closed.'],
   },
@@ -55,16 +55,93 @@ function PaymentCell({ lead, stage, onDecide, children }) {
   );
 }
 
+const VIDEO_INPUT = 'video/*,.mp4,.mov,.webm,.3gp,.m4v,.avi,.mkv';
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** After the token: upload the video of the pairs selected for this buyer and send it to the chat. */
+function StockVideoDialog({ lead, onChange, onClose }) {
+  const toast = useToast();
+  const [progress, setProgress] = useState(null);
+  const [sending, setSending] = useState(null);
+  const busy = progress !== null || sending !== null;
+  const send = async (video) => {
+    setSending(video.id);
+    try {
+      // A new video is first converted for WhatsApp, which can take a few minutes.
+      for (let i = 0; i < 30; i++) {
+        const r = await api.post(`/wholesale-leads/${lead.id}/videos/${video.id}/send`);
+        if (r.ready) { toast('Video sent to the customer.'); return; }
+        await wait(6000);
+      }
+      toast('The video is still being prepared for WhatsApp. Press “Send” again in a few minutes.', 'err');
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setSending(null);
+      onChange();
+    }
+  };
+  const upload = async (file) => {
+    if (!file) return;
+    setProgress({ stage: 'upload', value: 0 });
+    let video = null;
+    try {
+      video = await uploadSelectedVideo(lead.id, file, setProgress);
+      if (video.silent) toast('This browser could not keep the sound of the video. For sound, upload it from Chrome on your phone.', 'err');
+      onChange();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setProgress(null);
+    }
+    if (video) await send(video);
+  };
+  return (
+    <Modal title={`Stock video: ${who(lead)}`} onClose={busy ? () => toast('Please wait until the video is sent.', 'err') : onClose}
+      footer={<button className="btn" onClick={onClose} disabled={busy}>Close</button>}>
+      <div className="stack">
+        <p>Film the {lead.approx_quantity ? `${lead.approx_quantity} pairs` : 'pairs'} you selected for this customer. The customer is asked to approve exactly this stock.</p>
+        {lead.videos.map((v, i) => (
+          <div key={v.id} className="spread">
+            <a href={v.original_url || v.url} target="_blank" rel="noreferrer">Video {i + 1}{v.duration_sec ? ` (${duration(v.duration_sec)})` : ''}</a>
+            <span className="row">
+              <Badge tone={v.sent_at ? 'good' : 'warn'}>{v.sent_at ? 'Sent' : 'Not sent'}</Badge>
+              <button className="btn sm" disabled={busy} onClick={() => send(v)}>{v.sent_at ? 'Send again' : 'Send'}</button>
+            </span>
+          </div>
+        ))}
+        {progress !== null && <Progress value={progress.value} label={VIDEO_STAGES[progress.stage]} />}
+        {sending !== null && <div className="alert info">Preparing the video for WhatsApp and sending it. Keep this page open, it can take a few minutes.</div>}
+        {!busy && (
+          <div><label className="btn primary">🎥 Choose video and send
+            <input type="file" accept={VIDEO_INPUT} hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
+          </label></div>
+        )}
+        <p className="faint small">Up to 1 GB. The customer gets the first 90 seconds of each video, so send two or three videos for many pairs.</p>
+      </div>
+    </Modal>
+  );
+}
+
 function TrackingDialog({ lead, onDone, onClose }) {
   const toast = useToast();
+  const token = Number(lead.token_amount || 0);
   const [tracking, setTracking] = useState(lead.tracking_number || '');
-  const [amount, setAmount] = useState(lead.balance_amount ? String(Number(lead.balance_amount)) : '');
+  const [total, setTotal] = useState(String(lead.balance_amount ? Number(lead.balance_amount) + token : lead.suggested_total ?? ''));
+  const [receipt, setReceipt] = useState(null);
   const [busy, setBusy] = useState(false);
+  const rest = Number(total) - token;
   const send = async () => {
     setBusy(true);
     try {
-      const r = await api.post(`/wholesale-leads/${lead.id}/tracking`, { tracking_number: tracking, amount });
-      toast(r.customer_told ? 'Tracking ID and payment request sent.' : `Saved, but the customer was not told: ${r.reason}`, r.customer_told ? undefined : 'err');
+      const form = new FormData();
+      form.append('tracking_number', tracking);
+      form.append('total', total);
+      if (receipt) form.append('receipt', await compressImage(receipt));
+      const r = await api.upload(`/wholesale-leads/${lead.id}/tracking`, form);
+      if (!r.customer_told) toast(`Saved, but the customer was not told: ${r.reason}`, 'err');
+      else if (r.receipt_sent === false) toast('Tracking ID and payment request sent, but the receipt photo could not be sent. Please send it in the chat.', 'err');
+      else toast(`${r.receipt_sent ? 'Receipt, tracking ID' : 'Tracking ID'} and payment request sent.`);
       onDone();
     } catch (e) {
       toast(e.message, 'err');
@@ -72,17 +149,21 @@ function TrackingDialog({ lead, onDone, onClose }) {
     }
   };
   return (
-    <Modal title={`TCS tracking ID: ${who(lead)}`} onClose={onClose}
+    <Modal title={`TCS bilty: ${who(lead)}`} onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className="btn primary" disabled={busy || tracking.trim().length < 5 || !(Number(amount) > 0)} onClick={send}>{busy ? 'Sending…' : 'Send to customer'}</button>
+        <button className="btn primary" disabled={busy || tracking.trim().length < 5 || !(rest > 0)} onClick={send}>{busy ? 'Sending…' : 'Send to customer'}</button>
       </>}>
       <div className="stack">
-        <p>The customer gets the tracking ID and is asked to pay the remaining amount in full right away.</p>
-        <Field label="TCS tracking ID"><input className="input mono" value={tracking} onChange={(e) => setTracking(e.target.value)} /></Field>
-        <Field label="Remaining amount (PKR)" hint={lead.token_amount ? `What is still to be paid. The customer already paid a ${money(lead.token_amount)} token.` : undefined}>
-          <input className="input" type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <p>The customer gets the receipt and the tracking ID, and is asked to pay the remaining amount in full right away.</p>
+        <Field label="Photo of the bilty receipt" hint="Sent to the customer only, without a public link.">
+          <input className="input" type="file" accept="image/*" onChange={(e) => setReceipt(e.target.files[0] || null)} />
         </Field>
+        <Field label="TCS tracking ID"><input className="input mono" value={tracking} onChange={(e) => setTracking(e.target.value)} /></Field>
+        <Field label="Total price of the lot (PKR)" hint={lead.suggested_total ? `${lead.approx_quantity} pairs at the wholesale price = ${money(lead.suggested_total)}. Change it if the number of pairs changed.` : 'The full price, before the token is deducted.'}>
+          <input className="input" type="number" min="1" value={total} onChange={(e) => setTotal(e.target.value)} />
+        </Field>
+        {rest > 0 && <div className="alert info">Token already paid: − {money(token)}<br /><strong>The customer is asked for {money(rest)}</strong></div>}
       </div>
     </Modal>
   );
@@ -100,7 +181,7 @@ function LotVideos() {
     try {
       const r = await uploadWholesaleVideo(file, setProgress);
       if (r.silent) toast('Lot video saved, but without sound: this browser could not keep it. For sound, upload it from Chrome on your phone.', 'err');
-      else toast('Lot video saved. Wholesale buyers get it once their token is received.');
+      else toast('Lot video saved. Wholesale buyers get it as a general look at the lot once their token is received.');
       reload();
     } catch (e) {
       toast(e.message, 'err');
@@ -121,10 +202,9 @@ function LotVideos() {
   };
   return (
     <div className="card stack" style={{ marginBottom: 16 }}>
-      <h2>Lot videos</h2>
-      <p className="faint small">The AI asks for the token first. When you press “Token received”, the buyer gets the 3 newest videos. When the stock changes, delete the old video and upload a new one.</p>
+      <h2>General lot videos</h2>
+      <p className="faint small">Optional. When you press “Token received”, the buyer gets the 3 newest of these as a general look at the lot. The video of the pairs you select for a buyer is sent from the buyer's row below.</p>
       <ErrorBox error={error} />
-      {data?.length === 0 && <div className="alert warn">No lot video yet. The AI already asks buyers for the token, so upload one now. Without it you have to show the stock in the chat yourself.</div>}
       {data?.length > 0 && (
         <div className="media-grid">
           {data.map((v, i) => (
@@ -140,7 +220,7 @@ function LotVideos() {
       )}
       {canEdit && (progress !== null ? <Progress value={progress.value} label={VIDEO_STAGES[progress.stage]} /> : (
         <div><label className="btn">🎥 Upload lot video
-          <input type="file" accept="video/*,.mp4,.mov,.webm,.3gp,.m4v,.avi,.mkv" hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
+          <input type="file" accept={VIDEO_INPUT} hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
         </label></div>
       ))}
       <p className="faint small">Up to 1 GB each. On WhatsApp the buyer gets the first 90 seconds, so show the best pairs first. A video over 100 MB is cut to those 90 seconds and made smaller on your phone before the upload.</p>
@@ -168,14 +248,14 @@ export default function Wholesale() {
   const ask = (a) => { setAmount(String(a.lead[`${a.stage}_amount`] ?? a.lead[`${a.stage}_receipt`]?.amount ?? '')); setAsking(a); };
   const needsAmount = asking?.stage === 'token' && asking.action === 'received';
   const [tracking, setTracking] = useState(null);
+  const [filming, setFilming] = useState(null);
   const [busy, setBusy] = useState(false);
   const decide = async () => {
     if (needsAmount && !(Number(amount) > 0)) { toast('Enter the token amount that arrived in the account.', 'err'); return; }
     setBusy(true);
     try {
       const r = await api.post(`/wholesale-leads/${asking.lead.id}/payment`, { stage: asking.stage, action: asking.action, ...(needsAmount ? { amount: Number(amount) } : {}) });
-      if (r.customer_told && r.videos_sent === 0) toast('Saved and the customer was told, but no video was sent. Please show the stock in the chat.', 'err');
-      else toast(r.customer_told ? `Saved. The customer was told${r.videos_sent ? ' and got the stock videos' : ''}.` : `Saved, but the customer was not told: ${r.reason}`, r.customer_told ? undefined : 'err');
+      toast(r.customer_told ? `Saved. The customer was told.${needsAmount ? ' Now select the pairs and send their video.' : ''}` : `Saved, but the customer was not told: ${r.reason}`, r.customer_told ? undefined : 'err');
       reload();
     } catch (e) {
       toast(e.message, 'err');
@@ -186,7 +266,7 @@ export default function Wholesale() {
   };
   return (
     <>
-      <PageHead title="Wholesale leads" sub="Bulk buyers: a refundable token, then the lot video, then TCS bilty. The rest is paid when the tracking ID is sent. Your team sets the rates." />
+      <PageHead title="Wholesale leads" sub="Bulk buyers: refundable token, video of the pairs you select, approval, TCS bilty, remaining payment." />
       <LotVideos />
       <div className="tabs">
         <button className={!status ? 'active' : ''} onClick={() => setStatus('')}>All</button>
@@ -196,7 +276,7 @@ export default function Wholesale() {
       <div className="card pad0">
         {!data ? <Spinner /> : data.length === 0 ? <Empty icon="📦">No wholesale leads yet.</Empty> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Business</th><th>Contact</th><th>City</th><th>Qty</th><th>Categories</th><th>Token</th><th>TCS and remaining payment</th><th>Status</th><th>Notes</th><th /></tr></thead>
+            <thead><tr><th>Business</th><th>Contact</th><th>City</th><th>Qty</th><th>Categories</th><th>Token</th><th>Bilty and remaining payment</th><th>Status</th><th>Notes</th><th /></tr></thead>
             <tbody>
               {data.map((l) => (
                 <tr key={l.id}>
@@ -205,12 +285,16 @@ export default function Wholesale() {
                   <td>{l.city || '—'}</td>
                   <td>{l.approx_quantity ?? '—'}</td>
                   <td className="small">{l.categories || '—'}</td>
-                  <td><PaymentCell lead={l} stage="token" onDecide={ask} /></td>
+                  <td>
+                    <PaymentCell lead={l} stage="token" onDecide={ask}>
+                      {l.token_status === 'received' && l.balance_status === 'none' && <button className={`btn sm ${l.videos_sent_at ? '' : 'primary'}`} onClick={() => setFilming(l.id)}>🎥 {l.videos_sent_at ? 'Stock video sent' : 'Send stock video'}</button>}
+                    </PaymentCell>
+                  </td>
                   <td>
                     {l.tracking_number && <div className="mono small">TCS {l.tracking_number}</div>}
                     {(l.token_status === 'received' || l.balance_status !== 'none') && (
                       <PaymentCell lead={l} stage="balance" onDecide={ask}>
-                        {['none', 'requested'].includes(l.balance_status) && <button className="btn sm" onClick={() => setTracking(l)}>{l.tracking_number ? 'Send again' : 'Enter tracking ID'}</button>}
+                        {['none', 'requested'].includes(l.balance_status) && <button className="btn sm" onClick={() => setTracking(l)}>{l.tracking_number ? 'Send again' : 'Enter bilty details'}</button>}
                       </PaymentCell>
                     )}
                   </td>
@@ -238,6 +322,7 @@ export default function Wholesale() {
           )}
         </ConfirmDialog>
       )}
+      {filming && data?.some((l) => l.id === filming) && <StockVideoDialog lead={data.find((l) => l.id === filming)} onChange={reload} onClose={() => setFilming(null)} />}
       {tracking && <TrackingDialog lead={tracking} onDone={() => { setTracking(null); reload(); }} onClose={() => setTracking(null)} />}
     </>
   );

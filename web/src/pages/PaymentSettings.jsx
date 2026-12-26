@@ -5,11 +5,11 @@ import { useCan } from '../lib/admin.js';
 import { dateTime } from '../lib/format.js';
 import { ErrorBox, Field, Modal, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
 
-const PAYMENT = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number', 'advance_delivery_charge', 'wholesale_token_small', 'wholesale_token_large', 'payment_instructions'];
+const PAYMENT = ['payment_method_name', 'payment_bank_name', 'payment_account_title', 'payment_account_number', 'advance_delivery_charge', 'wholesale_price', 'wholesale_advertised_price', 'wholesale_token_small', 'wholesale_token_large', 'payment_instructions'];
 const ORDER = ['dispatch_whatsapp_number', 'order_abandon_days', 'payment_proof_retention_days', 'photo_max_per_product'];
 const LABELS = {
   payment_method_name: 'Payment method', payment_bank_name: 'Bank', payment_account_title: 'Account title', payment_account_number: 'Account number',
-  advance_delivery_charge: 'Advance delivery charge', wholesale_token_amount: 'Wholesale token', wholesale_token_small: 'Wholesale token (smaller)', wholesale_token_large: 'Wholesale token (larger)', payment_instructions: 'Extra instructions',
+  advance_delivery_charge: 'Advance delivery charge', wholesale_token_amount: 'Wholesale token', wholesale_price: 'Wholesale price per pair', wholesale_advertised_price: 'Advertised price per pair', wholesale_token_small: 'Wholesale token (smaller)', wholesale_token_large: 'Wholesale token (larger)', payment_instructions: 'Extra instructions',
 };
 
 export default function PaymentSettings() {
@@ -76,10 +76,16 @@ export default function PaymentSettings() {
             <Field label="Advance delivery charge (PKR)" hint="Paid in advance for every order. The product price is paid in cash on delivery.">
               <input className="input" disabled={ro} type="number" min="0" max="10000" value={d.advance_delivery_charge} onChange={(e) => set('advance_delivery_charge', e.target.value === '' ? '' : Number(e.target.value))} />
             </Field>
-            <Field label="Wholesale token: smaller amount (PKR)" hint="Refundable. The first step for a wholesale buyer, who chooses one of the two amounts.">
+            <Field label="Wholesale price per pair (PKR)" hint="The AI tells wholesale buyers this price. 0 = your team gives the rate.">
+              <input className="input" disabled={ro} type="number" min="0" value={d.wholesale_price} onChange={(e) => set('wholesale_price', e.target.value === '' ? '' : Number(e.target.value))} />
+            </Field>
+            <Field label="Advertised price per pair (PKR)" hint="Mentioned next to the wholesale price. It must be a price you really advertised. 0 = not mentioned.">
+              <input className="input" disabled={ro} type="number" min="0" value={d.wholesale_advertised_price} onChange={(e) => set('wholesale_advertised_price', e.target.value === '' ? '' : Number(e.target.value))} />
+            </Field>
+            <Field label="Wholesale token: smaller amount (PKR)" hint="Refundable. The first step for a wholesale buyer, who chooses one of the two amounts or agrees another one with you.">
               <input className="input" disabled={ro} type="number" min="100" value={d.wholesale_token_small} onChange={(e) => set('wholesale_token_small', e.target.value === '' ? '' : Number(e.target.value))} />
             </Field>
-            <Field label="Wholesale token: larger amount (PKR)" hint="Enter the same number twice for one fixed amount.">
+            <Field label="Wholesale token: larger amount (PKR)" hint="Enter the same number twice to suggest one amount.">
               <input className="input" disabled={ro} type="number" min="100" value={d.wholesale_token_large} onChange={(e) => set('wholesale_token_large', e.target.value === '' ? '' : Number(e.target.value))} />
             </Field>
           </div>

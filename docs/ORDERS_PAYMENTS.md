@@ -117,17 +117,23 @@ Easypaisa has **no public API** for checking incoming payments, so verification 
 - Disabling a member signs them out at once.
 - Each member has their own password, stored as a bcrypt hash. Verifications are recorded with the member's name.
 
-## Wholesale orders (token, lot video, TCS, remaining payment)
+## Wholesale orders (token, video of the selected pairs, bilty, remaining payment)
 
-1. **Upload lot videos** on **Wholesale leads**. Buyers get the 3 newest. Delete old ones when the stock changes. Files up to 1 GB are accepted; over 100 MB they are cut to the first 90 seconds and made smaller on your phone before the upload.
-2. A buyer names the number of pairs (default 50 to 500). The system sends the steps with the token amounts the buyer can choose
-   from (default PKR 500 or 1,000) and the account from **Payment & order settings**. The stock is shown after the token.
-3. The buyer sends a screenshot or types the transaction ID. The lead shows **Check account**. Look at the real account, then press
-   **Token received** (enter the amount that arrived) or **Not found**. After **Token received** the buyer gets the lot videos at once; without a video,
-   or outside the 24-hour window, the team is alerted to show the stock. A transaction ID already used for an order or another wholesale payment is flagged.
-4. The buyer likes the stock: book it with TCS, press **Enter tracking ID**, and enter the tracking ID and the remaining amount.
-   The buyer gets both at once with the account details. When the money is in the account press **Full payment received**.
-5. The buyer does not like the stock: send the token back yourself, then press **Token returned**. This is not possible any more once a tracking ID was sent.
+1. A buyer names the number of pairs (default 50 to 500). The system sends the whole process with the total price, then the account for
+   the token. The buyer chooses the token: PKR 500, 1,000 (the two amounts in **Payment & order settings**) or another amount you agree on.
+2. The buyer sends a screenshot or types the transaction ID. The lead shows **Check account**. Look at the real account, then press
+   **Token received** (enter the amount that arrived) or **Not found**. A transaction ID already used for an order or another wholesale
+   payment is flagged. General lot videos, when you uploaded any, go out now, marked as general.
+3. Select the pairs, film them and press **Send stock video** in the buyer's row. The buyer is asked to approve exactly these pairs. Files up
+   to 1 GB; the buyer gets the first 90 seconds of each video, so send two or three for many pairs. A video sent from the WhatsApp Business
+   app on the phone counts as well. The AI never says that a video was sent before this step.
+4. The buyer approves: pack the pairs, book the bilty with TCS and press **Enter bilty details**: photo of the receipt, tracking ID and total
+   price (filled in from the price per pair). The buyer gets the receipt and the tracking ID and is asked for the total minus the token.
+   When the money is in the account press **Full payment received**.
+5. The buyer does not like the stock: send the token back yourself, then press **Token returned**. This is not possible any more once a
+   tracking ID was sent.
 
+The price per pair is set in **Payment & order settings** (0 = the AI leaves the rate to your team). The AI calculates totals with it, never
+changes it, and hands over when a buyer keeps bargaining. The shop address is in **AI settings**.
 The buyer is told automatically at each step. Outside WhatsApp's 24-hour window the dashboard says that the message could not be sent.
 What the lot contains and the smallest and largest order are set in **Automation → Wholesale**.

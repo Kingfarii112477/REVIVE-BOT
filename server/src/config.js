@@ -87,6 +87,11 @@ export const config = {
   // Reply to option 1 of the welcome message (catalog, group links, team numbers). "\\n" in the value is a line break.
   welcomeReply1: (env.WELCOME_REPLY_1 || '').replace(/\\n/g, '\n').trim(),
 
+  // First values for the shop address and the wholesale price per pair (0 = the team gives the rate). The owner changes them in the dashboard.
+  businessAddress: (env.BUSINESS_ADDRESS || '').trim(),
+  wholesalePrice: int(env.WHOLESALE_PRICE, 0),
+  wholesaleAdvertisedPrice: int(env.WHOLESALE_ADVERTISED_PRICE, 0),
+
   voice: {
     ttsModel: env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
     ttsFallbackModel: env.GEMINI_TTS_FALLBACK_MODEL ?? 'gemini-3.8-flash-lite-tts',

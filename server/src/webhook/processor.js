@@ -10,7 +10,7 @@ import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '.
 import { notifyAdmin } from '../services/notifications.js';
 import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
 import { getSettings } from '../services/settings.js';
-import { handleWholesaleImage } from '../services/wholesale.js';
+import { handleWholesaleImage, noteVideoFromPhone } from '../services/wholesale.js';
 import { transcribeInbound } from '../services/voice.js';
 import { accountByPhoneNumberId, isActive, touchWebhook } from '../services/accounts.js';
 import { clientFor } from '../services/whatsapp.js';
@@ -185,6 +185,7 @@ async function handleOwnerEcho(account, echo) {
     timestamp: echo.timestamp ? new Date(Number(echo.timestamp) * 1000) : null,
   });
   if (!saved || parsed.type === 'reaction') return;
+  if (parsed.type === 'video') await noteVideoFromPhone(customer.id);
   const active = await one(`select 1 from human_handover where conversation_id = $1 and status = 'active'`, [conversation.id]);
   if (!active) {
     await activateHandover({

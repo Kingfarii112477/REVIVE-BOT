@@ -1,6 +1,6 @@
 import { many, one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
-import { ORDER_STATUS_LABELS } from '../lib/format.js';
+import { formatPKRCode, ORDER_STATUS_LABELS } from '../lib/format.js';
 import { normalizeLanguage } from '../lib/language.js';
 import { whatsappImageUrl } from '../lib/media.js';
 import { formatPhone } from '../lib/phone.js';
@@ -16,6 +16,7 @@ import {
 } from '../services/orders.js';
 import { matchCustomerPhoto } from '../services/photoMatch.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
+import { lotTotal } from '../services/settings.js';
 import { orderedPhotos, spotlightCaption } from '../services/spotlight.js';
 import { createWholesaleLead, sendWholesalePaymentDetails, sendWholesaleVideos, submitWholesaleReference } from '../services/wholesale.js';
 import { isWhatsAppConfigured, whatsappFor } from '../services/whatsapp.js';
@@ -214,13 +215,18 @@ export const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'get_wholesale_price',
+    description: 'Exact price of the wholesale lot for a number of pairs.',
+    parameters: { type: 'object', properties: { pairs: { type: 'integer' } }, required: ['pairs'] },
+  },
+  {
     name: 'send_wholesale_videos',
-    description: 'Wholesale buyer whose token is received: send the real stock videos again when they ask. The first time the system sends them by itself.',
+    description: 'Wholesale: send the video of the pairs the team selected for this buyer again, when they ask. The first time the team sends it.',
     parameters: { type: 'object', properties: {} },
   },
   {
     name: 'send_wholesale_payment_details',
-    description: 'Wholesale: send what is due now with the payment account. First the token message (how it works and the token amounts), as soon as the number of pairs is saved; after the TCS tracking ID the remaining payment. Also when the customer asks for the details again.',
+    description: 'Wholesale: send what is due now with the payment account. First the whole process and the token account, as soon as the number of pairs is saved; after the TCS tracking ID the remaining payment. Also when the customer asks for the details again.',
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -638,8 +644,18 @@ export async function executeTool(name, args, ctx) {
         const { lead, updated } = await createWholesaleLead({ customer: ctx.customer, conversation, data: args });
         return {
           lead_id: lead.id, updated,
-          note: `Team has been notified. Prices are decided by the team only.${lead.approx_quantity && lead.token_status === 'none' ? ' Next step: call send_wholesale_payment_details.' : ''}`,
+          total_price: lotTotal(settings, lead.approx_quantity) ? formatPKRCode(lotTotal(settings, lead.approx_quantity)) : undefined,
+          note: `Team has been notified.${settings.wholesale_price > 0 ? '' : ' The rate is given by the team only.'}${lead.approx_quantity && lead.token_status === 'none' ? ' Next step: call send_wholesale_payment_details.' : ''}`,
         };
+      }
+
+      case 'get_wholesale_price': {
+        const pairs = Number(args.pairs);
+        const { wholesale_min_pairs: min, wholesale_max_pairs: max, wholesale_price: price } = settings;
+        if (!(price > 0)) return { error: 'The team gives the rate. Save the question with create_wholesale_lead (notes).' };
+        if (!Number.isInteger(pairs) || pairs < min) return { error: `Wholesale starts at ${min} pairs (${formatPKRCode(min * price)}). For fewer pairs offer the retail stock.` };
+        if (pairs > max) return { error: `More than ${max} pairs is arranged by the team: call request_human_handover (wholesale_negotiation).` };
+        return { pairs, price_per_pair: formatPKRCode(price), total: formatPKRCode(lotTotal(settings, pairs)), note: 'The token they pay is deducted from this total.' };
       }
 
       case 'send_wholesale_videos':

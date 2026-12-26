@@ -63,6 +63,8 @@ export const VIDEO_STAGES = { shrink: 'Step 1 of 2: making the video smaller. Ke
 
 export const uploadProductVideo = (productId, file, onProgress) => uploadVideo(`/products/${productId}/videos`, file, onProgress);
 export const uploadWholesaleVideo = (file, onProgress) => uploadVideo('/wholesale-videos', file, onProgress);
+/** Video of the pairs selected for one wholesale buyer. */
+export const uploadSelectedVideo = (leadId, file, onProgress) => uploadVideo(`/wholesale-leads/${leadId}/videos`, file, onProgress);
 
 /**
  * Upload a video straight to Cloudinary with a server-issued signature, then record it at the given API path.
