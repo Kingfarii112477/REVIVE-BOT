@@ -14,12 +14,19 @@ export function img(url, width) {
   return /^(https:\/\/|\/shop\/)/.test(u) ? u : '';
 }
 
-export const normSize = (s) => String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eur|eu|uk|us)/, '');
-export const sizeLabel = (sizes) => (sizes?.length ? `EUR ${sizes.map(normSize).join(', ')}` : 'Ask for size');
+/** "EU 42" is "42"; "uk7.5" is "UK 7.5": a UK or US size must never look like a EUR size. */
+export const normSize = (s) => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/^(EUR|EU)/, '').replace(/^(UK|US)(?=\d)/, '$1 ');
+const isEur = (n) => /^\d/.test(n);
+export const sizeText = (s) => (isEur(normSize(s)) ? `EUR ${normSize(s)}` : normSize(s));
+export function sizeLabel(sizes) {
+  const all = [...new Set((sizes || []).map(normSize))].filter(Boolean);
+  const eur = all.filter(isEur);
+  return [eur.length ? `EUR ${eur.join(', ')}` : '', ...all.filter((n) => !isEur(n))].filter(Boolean).join(', ') || 'Ask for size';
+}
 
 export function allSizes(products) {
   return [...new Set(products.flatMap((p) => p.sizes.map(normSize)))].filter(Boolean)
-    .sort((a, b) => parseFloat(a) - parseFloat(b) || a.localeCompare(b));
+    .sort((a, b) => isEur(b) - isEur(a) || a.slice(0, 2).localeCompare(b.slice(0, 2)) * !isEur(a) || parseFloat(a.replace(/^\D+/, '')) - parseFloat(b.replace(/^\D+/, '')) || a.localeCompare(b));
 }
 
 /** Brands with the most pairs first. */
@@ -65,7 +72,7 @@ export function phone(v) {
 
 export const waLink = (number, text) => (number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null);
 // The product ID in the message is what lets the AI agent find the pair in the inventory.
-const line = (i) => `${i.sku} - ${i.name}${i.size ? `, EUR ${normSize(i.size)}` : ''}, ${priceText(i)}`;
+const line = (i) => `${i.sku} - ${i.name}${i.size ? `, ${sizeText(i.size)}` : ''}, ${priceText(i)}`;
 
 export const productMessage = (item) => `Assalam o Alaikum! Mujhe yeh pair order karna hai:\n${line(item)}`;
 

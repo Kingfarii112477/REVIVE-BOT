@@ -16,6 +16,9 @@ The same login as the rest of the dashboard. A team member needs the permission 
 - **Video:** a hero video plays without sound in a loop, at most 30 seconds. A banner video has sound and a play button. Every play uses the Cloudinary bandwidth.
 - A section without a pair in stock is not shown. Replaced photos and videos stay in Cloudinary (folder `shop`).
 
+- **Opening screen:** the logo appears with a short sound for about 2 seconds while the shoes load, once per visit (`boot.js`). Phone browsers block sound until the first tap, so on a first visit it may be silent; a tap on the opening screen plays it. Customers can switch the sound off on the Help page. The sound is `sound/open.mp3`: replace the file to change it, with the main hit at 0.5 seconds.
+- **Sizes:** a size saved as "UK 7.5" is shown and ordered as UK. A plain number is a EUR size.
+
 ## How it is built
 
 | Part | Where |

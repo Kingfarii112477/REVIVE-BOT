@@ -2,7 +2,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allBrands, allSizes, bagTotals, esc, filterProducts, img, orderMessage, phone, productMessage, sectionParams, sectionProducts, waLink, wholesaleMessage,
+  allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, productMessage, sectionParams,
+  sectionProducts, sizeLabel, waLink, wholesaleMessage,
 } from '../../netlify/public/shop/lib.js';
 
 const P = [
@@ -48,5 +49,15 @@ describe('shop app', () => {
     assert.equal(img('https://lh3.googleusercontent.com/d/AbC-1_2', 500), 'https://lh3.googleusercontent.com/d/AbC-1_2=w500');
     assert.equal(img('https://res.cloudinary.com/x/image/upload/v1/a.jpg', 500), 'https://res.cloudinary.com/x/image/upload/f_auto,q_auto,c_limit,w_500/v1/a.jpg');
     assert.equal(img('javascript:alert(1)', 500), '');
+  });
+  test('UK sizes are never shown or ordered as EUR sizes', () => {
+    const uk = { sku: 'RVC-013', name: 'Brooks Glycerin', brand: 'Brooks', sizes: ['UK 7', 'uk7.5'], price: 5000 };
+    assert.equal(normSize('EU 42'), '42');
+    assert.equal(sizeLabel(uk.sizes), 'UK 7, UK 7.5');
+    assert.equal(sizeLabel(['EU 42', '43']), 'EUR 42, 43');
+    assert.equal(sizeLabel([]), 'Ask for size');
+    assert.deepEqual(allSizes([uk, ...P]), ['38', '38.5', '42', 'UK 7', 'UK 7.5'], 'EUR sizes first');
+    assert.deepEqual(filterProducts([uk, ...P], { size: 'UK 7.5' }).map((p) => p.sku), ['RVC-013']);
+    assert.match(productMessage({ ...uk, size: 'uk7.5' }), /, UK 7\.5, PKR 5,000$/);
   });
 });

@@ -1,6 +1,6 @@
 import {
   allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, pkr, priceText, productMessage, sectionParams, sectionProducts,
-  sizeLabel, waLink, wholesaleMessage,
+  sizeLabel, sizeText, waLink, wholesaleMessage,
 } from './lib.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -140,7 +140,7 @@ const pages = {
     const set = (k, v) => { const n = { ...f, [k]: v }; for (const x of Object.keys(n)) if (!n[x]) delete n[x]; return esc(link(n)); };
     const tab = (v, t) => `<a class="pill ${(f.gender || '') === v ? 'on' : ''}" ${(f.gender || '') === v ? 'aria-current="true"' : ''} href="${set('gender', v)}">${t}</a>`;
     const active = ['q', 'brand', 'size', 'max'].filter((k) => f[k]);
-    const label = (k) => (k === 'size' ? `EUR ${f[k]}` : k === 'max' ? `Up to ${pkr(f[k])}` : f[k]);
+    const label = (k) => (k === 'size' ? sizeText(f[k]) : k === 'max' ? `Up to ${pkr(f[k])}` : f[k]);
     return { tab: 'shop', html: `
     <form class="search" data-form="search" role="search">${icon('search')}<input name="q" type="search" value="${esc(f.q || '')}" placeholder="Search shoes, brand or size" aria-label="Search shoes"></form>
     <h1 class="title">All shoes</h1><p class="muted">A-Grade Pre-Loved Footwear</p>
@@ -149,7 +149,7 @@ const pages = {
       <label class="btn line">Sort: <select data-act="sort" aria-label="Sort shoes">${[['', 'Newest'], ['low', 'Low price'], ['high', 'High price']]
         .map(([v, t]) => `<option value="${v}" ${(f.sort || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     ${S.products ? `<div class="wrap" ${S.filterOpen ? '' : 'hidden'}>${allBrands(S.products).map((b) => `<a class="pill ${f.brand === b ? 'on' : ''}" href="${set('brand', f.brand === b ? '' : b)}">${esc(b)}</a>`).join('')}</div>
-    <p class="eyebrow">EUR size</p><div class="rail">${allSizes(S.products).map((s) => {
+    <p class="eyebrow">Size</p><div class="rail">${allSizes(S.products).map((s) => {
       const on = f.size && normSize(f.size) === s;
       return `<a class="chip ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''} href="${set('size', on ? '' : s)}">${esc(s)}</a>`;
     }).join('')}</div>` : ''}
@@ -176,7 +176,7 @@ const pages = {
       ${p.video ? `<button data-act="slide" data-i="${p.images.length}" aria-label="Video">${icon('video')}</button>` : ''}</div>` : ''}</div>
     <div class="buy">${p.brand ? `<p class="eyebrow">${esc(p.brand)}</p>` : ''}<h1>${esc(p.name)}</h1><span class="tag">${esc(p.condition || 'A-grade')} · Pre-Loved</span>
       <p class="price">${esc(priceText(p))}</p>
-      ${p.sizes.length ? `<h2 class="label" id="sz">Select size (EUR)</h2><div class="wrap" role="group" aria-labelledby="sz">${p.sizes.map((s) => `<button class="chip ${s === size ? 'on' : ''}" aria-pressed="${s === size}" data-act="size" data-sku="${esc(sku)}" data-size="${esc(s)}">${esc(normSize(s))}</button>`).join('')}</div>`
+      ${p.sizes.length ? `<h2 class="label" id="sz">Select size${p.sizes.every((s) => sizeText(s).startsWith('EUR')) ? ' (EUR)' : ''}</h2><div class="wrap" role="group" aria-labelledby="sz">${p.sizes.map((s) => `<button class="chip ${s === size ? 'on' : ''}" aria-pressed="${s === size}" data-act="size" data-sku="${esc(sku)}" data-size="${esc(s)}">${esc(normSize(s))}</button>`).join('')}</div>`
         : '<p class="muted">Ask our team on WhatsApp for the size of this pair.</p>'}
       <div class="actions"><button class="btn line" data-act="order" data-sku="${esc(sku)}" ${S.terms.whatsapp ? '' : 'disabled'}>${icon('chat')}Order on WhatsApp</button>
         ${inBag ? '<a class="btn solid" href="#/bag">View bag</a>' : `<button class="btn solid" data-act="add" data-sku="${esc(sku)}">Add to bag</button>`}</div>
@@ -197,7 +197,7 @@ const pages = {
     const field = (k, label, attrs) => `<label class="field"><span>${label}</span><input name="${k}" value="${esc(f[k] || '')}" required ${attrs}><em id="e-${k}" role="alert"></em></label>`;
     return { bar: 'Your bag', html: `<form class="bag" data-form="order" novalidate><div>
     ${items.map((i) => `<article class="item ${i.live ? '' : 'gone'}">${i.live ? photo(i.live.images[0], 240, '') : '<span class="noimg"></span>'}<div><b>${esc(i.live?.name || i.name)}</b>
-      <small>${i.live ? `${esc(i.live.condition || 'A-grade')} · Pre-Loved` : 'Sold. Please remove this pair.'}</small>${i.size ? `<small>EUR ${esc(normSize(i.size))}</small>` : ''}${i.live ? `<strong>${esc(priceText(i.live))}</strong>` : ''}</div>
+      <small>${i.live ? `${esc(i.live.condition || 'A-grade')} · Pre-Loved` : 'Sold. Please remove this pair.'}</small>${i.size ? `<small>${esc(sizeText(i.size))}</small>` : ''}${i.live ? `<strong>${esc(priceText(i.live))}</strong>` : ''}</div>
       <button type="button" class="icon" data-act="remove" data-sku="${esc(i.sku)}" aria-label="Remove ${esc(i.live?.name || i.name)}">${icon('close')}</button></article>`).join('')}
     ${ok.length ? `<h2 class="eyebrow">Delivery details</h2>
     ${field('name', 'Full name', 'autocomplete="name" placeholder="Your full name"')}
@@ -253,6 +253,7 @@ const pages = {
       <li><div><b>Pay for the shoes on delivery</b><small>In cash, when the parcel arrives.</small></div></li></ol>
     <p class="note">${icon('box')}<span>Wholesale has no Cash on Delivery. <a href="#/wholesale">See how wholesale works</a></span></p>
     ${wa('Assalam o Alaikum! Mujhe ek baat poochni hai.', 'Chat on WhatsApp', 'solid wide')}
+    <button class="btn line wide sound" data-act="sound" aria-pressed="${store.get('sound', true)}">Opening sound: ${store.get('sound', true) ? 'on' : 'off'}</button>
     <p class="muted small mid"><a href="/privacy">Privacy policy</a></p>` };
   },
 };
@@ -363,6 +364,12 @@ const acts = {
   remove({ sku }) { S.bag = S.bag.filter((b) => b.sku !== sku); store.set('bag', S.bag); refresh(); },
   order({ sku }) { const p = find(sku); return needSize(p) ? askSize() : openChat(productMessage({ ...p, size: S.size[sku] })); },
   pairs({ n }) { S.pairs = Number(n); refresh(); },
+  sound() {
+    const on = !store.get('sound', true);
+    store.set('sound', on);
+    refresh();
+    window.reviveBoot?.sound(on);
+  },
 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -439,4 +446,7 @@ document.addEventListener('visibilitychange', async () => {
   if (!/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) refresh();
 });
 render();
-load().then(render);
+load().then(() => {
+  render();
+  window.reviveBoot?.ready();
+});
