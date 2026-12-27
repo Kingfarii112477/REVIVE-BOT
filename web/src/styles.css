@@ -262,7 +262,8 @@ tbody tr:last-child td { border-bottom: 0; }
 /* ---------- inventory, AI & marketing (v2) ---------- */
 :root { --bg: #000000; --panel: #0b0b12; --panel-2: #11111b; }
 @media (prefers-reduced-motion: no-preference) {
-  .content > * { animation: rise 0.28s ease-out both; }
+  /* backwards, not both: a kept transform would trap the fixed pop-ups inside the page */
+  .content > * { animation: rise 0.28s ease-out backwards; }
   .modal { animation: pop 0.18s ease-out both; }
   .overlay { animation: fade 0.15s ease-out both; }
   .card.lift { transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s; }
