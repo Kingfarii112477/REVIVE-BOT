@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { ExternalApiError } from '../lib/errors.js';
+import { logger } from '../lib/logger.js';
 
 /**
  * Google Gemini REST client (generateContent with function calling).
@@ -41,17 +42,30 @@ export async function generateContent({
   }
 
   // Rate-limited or overloaded: the second model answers at once (its quota is separate), then both are tried again.
+  // Sometimes a request just hangs. It then gets half the time before the second model is asked, and two hangs end it.
   const spare = [config.gemini.fallbackModel, config.gemini.fallbackModel && config.gemini.model].find((m) => m && m !== useModel) || null;
   const plan = spare ? [useModel, spare, useModel, spare] : [useModel, useModel, useModel];
+  const limit = timeoutMs || config.gemini.timeoutMs;
   let lastErr;
+  let lost = 0;
   for (const [attempt, tryModel] of plan.entries()) {
-    const res = await fetch(`${config.gemini.apiBase}/models/${encodeURIComponent(tryModel)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini.apiKey },
-      body: JSON.stringify({ ...body, contents: contentsFor(tryModel, contents) }),
-      signal: AbortSignal.timeout(timeoutMs || config.gemini.timeoutMs),
-    });
-    const text = await res.text();
+    let res;
+    let text;
+    try {
+      res = await fetch(`${config.gemini.apiBase}/models/${encodeURIComponent(tryModel)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini.apiKey },
+        body: JSON.stringify({ ...body, contents: contentsFor(tryModel, contents) }),
+        signal: AbortSignal.timeout(spare && attempt === 0 ? limit / 2 : limit),
+      });
+      text = await res.text();
+    } catch (err) {
+      // No answer in time, or the connection broke.
+      logger.warn('Gemini gave no answer', { model: tryModel, error: err.message });
+      lastErr = err;
+      if (++lost === 2) break;
+      continue;
+    }
     let data;
     try {
       data = JSON.parse(text);

@@ -238,6 +238,49 @@ describe('voice replies', () => {
     }
   });
 
+  test('when Gemini hangs, the second model answers: no customer is left waiting or handed to the team', async () => {
+    const { config } = await import('../src/config.js');
+    const { generateContent } = await import('../src/services/gemini.js');
+    const g = t.mocks.gemini;
+    const model = (r) => /models\/([^:]+)/.exec(r.url)[1];
+    const old = config.gemini.timeoutMs;
+    config.gemini.timeoutMs = 400;
+    config.gemini.fallbackModel = 'gemini-spare';
+    try {
+      let from = g.requests.length;
+      g.hang = 1;
+      g.script.push(say('Ji, size 42 hai.'));
+      await t.sendWebhook(t.text(C, 'size 42 hai?'));
+      assert.equal(lastSent().text.body, 'Ji, size 42 hai.');
+      assert.deepEqual(g.requests.slice(from).map(model), ['gemini-test', 'gemini-spare']);
+
+      // The same while a voice note is being written down.
+      g.hang = 1;
+      g.script.push(stt(URDU_ASK), say(URDU_REPLY), stt(URDU_REPLY));
+      await t.sendWebhook(voiceNote('hang-voice'));
+      const { rows: [m] } = await t.pool.query(`select body from messages where direction = 'inbound' and type = 'audio'`);
+      assert.equal(m.body, URDU_ASK);
+      const { rows: [c] } = await t.pool.query('select mode from conversations');
+      assert.equal(c.mode, 'ai');
+
+      // Both hang: it ends after two tries, with the real reason.
+      from = g.requests.length;
+      g.hang = 9;
+      await assert.rejects(generateContent({ contents: [{ role: 'user', parts: [{ text: 'a' }] }] }), { name: 'TimeoutError' });
+      assert.equal(g.requests.length - from, 2);
+
+      // No second model: the same one is asked once more.
+      config.gemini.fallbackModel = '';
+      g.hang = 1;
+      g.script.push(say('ok'));
+      await generateContent({ contents: [{ role: 'user', parts: [{ text: 'a' }] }] });
+      assert.deepEqual(g.requests.slice(-2).map(model), ['gemini-test', 'gemini-test']);
+    } finally {
+      config.gemini.timeoutMs = old;
+      config.gemini.fallbackModel = '';
+    }
+  });
+
   test('the language of a reply is decided in code: spoken Urdu in Urdu letters, typed text the way it was typed', async () => {
     const { replyLanguage } = await import('../src/agent/agent.js');
     const typed = (body) => ({ direction: 'inbound', type: 'text', body });
