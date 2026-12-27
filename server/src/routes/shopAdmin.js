@@ -6,9 +6,13 @@ import { asyncHandler, HttpError } from '../lib/errors.js';
 import { SHOP_VIDEO } from '../lib/media.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/permissions.js';
+import { isActive, listAccounts } from '../services/accounts.js';
 import { audit } from '../services/audit.js';
 import { isCloudinaryConfigured, shopFolder, signVideoUpload, uploadImage } from '../services/cloudinary.js';
 import { clearShopCache, getShopCatalog } from '../services/shop.js';
+import {
+  addUploadedVideo, deleteFeedVideo, getFeedSettings, listFeedVideos, saveFeedSettings, updateFeedVideo,
+} from '../services/shopFeed.js';
 import { getShopHome, saveShopHome } from '../services/shopHome.js';
 
 /** Dashboard side of the customer shop (Online shop page): its home page and the photos and videos on it. */
@@ -59,4 +63,34 @@ shopAdminRouter.post('/videos/:use', asyncHandler(async (req, res) => {
     type: 'video', url: `${base}/${kind}/${v.public_id}.mp4`, poster: `${base}/so_0,c_limit,w_1000,q_auto/${v.public_id}.jpg`,
     width: v.width ?? null, height: v.height ?? null,
   });
+}));
+
+// ---------------------------------------------------------------- video feed and WhatsApp channel
+const videoId = (v) => z.coerce.number().int().positive().parse(v);
+shopAdminRouter.get('/feed', asyncHandler(async (_req, res) => {
+  const [settings, videos, { products }, all] = await Promise.all([getFeedSettings(), listFeedVideos(), getShopCatalog(), listAccounts()]);
+  // Numbers the team can forward a video to: only those that receive messages now.
+  const accounts = all.filter((a) => isActive(a) && !['token_expired', 'blocked'].includes(a.status)).map(({ name, display_phone }) => ({ name, display_phone }));
+  res.json({ settings, videos, products, accounts });
+}));
+shopAdminRouter.put('/feed/settings', asyncHandler(async (req, res) => {
+  const settings = await saveFeedSettings(req.body, req.admin.email);
+  await audit(req.admin, 'shop_feed_settings_changed', { detail: settings });
+  res.json(settings);
+}));
+shopAdminRouter.post('/feed/videos/sign', asyncHandler(async (_req, res) => {
+  needCloudinary();
+  res.json(signVideoUpload({ eager: `${SHOP_VIDEO.section}/mp4`, folder: shopFolder() }));
+}));
+shopAdminRouter.post('/feed/videos', asyncHandler(async (req, res) => {
+  res.status(201).json(await addUploadedVideo(req.body, req.admin.email));
+}));
+shopAdminRouter.patch('/feed/videos/:id', asyncHandler(async (req, res) => {
+  res.json(await updateFeedVideo(videoId(req.params.id), req.body));
+}));
+shopAdminRouter.delete('/feed/videos/:id', asyncHandler(async (req, res) => {
+  const id = videoId(req.params.id);
+  await deleteFeedVideo(id);
+  await audit(req.admin, 'shop_video_deleted', { target: String(id) });
+  res.json({ ok: true });
 }));

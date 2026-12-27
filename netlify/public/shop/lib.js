@@ -10,6 +10,8 @@ export function img(url, width) {
   if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(u)) {
     return u.replace('/image/upload/', `/image/upload/f_auto,q_auto,c_limit,w_${width}/`);
   }
+  // The first picture of a video of the feed.
+  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/so_0,c_limit,w_\d+,/.test(u)) return u.replace(/w_\d+,(h_\d+,)?/, `w_${width},`);
   if (/^https:\/\/lh3\.googleusercontent\.com\/d\/[\w-]+$/.test(u)) return `${u}=w${width}`;
   return /^(https:\/\/|\/shop\/)/.test(u) ? u : '';
 }
@@ -98,4 +100,11 @@ export function orderMessage(items, d, terms) {
 
 export function wholesaleMessage({ pairs, name, city }) {
   return `Assalam o Alaikum! Mujhe wholesale mein ${pairs} pairs chahiye.\nNaam: ${name}\nCity: ${city}`;
+}
+
+/** About a video of the feed: the pair in it when it is in the shop, otherwise the video itself so the team can look it up. */
+export function videoMessage(v, item, url) {
+  if (item) return productMessage(item);
+  const words = String(v.caption || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return `Assalam o Alaikum! Mujhe is video wala pair chahiye${words ? `: ${words}` : '.'}\n${url}`;
 }

@@ -92,6 +92,8 @@ export const VIDEO_STAGES = { shrink: 'Step 1 of 2: making the video smaller. Ke
 export const uploadProductVideo = (productId, file, onProgress) => uploadVideo(`/products/${productId}/videos`, file, onProgress);
 /** Video of the shop's home page. `use`: 'hero' (silent loop) or 'section' (with sound). */
 export const uploadShopVideo = (use, file, onProgress) => uploadVideo(`/shop-admin/videos/${use}`, file, onProgress);
+/** Video of the feed customers swipe through. */
+export const uploadFeedVideo = (file, onProgress) => uploadVideo('/shop-admin/feed/videos', file, onProgress);
 export const uploadWholesaleVideo = (file, onProgress) => uploadVideo('/wholesale-videos', file, onProgress);
 /** Video of the pairs selected for one wholesale buyer. */
 export const uploadSelectedVideo = (leadId, file, onProgress) => uploadVideo(`/wholesale-leads/${leadId}/videos`, file, onProgress);

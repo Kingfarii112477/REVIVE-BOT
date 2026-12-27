@@ -473,6 +473,11 @@ a.stat-chip { display: block; }
 .shop-section-head > .grow { flex: 1 1 180px; overflow-wrap: anywhere; }
 .shop-section-head + * { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .shop-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); }
+.feed-how ol { margin: 8px 0; padding-left: 20px; }
+.feed-how p { margin-top: 6px; }
+.feed-item { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: start; }
+.feed-item video { width: 100%; aspect-ratio: 9 / 16; object-fit: contain; background: #000; border-radius: 10px; }
+.feed-item.off video { opacity: 0.45; }
 .shop-choice { display: flex; gap: 14px; align-items: center; width: 100%; padding: 14px; text-align: left; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; cursor: pointer; }
 .shop-choice:hover { border-color: var(--blue); }
 .shop-choice .big { font-size: 24px; }
@@ -492,5 +497,6 @@ a.stat-chip { display: block; }
 @media (max-width: 760px) {
   .shop-hero { grid-template-columns: minmax(0, 1fr); }
   .shop-section-tools { flex-basis: 100%; }
+  .feed-item { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; }
   .shop-section-tools .btn { min-height: 40px; min-width: 44px; }
 }

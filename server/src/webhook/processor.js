@@ -11,6 +11,7 @@ import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '.
 import { notifyAdmin } from '../services/notifications.js';
 import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
 import { getSettings } from '../services/settings.js';
+import { addVideoFromWhatsApp, isFeedSender, NOT_READABLE } from '../services/shopFeed.js';
 import { handleWholesaleImage, noteVideoFromPhone } from '../services/wholesale.js';
 import { transcribeInbound } from '../services/voice.js';
 import { accountByPhoneNumberId, isActive, touchWebhook } from '../services/accounts.js';
@@ -44,9 +45,13 @@ export async function waitForIdle() {
   }
 }
 
-/** Does this delivery hold customer messages? (Delivery and read receipts, most of the traffic, need no AI and no time.) */
+/**
+ * Does this delivery need time: a customer message, or a video the team sent from its phone (it may be for the shop's feed)?
+ * Delivery and read receipts, most of the traffic, need neither the AI nor time.
+ */
 export const hasCustomerMessages = (payload) =>
-  (payload?.entry || []).some((e) => (e.changes || []).some((c) => c.field === 'messages' && c.value?.messages?.length));
+  (payload?.entry || []).some((e) => (e.changes || []).some((c) => (c.field === 'messages' && c.value?.messages?.length)
+    || (c.field === 'smb_message_echoes' && c.value?.message_echoes?.some((m) => m.type === 'video'))));
 
 /** Resolves once no webhook processing or debounced agent run is pending (capped at maxMs). */
 export async function whenIdle({ maxMs = 5 * 60 * 1000 } = {}) {
@@ -190,7 +195,14 @@ async function handleOwnerEcho(account, echo) {
     timestamp: echo.timestamp ? new Date(Number(echo.timestamp) * 1000) : null,
   });
   if (!saved || parsed.type === 'reaction') return;
-  if (parsed.type === 'video') await noteVideoFromPhone(customer.id);
+  if (parsed.type === 'video') {
+    // The phone of the number itself forwards a channel video to a team phone: that one is for the shop, not a customer.
+    if (await isFeedSender(to)) {
+      await addVideoFromWhatsApp(account, echo);
+      return;
+    }
+    await noteVideoFromPhone(customer.id);
+  }
   const active = await one(`select 1 from human_handover where conversation_id = $1 and status = 'active'`, [conversation.id]);
   if (!active) {
     await activateHandover({
@@ -212,7 +224,10 @@ const paymentImage = async (...args) => (await handlePaymentImage(...args)) || h
 
 async function handleInbound(account, msg, profileName) {
   if (!msg?.from || !msg?.id) return;
-  if (msg.type === 'unsupported' || msg.type === 'system' || msg.type === 'ephemeral') return;
+  if (msg.type === 'system' || msg.type === 'ephemeral') return;
+  // Customers' unreadable messages are left alone. A team phone that fills the shop's feed hears that nothing arrived.
+  const unreadable = msg.type === 'unsupported';
+  if (unreadable && !(account.enabled && await isFeedSender(msg.from))) return;
   const parsed = parseInbound(msg);
   const { customer, conversation } = await upsertCustomerAndConversation(account.id, msg.from, profileName);
   const saved = await saveInbound({
@@ -236,6 +251,11 @@ async function handleInbound(account, msg, profileName) {
 
   const settings = await getSettings();
   const ctx = { conversation, customer, settings };
+  // A video from a phone the owner allowed goes into the shop's video feed; the AI has nothing to say about it.
+  if (unreadable || (parsed.type === 'video' && await isFeedSender(msg.from))) {
+    await sendToCustomer({ ...ctx, sender: 'system', text: unreadable ? NOT_READABLE : await addVideoFromWhatsApp(account, msg) });
+    return;
+  }
   let text = parsed.body || '';
 
   // 1. Consent: opt-out / opt-in for follow-ups and promotional messages.

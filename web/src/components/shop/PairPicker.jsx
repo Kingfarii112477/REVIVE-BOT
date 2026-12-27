@@ -9,9 +9,9 @@ export function PairPicker({ products, value, max, onClose, onDone }) {
   const [q, setQ] = useState('');
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const list = products.filter((p) => words.every((w) => [p.sku, p.name, p.brand, p.color, ...p.sizes].join(' ').toLowerCase().includes(w)));
-  const toggle = (sku) => setSkus((l) => (l.includes(sku) ? l.filter((x) => x !== sku) : l.length < max ? [...l, sku] : l));
+  const toggle = (sku) => setSkus((l) => (l.includes(sku) ? l.filter((x) => x !== sku) : l.length < max ? [...l, sku] : max === 1 ? [sku] : l));
   return (
-    <Modal title={`Choose pairs (${skus.length} of ${max})`} onClose={onClose}
+    <Modal title={max === 1 ? 'Choose the pair' : `Choose pairs (${skus.length} of ${max})`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => onDone(skus)}>Use {skus.length} {skus.length === 1 ? 'pair' : 'pairs'}</button></>}>
       <div className="stack">
         <input className="input" type="search" placeholder="Search name, brand, size or ID" aria-label="Search pairs" value={q} onChange={(e) => setQ(e.target.value)} />

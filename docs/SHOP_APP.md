@@ -14,6 +14,7 @@ The same login as the rest of the dashboard. A team member needs the permission 
 - **Home page:** the hero (photo or video, heading, text, two buttons) and the sections below it. The built-in sections can be moved, renamed or hidden. New sections: *Shoes* (hand-picked pairs, or by brand, size, price), *Banner* (photo or video with a button) and *Text*. *Preview* shows the change on this device only; *Save* shows it to customers within about two minutes.
 - **Products:** add a pair with photos, price and size on one screen, edit pairs, and see why a pair is not in the shop.
 - **Video:** a hero video plays without sound in a loop, at most 30 seconds. A banner video has sound and a play button. Every play uses the Cloudinary bandwidth.
+- **Videos & channel:** the videos customers swipe through in the shop, the link of the WhatsApp channel, and the phones that may send videos.
 - A section without a pair in stock is not shown. Replaced photos and videos stay in Cloudinary (folder `shop`).
 
 - **3D shoe:** without a photo or video of your own, the hero is a 3D shoe in front of the glowing logo (`shoe.js`, plain WebGL 2, no library; about 115 kB with the mesh and pictures).
@@ -26,14 +27,32 @@ The same login as the rest of the dashboard. A team member needs the permission 
 - **Opening screen:** the logo appears with a short sound for about 2 seconds while the shoes load, once per visit (`boot.js`). Phone browsers block sound until the first tap, so on a first visit it may be silent; a tap on the opening screen plays it. Customers can switch the sound off on the Help page. The sound is `sound/open.mp3`: replace the file to change it, with the main hit at 0.5 seconds.
 - **Sizes:** a size saved as "UK 7.5" is shown and ordered as UK. A plain number is a EUR size.
 
+## Videos and the WhatsApp channel
+
+The shop has a *Videos* page (`#/videos`, one video: `#/videos/12`): one video per screen, swipe up for the next, with the pair, a share button and a WhatsApp button. The tab appears when there is at least one video; *Help* then moves to the top bar. Videos start without sound until the customer taps *Sound*.
+
+WhatsApp has no official way to read the posts of a channel, and the public web page of a channel shows no posts. Tools that log in to WhatsApp Web by QR code can get the number banned, so they are not used. A channel video comes into the shop in one of these ways:
+
+1. **Forward it** from a phone listed under *Videos & channel* to a connected WhatsApp number. The bot saves it, answers, and does not start a sales chat.
+2. **From the phone of the bot's own number** (WhatsApp Business app with coexistence): forward it to one of the listed phones.
+3. **Upload it** in the dashboard.
+
+- A product ID in the caption links the video to that pair. Once the pair is sold, the video says so.
+- The same file is not added twice. The limit is 100 MB for a WhatsApp video.
+- If WhatsApp does not hand a forwarded message to the bot, the bot says so: save the video on the phone first, then send it from the gallery.
+- Videos added to a pair in the inventory play in the feed too while the pair is in stock.
+
+**Product page:** the photo grows out of the card, the details follow one after the other, photos open full screen with zoom, and the photo flies into the bag (`motion.js`, View Transitions where the browser has them). With "reduce motion" on nothing moves and no video plays by itself.
+
 ## How it is built
 
 | Part | Where |
 |---|---|
 | App (HTML, CSS, JavaScript, no build step) | `netlify/public/shop/`, served by the CDN |
 | Home page | Table `shop_home` (one row; none = the standard page), `server/src/services/shopHome.js`, `/api/shop-admin` |
+| Video feed | Tables `shop_videos` and `shop_feed` (channel link, phones), `server/src/services/shopFeed.js`, `netlify/public/shop/feed.js` |
 | Read-only catalogue | `GET /api/shop/catalog` (`server/src/services/shop.js`), cached for 60 seconds by the CDN and 30 seconds in memory |
 
-The catalogue answer holds `products`, `terms` and `home`, so a later Android or iPhone app can use the same address and the same dashboard.
+The catalogue answer holds `products`, `terms`, `home`, `feed` (videos, newest first) and `channel`, so a later Android or iPhone app can use the same address and the same dashboard.
 
 Only fields listed in `publicProduct()` and `publicTerms()` are public. Cost prices, wholesale prices per product, stock counts and payment accounts are never sent.

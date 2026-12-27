@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, productMessage, sectionParams,
-  sectionProducts, sizeLabel, waLink, wholesaleMessage,
+  sectionProducts, sizeLabel, videoMessage, waLink, wholesaleMessage,
 } from '../../netlify/public/shop/lib.js';
 import { data, parts } from '../../netlify/public/shop/shoe-mesh.js';
 
@@ -66,5 +66,15 @@ describe('shop app', () => {
     const points = parts.reduce((n, [u, v]) => n + u * v, 0);
     assert.equal(Buffer.from(data, 'base64').length, points * 10, 'six bytes of position and four of light for each point');
     assert.ok(points < 65536, 'the triangles are numbered with 16 bits');
+  });
+});
+
+describe('videos in the shop', () => {
+  test('asking about a video names the pair by its ID, or carries the link of the video', () => {
+    assert.equal(videoMessage({ id: '4', caption: 'x' }, P[0], 'https://s/#/videos/4'), productMessage(P[0]));
+    assert.equal(videoMessage({ id: '4', caption: 'Fresh lot\n50 pairs' }, null, 'https://s/#/videos/4'), 'Assalam o Alaikum! Mujhe is video wala pair chahiye: Fresh lot 50 pairs\nhttps://s/#/videos/4');
+  });
+  test('small tiles ask for a small first picture', () => {
+    assert.equal(img('https://res.cloudinary.com/c/video/upload/so_0,c_limit,w_720,h_1280,q_auto/a/b.jpg', 400), 'https://res.cloudinary.com/c/video/upload/so_0,c_limit,w_400,q_auto/a/b.jpg');
   });
 });

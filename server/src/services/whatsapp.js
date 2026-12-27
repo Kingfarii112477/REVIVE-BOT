@@ -148,12 +148,12 @@ export function clientFor(account) {
       });
     },
     /** Download media by id (customer photos and voice notes, or uploaded media). Returns { buffer, mimeType }. */
-    async downloadMedia(mediaId, { maxBytes = 16 * 1024 * 1024 } = {}) {
+    async downloadMedia(mediaId, { maxBytes = 16 * 1024 * 1024, timeoutMs = 20000 } = {}) {
       const meta = await graph('GET', `/${mediaId}`);
       if (meta.file_size && Number(meta.file_size) > maxBytes) throw new ExternalApiError('WhatsApp', 413, 'media file is too large');
       const res = await fetch(meta.url, {
         headers: { Authorization: `Bearer ${account.token}` },
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new ExternalApiError('WhatsApp', res.status, 'media download failed');
       const buffer = Buffer.from(await res.arrayBuffer());

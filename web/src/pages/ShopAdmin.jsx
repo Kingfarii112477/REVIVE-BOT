@@ -5,6 +5,7 @@ import { phone } from '../lib/format.js';
 import { ErrorBox, PageHead, Skeleton, Stat, useToast } from '../components/ui.jsx';
 import { HomeEditor } from '../components/shop/HomeEditor.jsx';
 import { ShopProducts } from '../components/shop/ShopProducts.jsx';
+import { VideoFeed } from '../components/shop/VideoFeed.jsx';
 
 const SHOP_URL = `${window.location.origin}/shop`;
 
@@ -12,7 +13,7 @@ const SHOP_URL = `${window.location.origin}/shop`;
 export default function ShopAdmin() {
   const { tab = 'home' } = useParams();
   const inventory = useCan('inventory');
-  const tabs = [['home', 'Home page'], ...(inventory ? [['products', 'Products']] : []), ['info', 'Link & settings']];
+  const tabs = [['home', 'Home page'], ...(inventory ? [['products', 'Products']] : []), ['videos', 'Videos & channel'], ['info', 'Link & settings']];
   const { data, error, reload } = useApi('/shop-admin/home');
   if (!tabs.some(([k]) => k === tab)) return <Navigate to="/shop-admin" replace />;
   return (
@@ -23,7 +24,7 @@ export default function ShopAdmin() {
       <div className="view-tabs">
         {tabs.map(([k, label]) => <Link key={k} to={k === 'home' ? '/shop-admin' : `/shop-admin/${k}`} className={tab === k ? 'active' : ''}>{label}</Link>)}
       </div>
-      {tab === 'products' ? <ShopProducts /> : (
+      {tab === 'products' ? <ShopProducts /> : tab === 'videos' ? <VideoFeed /> : (
         <>
           <ErrorBox error={error} />
           {!data ? !error && <Skeleton rows={5} /> : tab === 'info' ? <Info data={data} /> : <HomeEditor key={data.version} data={data} onReload={reload} />}

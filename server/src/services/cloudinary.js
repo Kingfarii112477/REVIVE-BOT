@@ -17,11 +17,11 @@ function sign(params) {
   return crypto.createHash('sha1').update(toSign + config.cloudinary.apiSecret).digest('hex');
 }
 
-async function call(path, form) {
+async function call(path, form, timeoutMs = 60000) {
   const res = await fetch(`${config.cloudinary.apiBase}/${config.cloudinary.cloudName}${path}`, {
     method: 'POST',
     body: form,
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ExternalApiError('Cloudinary', res.status, data?.error?.message || res.statusText);
@@ -81,6 +81,19 @@ export function signVideoUpload({ eager, folder = videoFolder() }) {
     signature: sign(params),
     max_bytes: 100 * 1024 * 1024,
   };
+}
+
+/** Upload a video this server holds (one that arrived on WhatsApp). `eager`: the copy that will play, prepared right away. */
+export async function uploadVideo(buffer, mimeType, { folder, eager }) {
+  if (!isCloudinaryConfigured()) throw new ExternalApiError('Cloudinary', 0, 'Cloudinary credentials are not configured');
+  const params = { eager, eager_async: 'true', folder, timestamp: Math.floor(Date.now() / 1000) };
+  const form = new FormData();
+  form.append('file', new Blob([buffer], { type: mimeType }), 'video.mp4');
+  form.append('api_key', config.cloudinary.apiKey);
+  for (const [k, v] of Object.entries(params)) form.append(k, String(v));
+  form.append('signature', sign(params));
+  const data = await call('/video/upload', form, 300_000);
+  return { publicId: data.public_id, width: data.width ?? null, height: data.height ?? null, duration: data.duration ?? null };
 }
 
 export const videoFolder = () => `${config.cloudinary.folder}/videos`;

@@ -26,6 +26,7 @@ const section = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('sizes'), title: text(60) }),
   z.object({ ...base, type: z.literal('brands'), title: text(60) }),
   z.object({ ...base, type: z.literal('arrivals'), title: text(60), limit: z.coerce.number().int().min(2).max(24).default(8) }),
+  z.object({ ...base, type: z.literal('videos'), title: text(60) }),
   z.object({ ...base, type: z.literal('wholesale') }),
   z.object({
     ...base,
@@ -74,16 +75,27 @@ export const DEFAULT_HOME = {
     { id: 'trust', type: 'trust', hidden: false },
     { id: 'sizes', type: 'sizes', hidden: false, title: 'Shop by size' },
     { id: 'brands', type: 'brands', hidden: false, title: 'Shop by brand' },
+    { id: 'videos', type: 'videos', hidden: false, title: 'Watch our shoes' },
     { id: 'arrivals', type: 'arrivals', hidden: false, title: 'New arrivals', limit: 8 },
     { id: 'wholesale', type: 'wholesale', hidden: false },
   ],
 };
 /** Built-in sections can be hidden and moved, but not lost. */
 const BUILT_IN = DEFAULT_HOME.sections.map((s) => s.id);
+/** A page that was saved before a built-in section existed gets it at its standard place. */
+export function withBuiltIns(home) {
+  const sections = [...home.sections];
+  DEFAULT_HOME.sections.forEach((s, i) => {
+    if (sections.some((x) => x.id === s.id)) return;
+    const next = DEFAULT_HOME.sections.slice(i + 1).map((n) => sections.findIndex((x) => x.id === n.id)).find((n) => n >= 0);
+    sections.splice(next ?? sections.length, 0, s);
+  });
+  return { ...home, sections };
+}
 
 export async function getShopHome() {
   const row = await one('select content, version, updated_by, updated_at from shop_home where id = 1');
-  return row ? { home: row.content, version: row.version, updated_by: row.updated_by, updated_at: row.updated_at }
+  return row ? { home: withBuiltIns(row.content), version: row.version, updated_by: row.updated_by, updated_at: row.updated_at }
     : { home: DEFAULT_HOME, version: 0, updated_by: null, updated_at: null };
 }
 

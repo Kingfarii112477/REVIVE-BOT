@@ -7,6 +7,7 @@ import { logger } from '../lib/logger.js';
 import { businessWhatsAppNumber } from './marketing.js';
 import { searchProducts } from './products.js';
 import { getSettings, tokenChoices } from './settings.js';
+import { DEFAULT_CHANNEL, getFeedSettings, publicFeed } from './shopFeed.js';
 import { DEFAULT_HOME, getShopHome, publicHome } from './shopHome.js';
 
 const MAX_PRODUCTS = 400;
@@ -73,13 +74,13 @@ async function load() {
     logger.warn('shop.number_lookup_failed', { error: err.message });
     return null;
   });
-  return {
-    home: publicHome(home),
-    terms: publicTerms(settings, whatsapp),
-    // A pair without a photo is not shown: customers buy these from the photos.
-    products: items.map(publicProduct).filter((p) => p.images.length)
-      .sort((a, b) => new Date(b.added_at) - new Date(a.added_at)),
-  };
+  // A pair without a photo is not shown: customers buy these from the photos.
+  const products = items.map(publicProduct).filter((p) => p.images.length).sort((a, b) => new Date(b.added_at) - new Date(a.added_at));
+  const [feed, channel] = await Promise.all([publicFeed(products), getFeedSettings().then((s) => s.channel_url)]).catch((err) => {
+    logger.warn('shop.feed_failed', { error: err.message });
+    return [[], DEFAULT_CHANNEL];
+  });
+  return { home: publicHome(home), terms: publicTerms(settings, whatsapp), channel: channel || null, feed, products };
 }
 
 /** In-stock retail pairs plus terms. Shared by all visitors for 30 seconds, so shop traffic never loads the database. */

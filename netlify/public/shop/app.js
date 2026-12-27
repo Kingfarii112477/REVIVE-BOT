@@ -1,7 +1,9 @@
+import { current as clipNow, start as startFeed, step as clipStep, toggle as clipToggle, toggleSound as clipSound } from './feed.js';
 import {
   allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, pkr, priceText, productMessage, sectionParams, sectionProducts,
-  sizeLabel, sizeText, waLink, wholesaleMessage,
+  sizeLabel, sizeText, videoMessage, waLink, wholesaleMessage,
 } from './lib.js';
+import { closeViewer, flyToBag, openViewer, photoOf, pop, spot, turn } from './motion.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const PAGE = 12;
@@ -15,7 +17,7 @@ const store = {
 // The dashboard opens /shop/?preview to show a home page that is not saved yet. It is on this device only.
 const PREVIEW = new URLSearchParams(location.search).has('preview');
 const S = { products: null, terms: null, home: store.get(PREVIEW ? 'preview' : 'home', null), failed: false, bag: store.get('bag', []), wish: store.get('wish', []), form: store.get('form', {}),
-  size: {}, shown: PAGE, pairs: null, filterOpen: false };
+  size: {}, shown: PAGE, pairs: null, filterOpen: false, feed: [], channel: null, clips: store.get('clips', false), clipAt: '', resume: false };
 const find = (sku) => S.products?.find((p) => p.sku === sku);
 
 // ---------------------------------------------------------------- icons
@@ -36,6 +38,12 @@ const I = {
   cash: '<rect x="3" y="6" width="18" height="12" rx="1.500"/><circle cx="12" cy="12" r="2.500"/><path d="M6.500 12h.01M17.500 12h.01"/>',
   tune: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   video: '<rect x="3" y="6" width="12" height="12" rx="1.500"/><path d="m15 11 6-3v8l-6-3"/>',
+  play: '<path d="M7 4.500v15l12.500-7.500L7 4.500Z"/>',
+  loud: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="m16 9.500 5 5M21 9.500l-5 5"/>',
+  share: '<path d="M12 15V3.500M7.500 8 12 3.500 16.500 8"/><path d="M5 12.500V20h14v-7.500"/>',
+  zoom: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15l1.500-2Z"/><path d="M10 21h4"/>',
   chat: '<path d="M4 20.500 5.300 16A8.500 8.500 0 1 1 8.500 19L4 20.500Z"/><path d="M9 9c0 3.500 2.500 6 6 6l.8-1.800-2-1-1 .8a5 5 0 0 1-1.800-1.800l.8-1-1-2L9 9Z"/>',
 };
 const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -46,7 +54,7 @@ const heart = (p) => {
   const on = S.wish.includes(p.sku);
   return `<button class="heart ${on ? 'on' : ''}" data-act="wish" data-sku="${esc(p.sku)}" aria-pressed="${on}" aria-label="Save ${esc(p.name)}">${icon('heart')}</button>`;
 };
-const card = (p) => `<article class="card">
+const card = (p) => `<article class="card" data-sku="${esc(p.sku)}">
   <a class="cover" href="#/p/${encodeURIComponent(p.sku)}" aria-label="${esc(p.name)}, ${esc(priceText(p))}">
     <span class="pic">${photo(p.images[0], 500, '', 'loading="lazy"')}</span>
     <span class="info"><b>${esc(p.name)}</b><small>${esc(p.condition || 'Pre-Loved')} · Pre-Loved</small><small>${esc(sizeLabel(p.sizes))}</small>
@@ -54,6 +62,11 @@ const card = (p) => `<article class="card">
   </a>${heart(p)}</article>`;
 const grid = (list) => `<div class="grid">${list.map(card).join('')}</div>`;
 const skeleton = (n = 4) => `<div class="grid" aria-busy="true" aria-label="Loading shoes">${'<div class="card ghost"><span class="pic"></span><span class="info"><b></b><small></small><strong></strong></span></div>'.repeat(n)}</div>`;
+/** The shop's channel on WhatsApp. Nothing when the owner removed it. */
+const channelUrl = () => (/^https:\/\/(www\.)?whatsapp\.com\/channel\//.test(S.channel || '') ? S.channel : '');
+const channelCard = () => (channelUrl() ? `<a class="channel" href="${esc(channelUrl())}" target="_blank" rel="noopener"><span class="mark"><img src="/shop/img/mark.webp" alt=""></span>
+      <span class="grow"><b>REVIVE.PK channel</b><small>New arrivals and videos on WhatsApp</small></span><i class="pill on">Follow</i></a>` : '');
+const poster = (v, w) => v.poster || img(find(v.sku)?.images[0], w);
 const link = (params) => `#/shop?${new URLSearchParams(params)}`;
 const wa = (text, label, cls) => {
   const url = waLink(S.terms?.whatsapp, text);
@@ -122,6 +135,16 @@ const sections = {
   brands: (s) => (S.products?.length ? `<section><h2 class="eyebrow">${esc(s.title || 'Shop by brand')}</h2><div class="rail">${allBrands(S.products).slice(0, 12).map((b) => `<a class="pill" href="${esc(link({ brand: b }))}">${esc(b)}</a>`).join('')}</div></section>` : ''),
   arrivals: (s) => `<section><div class="head"><h2>${esc(s.title || 'New arrivals')}</h2><a href="${link({ gender: 'new' })}">View all ${icon('arrow')}</a></div>
       ${stock(() => (S.products.length ? grid(S.products.slice(0, s.limit || 8)) : '<p class="empty">New stock is coming soon.</p>'))}</section>`,
+  videos(s) {
+    const list = (S.feed || []).slice(0, 10);
+    if (!list.length) return channelCard() && `<section>${channelCard()}</section>`;
+    return `<section><div class="head"><h2>${esc(s.title || 'Videos')}</h2><a href="#/videos">View all ${icon('arrow')}</a></div>
+      <div class="rail reels">${list.map((v) => {
+        const p = v.sku && find(v.sku);
+        const words = p?.name || v.caption.split('\n')[0];
+        return `<a class="reel" href="#/videos/${encodeURIComponent(v.id)}" aria-label="Video${words ? `: ${esc(words)}` : ''}">${poster(v, 400) ? photo(poster(v, 400), 400, '', 'loading="lazy"') : ''}<i>${icon('play')}</i>${words ? `<span>${p ? `<b>${esc(priceText(p))}</b>` : ''}${esc(words)}</span>` : ''}</a>`;
+      }).join('')}</div>${channelCard()}</section>`;
+  },
   wholesale: () => wholesaleBanner(),
   products(s) {
     const list = S.products ? sectionProducts(S.products, s) : [];
@@ -189,13 +212,15 @@ const pages = {
     const size = S.size[sku];
     const more = S.products.filter((x) => x.sku !== sku && x.sizes.some((s) => p.sizes.includes(s))).slice(0, 8);
     const facts = [['Grade', p.condition], ['Condition', p.condition_notes], ['Colour', p.color], ['Material', p.material], ['Type', p.type], ['Product ID', p.sku]].filter(([, v]) => v);
-    const slides = p.images.length + (p.video ? 1 : 0);
+    const clip = p.video ? { url: p.video, poster: img(p.images[0], 1000) } : S.feed.find((v) => v.sku === sku);
+    const slides = p.images.length + (clip ? 1 : 0);
     const inBag = S.bag.some((b) => b.sku === sku);
     return { bar: 'Product', heart: p, foot: true, html: `<div class="product">
-    <div class="gallery"><div class="slides" tabindex="0" aria-label="Photos of ${esc(p.name)}">${p.images.map((u, i) => photo(u, 1000, `${p.name}, photo ${i + 1}`, i ? 'loading="lazy"' : 'fetchpriority="high"')).join('')}
-      ${p.video ? `<video src="${esc(p.video)}" controls playsinline preload="none" poster="${esc(img(p.images[0], 1000))}"></video>` : ''}</div>
+    <div class="gallery" data-sku="${esc(sku)}"><div class="screen"><div class="slides" tabindex="0" aria-label="Photos of ${esc(p.name)}">${p.images.map((u, i) => photo(u, 1000, `${p.name}, photo ${i + 1}`, `data-act="zoom" data-i="${i}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}`)).join('')}
+      ${clip ? `<video src="${esc(clip.url)}" controls playsinline preload="none" ${clip.poster ? `poster="${esc(clip.poster)}"` : ''}></video>` : ''}</div>
+      ${slides > 1 ? `<span class="at" aria-hidden="true"><b>1</b> / ${slides}</span>` : ''}<button class="icon full" data-act="zoom" aria-label="Photos in full screen">${icon('zoom')}</button></div>
       ${slides > 1 ? `<div class="thumbs">${p.images.map((u, i) => `<button data-act="slide" data-i="${i}" class="${i ? '' : 'on'}" aria-label="Photo ${i + 1}">${photo(u, 160, '', 'loading="lazy"')}</button>`).join('')}
-      ${p.video ? `<button data-act="slide" data-i="${p.images.length}" aria-label="Video">${icon('video')}</button>` : ''}</div>` : ''}</div>
+      ${clip ? `<button data-act="slide" data-i="${p.images.length}" aria-label="Video">${icon('video')}</button>` : ''}</div>` : ''}</div>
     <div class="buy">${p.brand ? `<p class="eyebrow">${esc(p.brand)}</p>` : ''}<h1>${esc(p.name)}</h1><span class="tag">${esc(p.condition || 'A-grade')} · Pre-Loved</span>
       <p class="price">${esc(priceText(p))}</p>
       ${p.sizes.length ? `<h2 class="label" id="sz">Select size${p.sizes.every((s) => sizeText(s).startsWith('EUR')) ? ' (EUR)' : ''}</h2><div class="wrap" role="group" aria-labelledby="sz">${p.sizes.map((s) => `<button class="chip ${s === size ? 'on' : ''}" aria-pressed="${s === size}" data-act="size" data-sku="${esc(sku)}" data-size="${esc(s)}">${esc(normSize(s))}</button>`).join('')}</div>`
@@ -207,6 +232,29 @@ const pages = {
       ${p.description ? `<details open><summary>Description</summary><p>${esc(p.description)}</p></details>` : ''}
       <details><summary>Delivery and payment</summary><p>${payText()}</p></details></div></div>
     ${more.length ? `<section><div class="head"><h2>More in your size</h2></div><div class="rail cards">${more.map(card).join('')}</div></section>` : ''}` };
+  },
+
+  videos(id) {
+    if (!S.products) return { tab: 'videos', html: S.failed ? failed() : '<div class="feed wait" aria-busy="true" aria-label="Loading videos"></div>' };
+    if (!S.feed.length) return { tab: 'videos', html: `<h1 class="title">Videos</h1><div class="empty"><h2>New videos are coming</h2><p>Follow our WhatsApp channel to see them first.</p></div>${channelCard()}` };
+    const follow = channelUrl() ? `<a class="pill" href="${esc(channelUrl())}" target="_blank" rel="noopener">Follow</a>` : '';
+    return { tab: 'videos', feed: (S.resume && S.clipAt) || id || true, html: `<h1 class="away">Videos</h1><div class="feed" tabindex="0" aria-label="Videos, swipe up for the next one">${S.feed.map((v) => {
+      const p = v.sku && find(v.sku);
+      const tall = !v.width || !v.height || v.height > v.width * 1.2;
+      const ask = waLink(S.terms.whatsapp, videoMessage(v, p, videoUrl(v.id)));
+      return `<article class="clip" data-id="${esc(v.id)}" aria-label="${esc(p?.name || v.caption.split('\n')[0] || 'REVIVE PK video')}">
+        <video class="${tall ? 'tall' : ''}" data-src="${esc(v.url)}" ${poster(v, 720) ? `poster="${esc(poster(v, 720))}"` : ''} muted loop playsinline preload="none"></video>
+        <button class="tap" data-act="clip" aria-label="Play or pause">${icon('play')}</button>
+        <p class="bad" role="status">This video did not load. Tap to try again.</p>
+        <div class="side"><button data-act="clipsound" aria-pressed="false" aria-label="Turn sound on">${icon('loud', 'on')}${icon('mute', 'off')}<span>Sound</span></button>
+          <button data-act="share" data-id="${esc(v.id)}">${icon('share')}<span>Share</span></button>
+          ${ask ? `<a href="${esc(ask)}" target="_blank" rel="noopener">${icon('chat')}<span>Ask</span></a>` : ''}</div>
+        <div class="under"><p class="who"><span class="mark"><img src="/shop/img/mark.webp" alt=""></span><b>REVIVE.PK</b>${follow}</p>
+          ${v.caption ? `<button class="words" data-act="caption" aria-expanded="false">${lines(v.caption)}</button>` : ''}
+          ${p ? `<a class="strip" href="#/p/${encodeURIComponent(p.sku)}">${photo(p.images[0], 160, '')}<span><b>${esc(p.name)}</b><small>${esc(sizeLabel(p.sizes))}</small></span><strong>${esc(priceText(p))}</strong>${icon('arrow')}</a>`
+            : v.sold ? `<a class="strip" href="#/shop"><span><b>This pair is sold</b><small>See the shoes in stock now</small></span>${icon('arrow')}</a>` : ''}</div>
+        <span class="run"><i></i></span></article>`;
+    }).join('')}<article class="clip end"><div><h2>You have seen all videos</h2><p class="muted">New ones come with every new stock.</p>${channelCard()}<a class="btn solid wide" href="#/shop">See all shoes ${icon('arrow')}</a></div></article></div>` };
   },
 
   bag() {
@@ -275,6 +323,7 @@ const pages = {
       <li><div><b>Pay for the shoes on delivery</b><small>In cash, when the parcel arrives.</small></div></li></ol>
     <p class="note">${icon('box')}<span>Wholesale has no Cash on Delivery. <a href="#/wholesale">See how wholesale works</a></span></p>
     ${wa('Assalam o Alaikum! Mujhe ek baat poochni hai.', 'Chat on WhatsApp', 'solid wide')}
+    ${channelCard()}
     <button class="btn line wide sound" data-act="sound" aria-pressed="${store.get('sound', true)}">Opening sound: ${store.get('sound', true) ? 'on' : 'off'}</button>
     <p class="muted small mid"><a href="/privacy">Privacy policy</a></p>` };
   },
@@ -290,8 +339,11 @@ function route() {
   const [name, arg] = path.split('/');
   return { name: Object.hasOwn(pages, name) ? name : 'home', arg: arg ? decodeURIComponent(arg) : '', params: Object.fromEntries(new URLSearchParams(qs)) };
 }
-const TABS = [['home', 'Home', ''], ['shop', 'Shop', 'shop'], ['wholesale', 'Wholesale', 'wholesale'], ['wishlist', 'Wishlist', 'wishlist'], ['help', 'Help', 'help']];
-const TAB_ICON = { home: 'home', shop: 'shop', wholesale: 'box', wishlist: 'heart', help: 'help' };
+// With videos in the shop they get a tab of their own; Help then moves to the top bar.
+const TABS = () => [['home', 'Home', ''], ['shop', 'Shop', 'shop'], ...(S.clips ? [['videos', 'Videos', 'videos']] : []), ['wholesale', 'Wholesale', 'wholesale'], ['wishlist', 'Wishlist', 'wishlist'],
+  ...(S.clips ? [] : [['help', 'Help', 'help']])];
+const TAB_ICON = { home: 'home', shop: 'shop', videos: 'play', wholesale: 'box', wishlist: 'heart', help: 'help' };
+const videoUrl = (id) => `${location.origin}/shop/#/videos/${encodeURIComponent(id)}`;
 
 function render() {
   const { name, arg, params } = route();
@@ -300,8 +352,8 @@ function render() {
   $('#top').innerHTML = `<div class="in">
     ${v.bar ? `<button class="icon back" data-act="back" aria-label="Back">${icon('back')}</button><p class="bar">${v.bar}</p>` : ''}
     <a class="brand ${v.bar ? 'wideonly' : ''}" href="#/" aria-label="REVIVE PK home"><span class="mark"><img src="/shop/img/mark.webp" alt=""></span><span><b>REVIVE PK</b><small>Give Quality a Second Life</small></span></a>
-    <nav class="links" aria-label="Shop">${[['Men', link({ gender: 'men' })], ['Women', link({ gender: 'women' })], ['New arrivals', link({ gender: 'new' })], ['Wholesale', '#/wholesale'], ['Help', '#/help']].map(([t, h]) => `<a href="${h}">${t}</a>`).join('')}</nav>
-    <div class="right">${v.bar ? '' : `<a class="icon" href="#/shop" data-act="gosearch" aria-label="Search">${icon('search')}</a>`}${v.heart ? heart(v.heart) : ''}<a class="icon wideonly" href="#/wishlist" aria-label="Wishlist">${icon('heart')}</a>${bagLink}</div></div>`;
+    <nav class="links" aria-label="Shop">${[['Men', link({ gender: 'men' })], ['Women', link({ gender: 'women' })], ['New arrivals', link({ gender: 'new' })], ...(S.clips ? [['Videos', '#/videos']] : []), ['Wholesale', '#/wholesale'], ['Help', '#/help']].map(([t, h]) => `<a href="${h}">${t}</a>`).join('')}</nav>
+    <div class="right">${v.bar ? '' : `<a class="icon" href="#/shop" data-act="gosearch" aria-label="Search">${icon('search')}</a>${S.clips ? `<a class="icon helplink" href="#/help" aria-label="Help">${icon('help')}</a>` : ''}`}${v.heart ? heart(v.heart) : ''}<a class="icon wideonly" href="#/wishlist" aria-label="Wishlist">${icon('heart')}</a>${bagLink}</div></div>`;
   // A redraw does not start the hero video again.
   const playing = $('.hero video');
   $('#main').innerHTML = (PREVIEW ? '<p class="preview" role="status">Preview. Customers do not see this until you press Save.</p>' : '') + v.html;
@@ -311,9 +363,9 @@ function render() {
   if (shown && !calm) { shown.muted = true; shown.play().catch(() => {}); } // some browsers wait for a tap: the first picture stays
   hero3d();
   document.body.className = [`page-${name}`, v.bar ? 'sub' : '', v.foot ? 'foot' : ''].join(' ');
-  $('#tabs').innerHTML = TABS.map(([k, t, h]) => `<a href="#/${h}" class="${v.tab === k ? 'on' : ''}" ${v.tab === k ? 'aria-current="page"' : ''}>${icon(TAB_ICON[k])}<span>${t}</span></a>`).join('');
+  $('#tabs').innerHTML = TABS().map(([k, t, h]) => `<a href="#/${h}" class="${v.tab === k ? 'on' : ''}" ${v.tab === k ? 'aria-current="page"' : ''}>${icon(TAB_ICON[k])}<span>${t}</span></a>`).join('');
   const chat = waLink(S.terms?.whatsapp, 'Assalam o Alaikum! Mujhe shoes chahiye.');
-  $('#float').innerHTML = !v.bar && name !== 'help' && chat ? `<a href="${esc(chat)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">${icon('chat')}</a>` : '';
+  $('#float').innerHTML = !v.bar && name !== 'help' && name !== 'videos' && chat ? `<a href="${esc(chat)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">${icon('chat')}</a>` : '';
   const p = name === 'p' && find(arg);
   document.title = p ? `${p.name} | REVIVE PK` : 'REVIVE PK | A-Grade Pre-Loved Footwear';
   // The chosen size or category is never hidden at the end of its row.
@@ -321,11 +373,26 @@ function render() {
   const slides = $('.slides');
   slides?.addEventListener('scroll', () => {
     const at = Math.round(slides.scrollLeft / slides.clientWidth);
-    document.querySelectorAll('.thumbs button').forEach((b, i) => b.classList.toggle('on', i === at));
+    if (slides.at === at) return;
+    slides.at = at;
+    document.querySelectorAll('.thumbs button').forEach((b, i) => {
+      b.classList.toggle('on', i === at);
+      if (i === at) b.parentElement.scrollTo({ left: b.offsetLeft - (b.parentElement.clientWidth - b.offsetWidth) / 2 });
+    });
+    const n = $('.screen .at b');
+    if (n) n.textContent = at + 1;
   }, { passive: true });
+  // The small photo of the card is already on the phone: it stands in until the big one has arrived.
+  const big = $('.slides img');
+  if (p && big && !big.complete) {
+    big.style.backgroundImage = `url("${img(p.images[0], 500)}")`;
+    for (const e of ['load', 'error']) big.addEventListener(e, () => { big.style.backgroundImage = ''; }, { once: true });
+  }
+  if (v.feed) startFeed($('.feed'), { first: v.feed === true ? '' : v.feed, calm });
 }
 /** Redraw without moving the page or the photo the customer is looking at. */
 function refresh() {
+  $('#main').classList.remove('enter');
   const y = scrollY;
   const x = $('.slides')?.scrollLeft || 0;
   const rails = [...document.querySelectorAll('.rail')].map((r) => r.scrollLeft);
@@ -350,6 +417,10 @@ async function load() {
     const d = await r.json();
     S.products = d.products;
     S.terms = d.terms;
+    S.feed = d.feed || [];
+    S.channel = d.channel;
+    S.clips = S.feed.length > 0;
+    store.set('clips', S.clips); // the next visit starts with the right tabs
     if (!PREVIEW && d.home) { S.home = d.home; store.set('home', d.home); } // kept, so the next visit starts with the right hero
   } catch {
     // Keep showing what is already on screen when a later refresh fails.
@@ -370,18 +441,37 @@ const acts = {
   filter() { S.filterOpen = !S.filterOpen; refresh(); },
   gosearch() { setTimeout(() => $('.search input')?.focus(), 60); },
   wish({ sku }) {
+    const saved = !S.wish.includes(sku);
     S.wish = S.wish.includes(sku) ? S.wish.filter((s) => s !== sku) : [...S.wish, sku];
     store.set('wish', S.wish);
     refresh();
+    if (saved) [...document.querySelectorAll('.heart')].filter((h) => h.dataset.sku === sku).forEach((h) => pop(h.firstElementChild));
   },
   size({ sku, size }) { S.size[sku] = size; refresh(); },
+  zoom({ i }) {
+    const p = find(route().arg);
+    if (!p) return;
+    openViewer(p.images.map((u, n) => photo(u, 1600, `${p.name}, photo ${n + 1}`, n === Number(i) ? '' : 'loading="lazy"')), Math.min(Number(i ?? $('.slides').at ?? 0), p.images.length - 1));
+  },
+  clip: () => clipToggle(),
+  clipsound: () => clipSound(),
+  caption(_, el) { el.setAttribute('aria-expanded', el.classList.toggle('open')); },
+  async share({ id }) {
+    const url = videoUrl(id);
+    try {
+      if (navigator.share) await navigator.share({ title: 'REVIVE PK', url });
+      else { await navigator.clipboard.writeText(url); toast('Link copied'); }
+    } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work'); }
+  },
   slide({ i }) { const s = $('.slides'); s.scrollTo({ left: i * s.clientWidth }); },
   add({ sku }) {
     const p = find(sku);
     if (needSize(p)) return askSize();
     S.bag = [...S.bag.filter((b) => b.sku !== sku), { sku, size: S.size[sku] || null, name: p.name }];
     store.set('bag', S.bag);
+    const from = spot(photoOf(sku));
     refresh();
+    flyToBag(from);
     return toast('Added to your bag');
   },
   remove({ sku }) { S.bag = S.bag.filter((b) => b.sku !== sku); store.set('bag', S.bag); refresh(); },
@@ -396,7 +486,7 @@ const acts = {
 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
-  if (el && el.tagName !== 'SELECT') acts[el.dataset.act]?.(el.dataset);
+  if (el && el.tagName !== 'SELECT') acts[el.dataset.act]?.(el.dataset, el);
   if (e.target.closest('a[href^="#/"]')) { S.fresh = true; S.shown = PAGE; }
 });
 document.addEventListener('change', (e) => { if (e.target.dataset.act === 'sort') go({ ...route().params, sort: e.target.value }); });
@@ -449,14 +539,33 @@ addEventListener('hashchange', () => {
   // Changing a filter stays where the filters are.
   const same = here.split('?')[0] === '#/shop' && location.hash.split('?')[0] === '#/shop';
   const keep = scrollY;
+  const [was, now] = [here, location.hash].map((h) => (h.startsWith('#/p/') ? decodeURIComponent(h.slice(4).split('?')[0]) : ''));
+  closeViewer();
+  if ($('.clip')) S.clipAt = clipNow();
+  S.resume = !S.fresh; // coming back to the videos continues where the customer left
   S.fresh = false;
   S.moved = true;
   here = location.hash;
   $('#toast').className = '';
   if (same) { render(); return scrollTo({ top: Math.min(keep, 320), behavior: 'instant' }); }
-  render();
-  $('#main').focus({ preventScroll: true });
-  return scrollTo({ top: y, behavior: 'instant' });
+  // To or from the page of a pair: its photo travels along.
+  return turn(() => {
+    render();
+    $('#main').classList.add('enter');
+    $('#main').focus({ preventScroll: true });
+    scrollTo({ top: y, behavior: 'instant' });
+  }, now || was);
+});
+// Back button of the phone with the photos open: only the photos close, on the page the same photo is showing.
+addEventListener('popstate', () => {
+  const at = closeViewer();
+  const s = $('.slides');
+  if (at !== null && s) s.scrollTo({ left: at * s.clientWidth, behavior: 'instant' });
+});
+document.addEventListener('keydown', (e) => {
+  if (route().name !== 'videos' || !$('.clip') || e.target.closest('a, button, input')) return;
+  const key = { ArrowDown: () => clipStep(1), ArrowUp: () => clipStep(-1), ' ': clipToggle, m: clipSound }[e.key];
+  if (key) { e.preventDefault(); key(); }
 });
 // The preview follows the dashboard: pressing Preview again updates the tab that is open.
 if (PREVIEW) addEventListener('storage', (e) => { if (e.key === 'revive.preview') { S.home = store.get('preview', null); refresh(); } });
@@ -466,10 +575,12 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden || Date.now() - loadedAt < 60000) return;
   loadedAt = Date.now();
   await load();
-  if (!/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) refresh();
+  // A video that is playing, and photos in full screen, are not interrupted.
+  if (!/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) && route().name !== 'videos' && !$('.viewer')) refresh();
 });
 render();
 load().then(() => {
   render();
+  $('#main').classList.add('enter');
   window.reviveBoot?.ready();
 });
