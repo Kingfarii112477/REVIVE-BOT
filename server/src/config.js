@@ -54,6 +54,8 @@ export const config = {
 
   meta: {
     appId: env.META_APP_ID || '',
+    // The ads API retires versions faster than WhatsApp's, so it has its own (docs/META_ADS.md).
+    adsApiVersion: env.META_ADS_API_VERSION || 'v27.0',
     dialogBase: (env.META_DIALOG_BASE || 'https://www.facebook.com').replace(/\/$/, ''),
   },
   // Netlify sets URL to the site's main address; Facebook Login must return to exactly this address.

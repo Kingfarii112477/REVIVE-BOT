@@ -27,6 +27,14 @@ const NAV = [
   { to: '/ai/analyzer', label: 'AI image analyzer', icon: '📸', perm: ['inventory'] },
   { to: '/marketing', label: 'Marketing agent', icon: '✍️', perm: ['inventory', 'marketing'] },
   { to: '/campaigns', label: 'WhatsApp campaigns', icon: '📣', perm: ['marketing'] },
+  { section: 'Meta ads', perm: ['ads'] },
+  { to: '/ads', label: 'Ads overview', icon: '📊', end: true, perm: ['ads'] },
+  { to: '/ads/accounts', label: 'Meta accounts', icon: '🏦', perm: ['ads'] },
+  { to: '/ads/campaigns', label: 'Campaigns & ads', icon: '🎯', perm: ['ads'], also: ['/ads/ad-sets', '/ads/ads', '/ads/creatives'] },
+  { to: '/ads/numbers', label: 'Numbers & leads', icon: '📞', perm: ['ads'], also: ['/ads/leads'] },
+  { to: '/ads/profit', label: 'Profit & budget', icon: '💰', perm: ['ads'], also: ['/ads/budget'] },
+  { to: '/ads/director', label: 'AI director & reports', icon: '🧠', perm: ['ads'], also: ['/ads/memory', '/ads/reports'] },
+  { to: '/ads/settings', label: 'Ads settings', icon: '🎚️', perm: ['ads'] },
   { section: 'CRM' },
   { to: '/customers', label: 'Customers CRM', icon: '👥', perm: ['customers'] },
   { to: '/analytics', label: 'Sales analytics', icon: '📈', perm: ['analytics'] },
@@ -79,7 +87,7 @@ export function Layout({ admin, onLogout }) {
             n.section ? (
               <div key={i} className="nav-section">{n.section}</div>
             ) : (
-              <NavLink key={n.to} to={n.to} end={n.end}>
+              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive || n.also?.some((p) => loc.pathname.startsWith(p)) ? 'active' : '')}>
                 <span className="nav-icon">{n.icon}</span>
                 {n.label}
                 {n.badge && Number(counts[n.badge]) > 0 && <span className="count">{counts[n.badge]}</span>}

@@ -11,6 +11,7 @@ import { query } from './db/pool.js';
 import { asyncHandler, ExternalApiError, HttpError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { runScheduledJobs } from './jobs/scheduler.js';
+import { adsRouter } from './routes/ads.js';
 import { adminRouter } from './routes/admin.js';
 import { aiRouter, marketingRouter } from './routes/ai.js';
 import { authRouter } from './routes/auth.js';
@@ -94,6 +95,8 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   app.use('/api/ai', aiLimiter, aiRouter);
   app.use('/api/marketing/generate', aiLimiter);
   app.use('/api/marketing', marketingRouter);
+  app.use(['/api/ads/ask', '/api/ads/ideas', '/api/ads/reports'], aiLimiter);
+  app.use('/api/ads', adsRouter);
   app.use('/api/social', socialRouter);
   app.use('/api/accounts', accountsRouter);
   app.use('/api/campaigns', campaignsRouter);

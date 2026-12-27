@@ -56,6 +56,7 @@ function privacyPage() {
     <li><strong>Messages:</strong> the messages, photos and other media you send us, and our replies.</li>
     <li><strong>Order details:</strong> your name, phone number, delivery address and city, the items you order and your payment status. Every order needs an advance delivery-charge payment; our team uses the payment screenshot and transaction ID you send to verify it.</li>
     <li><strong>Wholesale enquiries:</strong> business details you share with us, such as your shop name, city and the quantities you are interested in.</li>
+    <li><strong>Ad details:</strong> if you message us by tapping one of our ads on Facebook or Instagram, Meta tells us which ad it was. We use this only to see which ads work.</li>
     <li><strong>Preferences:</strong> the language you chat in and whether you have opted out of follow-up messages.</li>
   </ul>
   <p>We do not ask for card numbers, passwords or national ID numbers on WhatsApp.</p>

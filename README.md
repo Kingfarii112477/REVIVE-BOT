@@ -113,6 +113,7 @@ To receive real WhatsApp messages on your laptop you need a public HTTPS URL, e.
 6. **[Voice agent](docs/VOICE.md)**: voice notes, voice replies, language test results, costs and alternatives.
 7. **[Five WhatsApp accounts](docs/MULTI_WHATSAPP.md)**: how it works, connecting a number step by step, campaigns, costs and limits.
 8. **[Social media import](docs/SOCIAL_IMPORT.md)**: connecting Facebook and Instagram, how posts become draft products, and publishing them.
+9. **[Meta ads command center](docs/META_ADS.md)**: connecting an ad account (read only), where each number comes from, profit, budgets and the AI marketing director.
 
 ## Environment variables
 

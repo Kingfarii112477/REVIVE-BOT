@@ -15,6 +15,7 @@ import { addVideoFromWhatsApp, isFeedSender, NOT_READABLE } from '../services/sh
 import { handleWholesaleImage, noteVideoFromPhone } from '../services/wholesale.js';
 import { transcribeInbound } from '../services/voice.js';
 import { accountByPhoneNumberId, isActive, touchWebhook } from '../services/accounts.js';
+import { recordTouch } from '../services/ads/touches.js';
 import { clientFor } from '../services/whatsapp.js';
 
 const GREETING_RE =
@@ -241,6 +242,8 @@ async function handleInbound(account, msg, profileName) {
     timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : null,
   });
   if (!saved) return; // duplicate delivery from Meta
+  // Which ad brought this customer here. A problem with it must never cost the customer an answer.
+  if (msg.referral) await recordTouch({ referral: msg.referral, message: saved, customer, conversation, timestamp: msg.timestamp }).catch((err) => logger.error('ads.touch', err, { id: msg.id }));
   // Switched off: the message is kept for the team, but nothing is answered through this number.
   if (!account.enabled) {
     await query('update conversations set needs_attention = true where id = $1', [conversation.id]);

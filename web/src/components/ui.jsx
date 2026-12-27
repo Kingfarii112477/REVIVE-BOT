@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useState } from 'react';
 import { useTheme } from '../lib/theme.js';
 import { ADVANCE_LABELS, STATUS_LABELS } from '../lib/format.js';
 
@@ -89,10 +89,15 @@ export function Switch({ checked, onChange, label }) {
 }
 
 export function Field({ label, hint, children, full }) {
+  const id = useId();
+  // Ties the label to its box, so a tap on the label or a screen reader finds it.
+  const list = Children.toArray(children);
+  const box = list.findIndex((c) => isValidElement(c) && ['input', 'select', 'textarea'].includes(c.type));
+  const target = box >= 0 ? list[box].props.id || id : undefined;
   return (
     <div className={`field ${full ? 'full' : ''}`}>
-      {label && <label>{label}</label>}
-      {children}
+      {label && <label htmlFor={target}>{label}</label>}
+      {box >= 0 ? list.map((c, i) => (i === box ? cloneElement(c, { id: target }) : c)) : children}
       {hint && <div className="hint">{hint}</div>}
     </div>
   );

@@ -251,7 +251,9 @@ export async function setupApp({ extraEnv } = {}) {
     await pool.query(`truncate products, product_images, customers, conversations, messages, orders, order_items,
       order_status_history, wholesale_leads, wholesale_videos, human_handover, automation_settings, admin_notifications, error_logs,
       payments, payment_proofs, payment_events, activity_events, voice_language_tests, settings_audit,
-      inventory_movements, campaigns, config_versions, audit_log, shop_home, shop_videos, shop_feed restart identity cascade`);
+      inventory_movements, campaigns, config_versions, audit_log, shop_home, shop_videos, shop_feed,
+      meta_connections, meta_ad_accounts, business_expenses, meta_alerts, meta_reports, meta_recommendations, marketing_learnings restart identity cascade`);
+    await pool.query(`delete from meta_settings; insert into meta_settings (id) values (1); update job_locks set locked_until = now() where name = 'ads'`);
     await pool.query(`update whatsapp_accounts set name = 'WhatsApp ' || id, phone_number_id = null, waba_id = null, display_phone = null, verified_name = null,
       token_encrypted = null, token_hint = null, token_expires_at = null, app_secret_encrypted = null, enabled = true, status = 'not_connected',
       consecutive_failures = 0, last_ok_at = null, last_error = null, last_error_at = null, alerted_at = null, rate_limited_until = null, last_webhook_at = null`);

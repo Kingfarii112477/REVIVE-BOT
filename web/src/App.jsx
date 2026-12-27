@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { api } from './lib/api.js';
 import { Layout } from './components/Layout.jsx';
@@ -27,8 +27,12 @@ import VoiceSettings from './pages/VoiceSettings.jsx';
 import SocialMedia from './pages/SocialMedia.jsx';
 import Team from './pages/Team.jsx';
 import ShopAdmin from './pages/ShopAdmin.jsx';
+import { can } from './lib/format.js';
 import { AdminContext } from './lib/admin.js';
 import { AccountsProvider } from './lib/accounts.jsx';
+
+// Loaded only when someone opens it, so the rest of the dashboard stays small.
+const MetaAds = lazy(() => import('./pages/MetaAds.jsx'));
 
 export default function App() {
   const [admin, setAdmin] = useState(undefined);
@@ -71,6 +75,7 @@ export default function App() {
         <Route path="settings/whatsapp" element={<WhatsAppAccounts />} />
         <Route path="settings/payment" element={<PaymentSettings />} />
         <Route path="settings/voice" element={<VoiceSettings />} />
+        {can(admin, 'ads') && ['ads', 'ads/:page', 'ads/:page/:id'].map((path) => <Route key={path} path={path} element={<Suspense fallback={<Spinner />}><MetaAds /></Suspense>} />)}
         <Route path="shop-admin" element={<ShopAdmin />} />
         <Route path="shop-admin/:tab" element={<ShopAdmin />} />
         <Route path="team" element={<Team />} />

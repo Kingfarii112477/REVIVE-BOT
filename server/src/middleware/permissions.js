@@ -10,6 +10,7 @@ export const PERMISSIONS = {
   shop: 'Online shop: home page, hero photo or video, sections',
   customers: 'Chats, customers, handovers and wholesale leads',
   marketing: 'Marketing content and WhatsApp campaigns',
+  ads: 'Meta ads: spending, results, sales and profit of the whole business, AI marketing director',
   orders: 'Manage orders: details, summaries, cancellations',
   approve_payments: 'Verify or reject advance payments',
   dispatch: 'Dispatch, courier, tracking and delivery status',
@@ -26,7 +27,7 @@ export const ROLE_DEFAULTS = {
   agent: ['customers', 'orders'],
   support: ['customers'],
   inventory: ['inventory', 'pricing'],
-  marketing: ['marketing', 'analytics'],
+  marketing: ['marketing', 'analytics', 'ads'],
 };
 
 export const ROLES = {

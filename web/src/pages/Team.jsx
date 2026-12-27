@@ -6,7 +6,7 @@ import { dateTime } from '../lib/format.js';
 import { Badge, Empty, ErrorBox, Field, Modal, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
 
 const SHORT = {
-  marketing: 'Marketing', inventory: 'Inventory', pricing: 'Pricing', shop: 'Online shop', customers: 'Chats & customers', orders: 'Orders', approve_payments: 'Approve payments',
+  ads: 'Meta ads & profit', marketing: 'Marketing', inventory: 'Inventory', pricing: 'Pricing', shop: 'Online shop', customers: 'Chats & customers', orders: 'Orders', approve_payments: 'Approve payments',
   dispatch: 'Dispatch', payment_settings: 'Payment settings', voice_settings: 'Voice settings', ai_settings: 'AI & WhatsApp settings', analytics: 'Analytics',
 };
 

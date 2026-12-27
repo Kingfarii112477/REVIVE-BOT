@@ -3,6 +3,7 @@ import { logger } from '../lib/logger.js';
 import { one, query } from '../db/pool.js';
 import { runAgent } from '../agent/agent.js';
 import { answerMissed } from '../services/agentQueue.js';
+import { inBackground } from '../lib/runtime.js';
 import { runFollowups } from './followups.js';
 import { resumeIdlePhoneHandovers } from '../services/handover.js';
 import { cancelAbandonedOrders } from '../services/orders.js';
@@ -11,6 +12,7 @@ import { getSettings } from '../services/settings.js';
 import { runSocialImport } from '../services/social.js';
 import { checkAllAccounts } from '../services/accountHealth.js';
 import { runCampaigns } from '../services/campaigns.js';
+import { runAdsSync } from '../services/ads/sync.js';
 import { alertLowStock } from '../services/stock.js';
 import { tagVipCustomers } from '../services/vip.js';
 
@@ -48,7 +50,9 @@ export async function runScheduledJobs() {
     await query(`delete from rate_limits where reset_at < now() - interval '1 day'`);
     // New Facebook / Instagram posts become draft products (a few per run, so the AI limit is respected).
     const social = await runSocialImport().catch((err) => logger.error('social.import', err).then(() => ({ error: err.message })));
-    return { missed, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social };
+    // Meta ads: only when a login is connected. Its own job, so a long first download does not hold up the others.
+    const ads = (await one('select 1 from meta_connections limit 1')) ? await step('ads.sync', () => inBackground('ads', {}, () => runAdsSync())) : null;
+    return { missed, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social, ...(ads && { ads }) };
   } catch (err) {
     await logger.error('jobs.scheduler', err);
     return { error: err.message };
