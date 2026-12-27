@@ -26,6 +26,7 @@ import PaymentSettings from './pages/PaymentSettings.jsx';
 import VoiceSettings from './pages/VoiceSettings.jsx';
 import SocialMedia from './pages/SocialMedia.jsx';
 import Team from './pages/Team.jsx';
+import ShopAdmin from './pages/ShopAdmin.jsx';
 import { AdminContext } from './lib/admin.js';
 import { AccountsProvider } from './lib/accounts.jsx';
 
@@ -70,6 +71,8 @@ export default function App() {
         <Route path="settings/whatsapp" element={<WhatsAppAccounts />} />
         <Route path="settings/payment" element={<PaymentSettings />} />
         <Route path="settings/voice" element={<VoiceSettings />} />
+        <Route path="shop-admin" element={<ShopAdmin />} />
+        <Route path="shop-admin/:tab" element={<ShopAdmin />} />
         <Route path="team" element={<Team />} />
         <Route path="*" element={<Overview />} />
       </Route>

@@ -78,7 +78,21 @@ input::placeholder { color: #8a8a8a; }
 .hero h1 { margin: 10px 0 8px; }
 .hero h1 span { display: block; }
 .hero .pair { margin-top: 18px; }
-.hero > img { width: calc(100% + 32px); max-width: none; height: auto; margin: 8px -16px 0; }
+.hero > img, .hero > video { width: calc(100% + 32px); max-width: none; height: auto; margin: 8px -16px 0; }
+.hero > .own { max-height: 72vh; object-fit: cover; }
+.hero .solo { margin-top: 18px; }
+.hero.ghost .pic { height: 300px; margin: 16px -16px 0; }
+.hero.ghost strong { height: 64px; }
+.promo { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.promo > img, .promo > video { width: 100%; height: auto; max-height: 72vh; object-fit: cover; background: #050505; }
+.promo > div { padding: 20px 16px 16px; }
+.promo h2 { font-size: 24px; }
+.promo h2 + p { margin-top: 6px; }
+.promo .btn { margin-top: 16px; }
+.words h2 + p { margin-top: 6px; }
+.words p { max-width: 68ch; }
+.promo h2, .promo p, .words h2, .words p, .hero h1, .hero p { overflow-wrap: anywhere; }
+.preview { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: #fff; color: #000; font-weight: 700; font-size: 14px; }
 .trust { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
 .trust li { display: flex; gap: 10px; align-items: flex-start; padding: 14px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 .trust b { display: block; font-size: 14px; line-height: 1.3; }
@@ -238,7 +252,11 @@ details p { color: #c9c9c9; padding-bottom: 16px; }
   .hero { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; margin-top: 0; }
   .hero h1 { font-size: 56px; margin: 16px 0; }
   .hero .pair { display: flex; }
-  .hero > img { width: 100%; margin: 0; }
+  .hero > img, .hero > video, .hero.ghost .pic { width: 100%; margin: 0; }
+  .hero > .own { border-radius: 14px; }
+  .promo { display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
+  .promo.one { display: block; }
+  .promo > div { padding: 32px; }
   .rail { margin-left: 0; margin-right: 0; padding: 0; }
   .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .bulk { display: grid; grid-template-columns: 1fr 1fr; align-items: center; }

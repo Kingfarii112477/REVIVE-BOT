@@ -18,6 +18,7 @@ import { inventoryRouter } from './routes/inventory.js';
 import { legalRouter } from './routes/legal.js';
 import { accountsRouter, campaignsRouter } from './routes/accounts.js';
 import { shopRouter } from './routes/shop.js';
+import { shopAdminRouter } from './routes/shopAdmin.js';
 import { socialRouter } from './routes/social.js';
 import { audit } from './services/audit.js';
 import { createBackup } from './services/backup.js';
@@ -87,6 +88,7 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   const aiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: 'Too many AI requests, please wait a minute' } });
   app.use('/api/shop', shopRouter);
+  app.use('/api/shop-admin', shopAdminRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/inventory', inventoryRouter);
   app.use('/api/ai', aiLimiter, aiRouter);

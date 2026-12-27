@@ -19,6 +19,11 @@ export const analysisImageUrl = (url) => cloudinaryImage(url, 'c_limit,w_1024,h_
  * which keeps it under WhatsApp's 16 MB video limit.
  */
 export const VIDEO_TRANSFORMATION = 'du_90,c_limit,w_720,h_1280,vc_h264:baseline,ac_aac,br_1m';
+/** Videos of the shop app: the hero loops silently, a section video has sound. */
+export const SHOP_VIDEO = {
+  hero: 'du_30,c_limit,w_720,h_1280,vc_h264:baseline,ac_none,br_1m',
+  section: VIDEO_TRANSFORMATION,
+};
 export const VIDEO_FORMATS = ['mp4', 'mov', 'webm', '3gp', 'm4v', 'avi', 'mkv'];
 
 export function cloudinaryVideoUrls(cloudName, publicId, format) {

@@ -30,12 +30,13 @@ export function allBrands(products) {
 }
 
 const NEWEST = 20;
-export function filterProducts(products, { q, gender, brand, size, sort } = {}) {
+export function filterProducts(products, { q, gender, brand, size, max, sort } = {}) {
   let list = products;
   if (gender === 'new') list = list.slice(0, NEWEST); // the catalogue arrives newest first
   else if (gender) list = list.filter((p) => p.gender === gender || p.gender === 'unisex');
   if (brand) list = list.filter((p) => p.brand?.toLowerCase() === brand.toLowerCase());
   if (size) list = list.filter((p) => p.sizes.some((s) => normSize(s) === normSize(size)));
+  if (max) list = list.filter((p) => p.price != null && p.price <= Number(max));
   for (const w of String(q || '').toLowerCase().split(/\s+/).filter(Boolean)) {
     list = list.filter((p) => [p.name, p.brand, p.color, p.type, p.sku, ...p.sizes].join(' ').toLowerCase().includes(w));
   }
@@ -43,6 +44,17 @@ export function filterProducts(products, { q, gender, brand, size, sort } = {}) 
   if (sort === 'low') list = [...list].sort((a, b) => last(a.price) - last(b.price));
   if (sort === 'high') list = [...list].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
   return list;
+}
+
+/** Pairs of a "products" section of the home page: hand-picked ones in the chosen order, or a filter. Sold pairs are gone. */
+export function sectionProducts(products, s) {
+  if (s.source === 'pick') return s.skus.map((k) => products.find((p) => p.sku === k)).filter(Boolean);
+  return filterProducts(products, s).slice(0, s.limit);
+}
+/** Shop filters behind "View all" of such a section; null when there is nothing more to see. */
+export function sectionParams(s) {
+  if (s.source === 'pick') return null;
+  return Object.fromEntries(['gender', 'brand', 'size', 'max'].filter((k) => s[k]).map((k) => [k, s[k]]));
 }
 
 /** 03XX XXXXXXX, +92 3XX XXXXXXX or 0092...: returns 03XXXXXXXXX, or null. */

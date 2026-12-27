@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allBrands, allSizes, bagTotals, esc, filterProducts, img, orderMessage, phone, productMessage, waLink, wholesaleMessage,
+  allBrands, allSizes, bagTotals, esc, filterProducts, img, orderMessage, phone, productMessage, sectionParams, sectionProducts, waLink, wholesaleMessage,
 } from '../../netlify/public/shop/lib.js';
 
 const P = [
@@ -22,6 +22,13 @@ describe('shop app', () => {
     assert.deepEqual(skus(filterProducts(P, { sort: 'low' })), ['RVV-001', 'RVV-002', '42-05'], 'pairs without a price come last');
     assert.deepEqual(allSizes(P), ['38', '38.5', '42']);
     assert.deepEqual(allBrands([...P, P[1]])[0], 'Brooks');
+  });
+  test('home page sections: picked pairs in their order without sold ones, or a filter', () => {
+    assert.deepEqual(skus(sectionProducts(P, { source: 'pick', skus: ['42-05', 'SOLD', 'RVV-001'] })), ['42-05', 'RVV-001']);
+    assert.deepEqual(skus(sectionProducts(P, { source: 'filter', max: 5000, limit: 8, gender: '', brand: '', size: '' })), ['RVV-001'], 'a pair without a price is not "under 5,000"');
+    assert.equal(sectionProducts(P, { source: 'filter', limit: 2 }).length, 2);
+    assert.deepEqual(sectionParams({ source: 'filter', gender: 'men', brand: '', size: '', max: 5000 }), { gender: 'men', max: 5000 });
+    assert.equal(sectionParams({ source: 'pick', skus: [] }), null);
   });
   test('the order message has the product ID, size and price the AI agent needs', () => {
     assert.equal(productMessage({ ...P[1], size: '38.5' }), 'Assalam o Alaikum! Mujhe yeh pair order karna hai:\nRVV-002 - Brooks Glycerin 19, EUR 38.5, PKR 5,499');

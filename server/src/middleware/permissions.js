@@ -7,6 +7,7 @@ import { HttpError } from '../lib/errors.js';
 export const PERMISSIONS = {
   inventory: 'Manage inventory: products, stock, photos, videos, CSV import, AI photo tools, marketing content',
   pricing: 'Set and change prices',
+  shop: 'Online shop: home page, hero photo or video, sections',
   customers: 'Chats, customers, handovers and wholesale leads',
   marketing: 'Marketing content and WhatsApp campaigns',
   orders: 'Manage orders: details, summaries, cancellations',

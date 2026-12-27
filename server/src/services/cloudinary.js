@@ -28,18 +28,18 @@ async function call(path, form) {
   return data;
 }
 
-export async function uploadImage(buffer, mimeType, filename = 'product.jpg') {
+export async function uploadImage(buffer, mimeType, filename = 'product.jpg', folder = config.cloudinary.folder) {
   if (!isCloudinaryConfigured()) throw new ExternalApiError('Cloudinary', 0, 'Cloudinary credentials are not configured');
   const timestamp = Math.floor(Date.now() / 1000);
-  const params = { folder: config.cloudinary.folder, timestamp };
+  const params = { folder, timestamp };
   const form = new FormData();
   form.append('file', new Blob([buffer], { type: mimeType }), filename);
   form.append('api_key', config.cloudinary.apiKey);
   form.append('timestamp', String(timestamp));
-  form.append('folder', config.cloudinary.folder);
+  form.append('folder', folder);
   form.append('signature', sign(params));
   const data = await call('/image/upload', form);
-  return { url: data.secure_url, publicId: data.public_id };
+  return { url: data.secure_url, publicId: data.public_id, width: data.width ?? null, height: data.height ?? null };
 }
 
 export async function deleteImage(publicId) {
@@ -63,14 +63,14 @@ export async function deleteMedia(publicId, resourceType = 'image') {
  * (hosting platforms cap request size), and the API secret never leaves it: the browser only gets
  * a signature that is valid for this folder, these formats and the next hour.
  */
-export function signVideoUpload({ eager }) {
+export function signVideoUpload({ eager, folder = videoFolder() }) {
   if (!isCloudinaryConfigured()) throw new ExternalApiError('Cloudinary', 0, 'Cloudinary credentials are not configured');
   const timestamp = Math.floor(Date.now() / 1000);
   const params = {
     allowed_formats: VIDEO_FORMATS.join(','),
     eager,
     eager_async: 'true',
-    folder: `${config.cloudinary.folder}/videos`,
+    folder,
     timestamp,
   };
   return {
@@ -84,6 +84,8 @@ export function signVideoUpload({ eager }) {
 }
 
 export const videoFolder = () => `${config.cloudinary.folder}/videos`;
+/** Photos and videos of the shop's home page. */
+export const shopFolder = () => `${config.cloudinary.folder}/shop`;
 
 /**
  * Store a video that is already online (a social media post): Cloudinary downloads it itself,

@@ -1,6 +1,6 @@
 import {
-  allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, pkr, priceText, productMessage, sizeLabel,
-  waLink, wholesaleMessage,
+  allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, pkr, priceText, productMessage, sectionParams, sectionProducts,
+  sizeLabel, waLink, wholesaleMessage,
 } from './lib.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -12,7 +12,9 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(`revive.${k}`)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(`revive.${k}`, JSON.stringify(v)); } catch { /* private mode: kept for this visit only */ } },
 };
-const S = { products: null, terms: null, failed: false, bag: store.get('bag', []), wish: store.get('wish', []), form: store.get('form', {}),
+// The dashboard opens /shop/?preview to show a home page that is not saved yet. It is on this device only.
+const PREVIEW = new URLSearchParams(location.search).has('preview');
+const S = { products: null, terms: null, home: store.get(PREVIEW ? 'preview' : 'home', null), failed: false, bag: store.get('bag', []), wish: store.get('wish', []), form: store.get('form', {}),
   size: {}, shown: PAGE, pairs: null, filterOpen: false };
 const find = (sku) => S.products?.find((p) => p.sku === sku);
 
@@ -71,32 +73,74 @@ const wholesaleBanner = () => {
     <a class="btn solid wide" href="#/wholesale">See wholesale ${icon('arrow')}</a></div></section>`;
 };
 
+/** Where a button of the home page leads: a page of the shop, the WhatsApp chat or a website. */
+const cta = (label, to, cls) => {
+  if (!label || !to) return '';
+  if (to === 'whatsapp') return wa('Assalam o Alaikum! Mujhe shoes chahiye.', esc(label), cls);
+  const out = to.startsWith('https://');
+  return out || to.startsWith('#/') ? `<a class="btn ${cls}" href="${esc(to)}" ${out ? 'target="_blank" rel="noopener"' : ''}>${esc(label)} ${cls.includes('solid') ? icon('arrow') : ''}</a>` : '';
+};
+const lines = (v) => esc(v).replace(/\n/g, '<br>');
+const dims = (m) => (m.width && m.height ? `width="${Number(m.width)}" height="${Number(m.height)}"` : '');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+/** Hero video: silent loop. With "reduce motion" or data saver on, the customer starts it. */
+const heroMedia = (m) => {
+  if (!m) return '<img src="/shop/img/hero.webp" width="928" height="768" alt="Black running shoe above a round stage under a spotlight" fetchpriority="high">';
+  if (m.type === 'video') return `<video class="own" src="${esc(m.url)}" ${m.poster ? `poster="${esc(m.poster)}"` : ''} ${dims(m)} muted loop playsinline ${calm ? 'controls preload="none"' : 'autoplay preload="auto"'} aria-label="REVIVE PK video"></video>`;
+  return `<img class="own" src="${esc(img(m.url, 1200))}" ${dims(m)} alt="" fetchpriority="high">`;
+};
+
+const sections = {
+  trust: () => `<ul class="trust">
+      <li>${icon('shield')}<span><b>A-Grade checked</b><small>Condition shown on every pair</small></span></li>
+      <li>${icon('truck')}<span><b>Nationwide delivery</b><small>All over Pakistan</small></span></li>
+      <li>${icon('cash')}<span><b>Cash on Delivery</b><small>Retail orders only</small></span></li>
+      <li>${icon('box')}<span><b>Retail &amp; wholesale</b><small>Single pairs and bulk</small></span></li></ul>`,
+  sizes: (s) => (S.products?.length ? `<section><h2 class="eyebrow">${esc(s.title || 'Shop by size')}</h2><div class="rail">${allSizes(S.products).map((x) => `<a class="chip" href="${esc(link({ size: x }))}">${esc(x)}</a>`).join('')}</div></section>` : ''),
+  brands: (s) => (S.products?.length ? `<section><h2 class="eyebrow">${esc(s.title || 'Shop by brand')}</h2><div class="rail">${allBrands(S.products).slice(0, 12).map((b) => `<a class="pill" href="${esc(link({ brand: b }))}">${esc(b)}</a>`).join('')}</div></section>` : ''),
+  arrivals: (s) => `<section><div class="head"><h2>${esc(s.title || 'New arrivals')}</h2><a href="${link({ gender: 'new' })}">View all ${icon('arrow')}</a></div>
+      ${stock(() => (S.products.length ? grid(S.products.slice(0, s.limit || 8)) : '<p class="empty">New stock is coming soon.</p>'))}</section>`,
+  wholesale: () => wholesaleBanner(),
+  products(s) {
+    const list = S.products ? sectionProducts(S.products, s) : [];
+    if (!list.length) return ''; // everything in it is sold
+    const more = sectionParams(s);
+    return `<section><div class="head"><h2>${esc(s.title)}</h2>${more ? `<a href="${esc(link(more))}">View all ${icon('arrow')}</a>` : ''}</div>${grid(list)}</section>`;
+  },
+  banner(s) {
+    const m = s.media;
+    const words = s.title || s.text || (s.button && s.link);
+    if (!m && !words) return '';
+    return `<section class="promo ${m && words ? '' : 'one'}">${!m ? '' : m.type === 'video'
+      ? `<video src="${esc(m.url)}" ${m.poster ? `poster="${esc(m.poster)}"` : ''} ${dims(m)} controls playsinline preload="none"></video>`
+      : `<img src="${esc(img(m.url, 1200))}" ${dims(m)} alt="${esc(words ? '' : 'REVIVE PK')}" loading="lazy">`}
+      ${words ? `<div>${s.title ? `<h2>${esc(s.title)}</h2>` : ''}${s.text ? `<p class="muted">${lines(s.text)}</p>` : ''}${cta(s.button, s.link, 'solid wide')}</div>` : ''}</section>`;
+  },
+  text: (s) => `<section class="words">${s.title ? `<h2>${esc(s.title)}</h2>` : ''}<p class="muted">${lines(s.text)}</p></section>`,
+};
+const heroGhost = '<section class="hero ghost" aria-busy="true" aria-label="Loading"><div><b></b><strong></strong><small></small></div><span class="pic"></span></section>';
+const hero = (h) => {
+  const [first, ...rest] = h.title.split('\n');
+  const buttons = [cta(h.button, h.link, 'solid'), cta(h.button2, h.link2, 'line')].filter(Boolean);
+  return `<section class="hero"><div>${h.eyebrow ? `<p class="eyebrow lead">${esc(h.eyebrow)}</p>` : ''}<h1>${esc(first)}${rest.map((l) => ` <span>${esc(l)}</span>`).join('')}</h1>
+      ${h.text ? `<p class="muted">${esc(h.text)}</p>` : ''}
+      ${buttons.length ? `<div class="${buttons.length > 1 ? 'pair' : 'solo'}">${buttons.join('')}</div>` : ''}</div>${heroMedia(h.media)}</section>`;
+};
+
 const pages = {
   home() {
     return { tab: 'home', html: `
     <form class="search" data-form="search" role="search">${icon('search')}<input name="q" type="search" placeholder="Search shoes, brand or size" aria-label="Search shoes"></form>
-    <section class="hero"><div><p class="eyebrow lead">Premium imported</p><h1>A-Grade <span>Pre-Loved Footwear</span></h1>
-      <p class="muted">Imported brands, checked quality, affordable prices</p>
-      <div class="pair"><a class="btn solid" href="#/shop">Shop now ${icon('arrow')}</a><a class="btn line" href="#/wholesale">Wholesale</a></div></div>
-      <img src="/shop/img/hero.webp" width="928" height="768" alt="Black running shoe above a round stage under a spotlight" fetchpriority="high"></section>
-    <ul class="trust">
-      <li>${icon('shield')}<span><b>A-Grade checked</b><small>Condition shown on every pair</small></span></li>
-      <li>${icon('truck')}<span><b>Nationwide delivery</b><small>All over Pakistan</small></span></li>
-      <li>${icon('cash')}<span><b>Cash on Delivery</b><small>Retail orders only</small></span></li>
-      <li>${icon('box')}<span><b>Retail &amp; wholesale</b><small>Single pairs and bulk</small></span></li></ul>
-    ${S.products?.length ? `
-    <section><h2 class="eyebrow">Shop by size</h2><div class="rail">${allSizes(S.products).map((s) => `<a class="chip" href="${link({ size: s })}">${esc(s)}</a>`).join('')}</div></section>
-    <section><h2 class="eyebrow">Shop by brand</h2><div class="rail">${allBrands(S.products).slice(0, 12).map((b) => `<a class="pill" href="${esc(link({ brand: b }))}">${esc(b)}</a>`).join('')}</div></section>` : ''}
-    <section><div class="head"><h2>New arrivals</h2><a href="${link({ gender: 'new' })}">View all ${icon('arrow')}</a></div>
-      ${stock(() => (S.products.length ? grid(S.products.slice(0, 8)) : '<p class="empty">New stock is coming soon.</p>'))}</section>
-    ${wholesaleBanner()}` };
+    ${S.home ? `${hero(S.home.hero)}
+    ${S.home.sections.map((x) => (Object.hasOwn(sections, x.type) ? sections[x.type](x) : '')).join('\n')}` : S.failed ? failed() : heroGhost}` };
   },
 
   shop(_, f) {
     const list = S.products ? filterProducts(S.products, f) : [];
     const set = (k, v) => { const n = { ...f, [k]: v }; for (const x of Object.keys(n)) if (!n[x]) delete n[x]; return esc(link(n)); };
     const tab = (v, t) => `<a class="pill ${(f.gender || '') === v ? 'on' : ''}" ${(f.gender || '') === v ? 'aria-current="true"' : ''} href="${set('gender', v)}">${t}</a>`;
-    const active = ['q', 'brand', 'size'].filter((k) => f[k]);
+    const active = ['q', 'brand', 'size', 'max'].filter((k) => f[k]);
+    const label = (k) => (k === 'size' ? `EUR ${f[k]}` : k === 'max' ? `Up to ${pkr(f[k])}` : f[k]);
     return { tab: 'shop', html: `
     <form class="search" data-form="search" role="search">${icon('search')}<input name="q" type="search" value="${esc(f.q || '')}" placeholder="Search shoes, brand or size" aria-label="Search shoes"></form>
     <h1 class="title">All shoes</h1><p class="muted">A-Grade Pre-Loved Footwear</p>
@@ -109,7 +153,7 @@ const pages = {
       const on = f.size && normSize(f.size) === s;
       return `<a class="chip ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''} href="${set('size', on ? '' : s)}">${esc(s)}</a>`;
     }).join('')}</div>` : ''}
-    ${active.length ? `<div class="wrap">${active.map((k) => `<a class="pill x" href="${set(k, '')}" aria-label="Remove ${esc(f[k])}">${esc(k === 'size' ? `EUR ${f[k]}` : f[k])}${icon('close')}</a>`).join('')}</div>` : ''}
+    ${active.length ? `<div class="wrap">${active.map((k) => `<a class="pill x" href="${set(k, '')}" aria-label="Remove ${esc(label(k))}">${esc(label(k))}${icon('close')}</a>`).join('')}</div>` : ''}
     ${stock(() => (list.length ? `<p class="count">${list.length} ${list.length === 1 ? 'pair' : 'pairs'}</p>${grid(list.slice(0, S.shown))}
       ${list.length > S.shown ? '<button class="btn line wide" data-act="more">Load more</button>' : ''}`
       : `<div class="empty"><h2>No pair found</h2><p>Try another size or brand, or ask us on WhatsApp.</p>${wa('Assalam o Alaikum! Mujhe shoes chahiye.', 'Ask on WhatsApp', 'solid')}</div>`), 6)}` };
@@ -235,7 +279,13 @@ function render() {
     <a class="brand ${v.bar ? 'wideonly' : ''}" href="#/" aria-label="REVIVE PK home"><span class="mark"><img src="/shop/img/mark.webp" alt=""></span><span><b>REVIVE PK</b><small>Give Quality a Second Life</small></span></a>
     <nav class="links" aria-label="Shop">${[['Men', link({ gender: 'men' })], ['Women', link({ gender: 'women' })], ['New arrivals', link({ gender: 'new' })], ['Wholesale', '#/wholesale'], ['Help', '#/help']].map(([t, h]) => `<a href="${h}">${t}</a>`).join('')}</nav>
     <div class="right">${v.bar ? '' : `<a class="icon" href="#/shop" data-act="gosearch" aria-label="Search">${icon('search')}</a>`}${v.heart ? heart(v.heart) : ''}<a class="icon wideonly" href="#/wishlist" aria-label="Wishlist">${icon('heart')}</a>${bagLink}</div></div>`;
-  $('#main').innerHTML = v.html;
+  // A redraw does not start the hero video again.
+  const playing = $('.hero video');
+  $('#main').innerHTML = (PREVIEW ? '<p class="preview" role="status">Preview. Customers do not see this until you press Save.</p>' : '') + v.html;
+  const clip = $('.hero video');
+  if (clip && playing?.getAttribute('src') === clip.getAttribute('src')) clip.replaceWith(playing);
+  const shown = $('.hero video');
+  if (shown && !calm) { shown.muted = true; shown.play().catch(() => {}); } // some browsers wait for a tap: the first picture stays
   document.body.className = [`page-${name}`, v.bar ? 'sub' : '', v.foot ? 'foot' : ''].join(' ');
   $('#tabs').innerHTML = TABS.map(([k, t, h]) => `<a href="#/${h}" class="${v.tab === k ? 'on' : ''}" ${v.tab === k ? 'aria-current="page"' : ''}>${icon(TAB_ICON[k])}<span>${t}</span></a>`).join('');
   const chat = waLink(S.terms?.whatsapp, 'Assalam o Alaikum! Mujhe shoes chahiye.');
@@ -271,11 +321,12 @@ function toast(t) {
 async function load() {
   S.failed = false;
   try {
-    const r = await fetch('/api/shop/catalog');
+    const r = await fetch('/api/shop/catalog?v=2');
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     S.products = d.products;
     S.terms = d.terms;
+    if (!PREVIEW && d.home) { S.home = d.home; store.set('home', d.home); } // kept, so the next visit starts with the right hero
   } catch {
     // Keep showing what is already on screen when a later refresh fails.
     if (!S.products) S.failed = true;
@@ -377,6 +428,8 @@ addEventListener('hashchange', () => {
   $('#main').focus({ preventScroll: true });
   return scrollTo({ top: y, behavior: 'instant' });
 });
+// The preview follows the dashboard: pressing Preview again updates the tab that is open.
+if (PREVIEW) addEventListener('storage', (e) => { if (e.key === 'revive.preview') { S.home = store.get('preview', null); refresh(); } });
 // Sold pairs disappear when the customer comes back to the app, unless they are typing.
 let loadedAt = Date.now();
 document.addEventListener('visibilitychange', async () => {

@@ -31,6 +31,7 @@ const NAV = [
   { to: '/customers', label: 'Customers CRM', icon: '👥', perm: ['customers'] },
   { to: '/analytics', label: 'Sales analytics', icon: '📈', perm: ['analytics'] },
   { section: 'Configuration' },
+  { to: '/shop-admin', label: 'Online shop', icon: '🛒', perm: ['shop'] },
   { to: '/settings/payment', label: 'Payments & orders', icon: '💳', perm: ['payment_settings', 'ai_settings'] },
   { to: '/settings/voice', label: 'Voice agent', icon: '🎙️', perm: ['voice_settings', 'ai_settings'] },
   { to: '/settings/ai', label: 'AI settings', icon: '✦', perm: ['ai_settings'] },

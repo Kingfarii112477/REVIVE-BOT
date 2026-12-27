@@ -16,7 +16,7 @@ const IMAGE_TYPES = /^image\/(jpeg|png|webp|heic|heif)$/;
  * small enough for WhatsApp, and fixes EXIF rotation. Falls back to the original
  * when the browser cannot decode the format (e.g. HEIC outside Safari).
  */
-export async function compressImage(file, { max = 1600, quality = 0.85 } = {}) {
+export async function compressImage(file, { max = 1600, quality = 0.85, background = '#fff' } = {}) {
   if (!IMAGE_TYPES.test(file.type) && !/\.(heic|heif)$/i.test(file.name)) {
     throw new Error(`${file.name}: only JPEG, PNG, WebP or HEIC photos`);
   }
@@ -43,7 +43,7 @@ export async function compressImage(file, { max = 1600, quality = 0.85 } = {}) {
   canvas.width = Math.round(w * scale);
   canvas.height = Math.round(h * scale);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = background; // behind transparent parts
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   source.close?.();
@@ -90,6 +90,8 @@ const MAX_VIDEO_MB = 1024;
 export const VIDEO_STAGES = { shrink: 'Step 1 of 2: making the video smaller. Keep this page open', upload: 'Uploading video' };
 
 export const uploadProductVideo = (productId, file, onProgress) => uploadVideo(`/products/${productId}/videos`, file, onProgress);
+/** Video of the shop's home page. `use`: 'hero' (silent loop) or 'section' (with sound). */
+export const uploadShopVideo = (use, file, onProgress) => uploadVideo(`/shop-admin/videos/${use}`, file, onProgress);
 export const uploadWholesaleVideo = (file, onProgress) => uploadVideo('/wholesale-videos', file, onProgress);
 /** Video of the pairs selected for one wholesale buyer. */
 export const uploadSelectedVideo = (leadId, file, onProgress) => uploadVideo(`/wholesale-leads/${leadId}/videos`, file, onProgress);
@@ -133,7 +135,7 @@ async function uploadVideo(path, original, onProgress) {
     xhr.send(form);
   });
   const saved = await api.post(path, {
-    public_id: uploaded.public_id, format: uploaded.format, duration: uploaded.duration, bytes: uploaded.bytes,
+    public_id: uploaded.public_id, format: uploaded.format, duration: uploaded.duration, bytes: uploaded.bytes, width: uploaded.width, height: uploaded.height,
   });
   return { ...saved, silent };
 }

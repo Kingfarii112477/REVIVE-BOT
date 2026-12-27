@@ -7,6 +7,7 @@ import { logger } from '../lib/logger.js';
 import { businessWhatsAppNumber } from './marketing.js';
 import { searchProducts } from './products.js';
 import { getSettings, tokenChoices } from './settings.js';
+import { DEFAULT_HOME, getShopHome, publicHome } from './shopHome.js';
 
 const MAX_PRODUCTS = 400;
 const MAX_IMAGES = 8;
@@ -60,15 +61,20 @@ let cacheAt = 0;
 let loading = null;
 
 async function load() {
-  const [{ items }, settings] = await Promise.all([
+  const [{ items }, settings, home] = await Promise.all([
     searchProducts({ purpose: 'retail', inStockOnly: true, limit: MAX_PRODUCTS, maxLimit: MAX_PRODUCTS }),
     getSettings(),
+    getShopHome().then((r) => r.home).catch((err) => {
+      logger.warn('shop.home_failed', { error: err.message });
+      return DEFAULT_HOME; // the shoes matter more than the decoration
+    }),
   ]);
   const whatsapp = await businessWhatsAppNumber().catch((err) => {
     logger.warn('shop.number_lookup_failed', { error: err.message });
     return null;
   });
   return {
+    home: publicHome(home),
     terms: publicTerms(settings, whatsapp),
     // A pair without a photo is not shown: customers buy these from the photos.
     products: items.map(publicProduct).filter((p) => p.images.length)
