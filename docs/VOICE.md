@@ -3,6 +3,7 @@
 The AI understands customer **voice notes** and answers them with **voice notes in the same WhatsApp chat**. Typed messages are answered with text. WhatsApp never plays a voice note by itself: the customer taps ▶. Everything uses the official APIs:
 
 - **Gemini** writes down the speech (speech-to-text) and generates the voice (text-to-speech).
+- **Uplift AI** (optional) speaks the Urdu voice notes with a Pakistani voice. See [Uplift AI](#uplift-ai-urdu-voice).
 - **WhatsApp Cloud API** downloads incoming voice notes and sends voice notes (Ogg/Opus, uploaded as media).
 
 Settings are in *Dashboard → Configuration → Voice agent*. You need the *Voice settings* permission.
@@ -28,13 +29,14 @@ Settings are in *Dashboard → Configuration → Voice agent*. You need the *Voi
 | Reply as | Text only · Voice only · Text + Voice |
 | Send voice | When the customer sends voice · Always |
 | Reply length | Short (≈20 s) · Medium (≈40 s). Longer answers, such as lists or prices of many shoes, stay text. |
+| Urdu voice (Uplift AI) | 6 female and 6 male voices, or off. Shown when the key is set. |
 | Voice gender and voice | Female or male Gemini voices. They are synthetic voices and do not imitate real people. |
 | Language | The customer's language (auto), or always one language, plus a fallback language |
 | Accent style | Pakistani · Neutral |
 | Speaking style | Natural · Clear · Expressive |
 | Speed and pitch | Slow/Normal/Fast · Low/Medium/High |
 
-*Accent*, *style*, *speed* and *pitch* are instructions to the voice model, not separate voices. Listen to the test to judge them.
+*Accent*, *style*, *speed* and *pitch* are instructions to the Gemini voice, not separate voices. They do not change the Uplift voice. Listen to the test to judge them.
 
 **Default:** a voice note gets one voice note, without a text copy. *Text + Voice* sends both.
 
@@ -87,6 +89,18 @@ Sending real voice notes to a phone still needs one manual check on WhatsApp aft
 
 The automatic test checks that the speech is **understandable** and that the numbers are right. It can't judge how natural the accent sounds, so have a native speaker listen to each sample before you switch voice on.
 
+## Uplift AI (Urdu voice)
+
+Set `UPLIFT_API_KEY` in the server's environment and deploy. From then on:
+
+- **Urdu** replies are spoken by Uplift AI. The default voices are *Helpdesk Agent* (female) and *Broadband Support* (male).
+- **English**, and text in Roman letters, stays with Gemini: Uplift's voices speak Urdu and need Urdu letters.
+- **If Uplift cannot speak** (credit used up, wrong key, outage, silent audio), Gemini speaks the same voice note. A wrong key, used-up credit or refused request is written to the dashboard's error log as `voice.uplift`.
+- **The number check stays.** A wrong price or size is never sent; Gemini gets one try, then the customer gets the text.
+- **Test voice** shows which voice spoke (`uplift-orator`) and, if Uplift failed, why.
+
+Uplift's documented limits: 2,500 characters and 100 requests a minute. Speech uses the credit of your Uplift account; see your account for the price.
+
 ## Costs and limits
 
 - **Free tier:** the native-audio (Live API) models speak first. Google does not publish their exact free limit. The text-to-speech models are the backup and allow about **10 voice notes a day** each. A model that reports a full quota rests for a while and the next one is used.
@@ -109,6 +123,7 @@ Any of these can replace `synthesize()` in `server/src/services/voice.js`. The t
 | `GEMINI_TTS_MODEL` | `gemini-3.8-flash-tts` | Speech model, also selectable in the dashboard |
 | `GEMINI_TTS_FALLBACK_MODEL` | `gemini-3.8-flash-lite-tts` | Tried when the first model fails or is rate-limited. Set it empty to disable. |
 | `GEMINI_LIVE_MODELS` | four native-audio models | Speak the voice notes, in this order, before the two above |
+| `UPLIFT_API_KEY` | empty | Turns on the Uplift AI voice for Urdu |
 | `GEMINI_STT_MODEL` | `gemini-3.1-flash-lite` | Writes down speech |
 | `GEMINI_FALLBACK_MODEL` | `gemini-3.1-flash-lite` | Answers when the chat model is rate-limited or overloaded |
 

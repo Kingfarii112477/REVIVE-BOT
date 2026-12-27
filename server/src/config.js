@@ -113,6 +113,12 @@ export const config = {
     // Native-audio models that speak the voice notes, in order of preference. The text-to-speech models above are the backup.
     liveModels: (env.GEMINI_LIVE_MODELS ?? 'gemini-3.1-flash-live-preview,gemini-3.8-live,gemini-4-live,gemini-2.5-flash-native-audio-latest')
       .split(',').map((s) => s.trim()).filter(Boolean),
+    // Uplift AI speaks the Urdu voice notes when its key is set; Gemini stays the backup.
+    uplift: {
+      apiKey: (env.UPLIFT_API_KEY || env.UPLIFTAI_API_KEY || env.UPLIFT_AI_API_KEY || '').trim(),
+      apiBase: (env.UPLIFT_API_BASE || 'https://api.upliftai.org/v1').replace(/\/$/, ''),
+      timeoutMs: int(env.UPLIFT_TIMEOUT_MS, 20000),
+    },
   },
 
   inboundDebounceMs: int(env.INBOUND_DEBOUNCE_MS, 2500),
@@ -126,6 +132,7 @@ export function integrationStatus() {
   return {
     database: Boolean(config.databaseUrl),
     gemini: Boolean(config.gemini.apiKey),
+    upliftVoice: Boolean(config.voice.uplift.apiKey),
     whatsapp: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
     whatsappWebhook: Boolean(config.whatsapp.verifyToken && config.whatsapp.appSecret),
     whatsappTemplates: Boolean(config.whatsapp.accessToken && config.whatsapp.businessAccountId),

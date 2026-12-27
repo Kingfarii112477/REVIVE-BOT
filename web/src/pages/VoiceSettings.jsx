@@ -6,7 +6,7 @@ import { useSettings } from '../lib/useSettings.js';
 import { dateTime, LANGUAGE_NAMES } from '../lib/format.js';
 import { Badge, ErrorBox, Field, PageHead, Segmented, Spinner, Switch, useToast } from '../components/ui.jsx';
 
-const KEYS = ['voice_enabled', 'voice_transcribe_incoming', 'voice_reply_mode', 'voice_reply_when', 'voice_gender', 'voice_name',
+const KEYS = ['voice_enabled', 'voice_transcribe_incoming', 'voice_reply_mode', 'voice_reply_when', 'voice_gender', 'voice_name', 'voice_uplift_voice',
   'voice_language_mode', 'voice_preferred_language', 'voice_accent', 'voice_speed', 'voice_pitch', 'voice_style', 'voice_response_length',
   'voice_tts_model', 'voice_stt_model'];
 
@@ -32,6 +32,7 @@ export default function VoiceSettings() {
         <div className="card">
           <div className="row wrap">
             <Badge tone={v.gemini_configured ? 'good' : 'bad'}>{v.gemini_configured ? 'Gemini connected' : 'Gemini key missing'}</Badge>
+            <Badge tone={v.uplift.configured ? 'good' : 'gray'}>{v.uplift.configured ? 'Uplift AI key set' : 'Uplift AI key not set'}</Badge>
             <Badge tone={v.whatsapp_configured ? 'good' : 'bad'}>{v.whatsapp_configured ? 'WhatsApp connected' : 'WhatsApp not configured'}</Badge>
             <Badge tone={v.encoder?.ok ? 'good' : 'bad'}>{v.encoder?.ok ? `Voice-note encoder: ${v.encoder.engine}` : `Voice-note encoder unavailable: ${v.encoder?.error}`}</Badge>
             <span className="faint small">Speech: {v.speech_models.join(' → ')} · Transcription: {v.stt_model}</span>
@@ -72,10 +73,18 @@ export default function VoiceSettings() {
             <h2>Voice</h2>
             <div className="form-grid wide">
               <Field label="Voice gender">
-                <Segmented value={d.voice_gender} onChange={(g) => { s.set('voice_gender', g); s.set('voice_name', ''); }}
+                <Segmented value={d.voice_gender} onChange={(g) => { s.set('voice_gender', g); s.set('voice_name', ''); if (d.voice_uplift_voice !== 'off') s.set('voice_uplift_voice', ''); }}
                   options={[{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }]} />
               </Field>
-              <Field label="Voice" hint="Gemini's built-in synthetic voices. They do not imitate real people.">
+              {v.uplift.configured && (
+                <Field label="Urdu voice (Uplift AI)" hint="Speaks the Urdu voice notes. If it cannot, Gemini takes over by itself.">
+                  <select className="select" value={d.voice_uplift_voice} onChange={(e) => s.set('voice_uplift_voice', e.target.value)}>
+                    {v.uplift.voices[d.voice_gender].map((o, i) => <option key={o.id} value={i ? o.id : ''}>{o.name} ({o.about}){i ? '' : ' · default'}</option>)}
+                    <option value="off">Off: Gemini speaks Urdu too</option>
+                  </select>
+                </Field>
+              )}
+              <Field label={v.uplift.configured ? 'Voice for English and backup (Gemini)' : 'Voice'} hint="Gemini's built-in synthetic voices. They do not imitate real people.">
                 <select className="select" value={d.voice_name} onChange={(e) => s.set('voice_name', e.target.value)}>
                   <option value="">Default ({d.voice_gender === 'male' ? 'Charon' : 'Kore'})</option>
                   {v.voices[d.voice_gender].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -90,7 +99,7 @@ export default function VoiceSettings() {
                   {v.languages.map((l) => <option key={l.code} value={l.code}>{l.name}{ready(l.code) ? '' : ' (not tested)'}</option>)}
                 </select>
               </Field>
-              <Field label="Accent style" hint="An instruction to the voice model, not a separate voice. Listen to the test to judge it.">
+              <Field label="Accent style" hint={`An instruction to the Gemini voice, not a separate voice.${v.uplift.configured ? ' Accent, style, speed and pitch do not change the Uplift voice.' : ' Listen to the test to judge it.'}`}>
                 <Segmented value={d.voice_accent} onChange={set('voice_accent')} options={[{ value: 'pakistani', label: 'Pakistani' }, { value: 'neutral', label: 'Neutral' }]} />
               </Field>
               <Field label="Speaking style">
@@ -156,6 +165,7 @@ function LangRow({ v, lang, test, disabled, onTested }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [audio, setAudio] = useState(null);
+  const [failed, setFailed] = useState([]);
   const r = readiness(v, lang.code);
   const needsText = !lang.sample;
   useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); }, [audio]);
@@ -163,6 +173,7 @@ function LangRow({ v, lang, test, disabled, onTested }) {
     setBusy(true);
     try {
       const res = await api.post('/voice/test', { language: lang.code, ...(text.trim() ? { text: text.trim() } : {}) });
+      setFailed(res.failed_models || []);
       if (res.audio_wav_base64) {
         // A blob: URL (allowed by the page's security policy, unlike data: audio).
         const bytes = Uint8Array.from(atob(res.audio_wav_base64), (ch) => ch.charCodeAt(0));
@@ -195,6 +206,7 @@ function LangRow({ v, lang, test, disabled, onTested }) {
         {!needsText && <div className="faint" dir="auto">“{test?.sample_text || lang.sample}”</div>}
         {test?.transcript && <div dir="auto">Heard: “{test.transcript}”</div>}
         {test?.error && <div style={{ color: 'var(--t-bad)' }}>{test.error}</div>}
+        {failed.map((f) => <div key={f.model} style={{ color: 'var(--t-bad)' }}>{f.model} could not speak: {f.error}</div>)}
         {audio && <audio controls src={audio} />}
       </div>
       <button className="btn sm" disabled={disabled || busy || (needsText && !text.trim())} onClick={run}>{busy ? 'Testing…' : 'Test voice'}</button>

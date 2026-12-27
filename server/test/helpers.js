@@ -162,6 +162,20 @@ export async function startMocks() {
     res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] }));
   });
 
+  // Uplift AI speech. fail: [status, ...] answered in order before succeeding.
+  const uplift = { requests: [], fail: [], audio: null };
+  const upliftServer = await listen(async (req, res) => {
+    uplift.requests.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(await readBody(req)) });
+    const status = uplift.fail.shift();
+    if (status) {
+      res.statusCode = status;
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ message: `mock uplift ${status}`, statusCode: status }));
+    }
+    res.setHeader('content-type', 'audio/wav');
+    return res.end(uplift.audio || toneWav(1.1, 22050));
+  });
+
   const wss = new WebSocketServer({ noServer: true });
   geminiServer.on('upgrade', (req, socket, head) => wss.handleUpgrade(req, socket, head, (ws) => {
     const call = { url: req.url, key: req.headers['x-goog-api-key'], closed: false };
@@ -195,9 +209,11 @@ export async function startMocks() {
   return {
     graph,
     gemini,
+    uplift,
+    upliftUrl: `http://127.0.0.1:${upliftServer.address().port}/v1`,
     graphUrl: `http://127.0.0.1:${graphServer.address().port}`,
     geminiUrl: `http://127.0.0.1:${geminiServer.address().port}/v1beta`,
-    close: () => Promise.all([graphServer.close(), geminiServer.close()]),
+    close: () => Promise.all([graphServer.close(), geminiServer.close(), upliftServer.close()]),
   };
 }
 
@@ -223,6 +239,8 @@ export async function setupApp({ extraEnv } = {}) {
     GEMINI_MODEL: 'gemini-test',
     GEMINI_FALLBACK_MODEL: '',
     GEMINI_LIVE_MODELS: '',
+    UPLIFT_API_KEY: '', // off, except in its own tests
+    UPLIFT_API_BASE: mocks.upliftUrl,
     INBOUND_DEBOUNCE_MS: '0',
     ENABLE_SCHEDULER: 'false',
     CRON_SECRET: 'cron-secret-123',
@@ -270,6 +288,9 @@ export async function setupApp({ extraEnv } = {}) {
     mocks.graph.media = {};
     mocks.graph.failUpload = 0;
     mocks.graph.handler = null;
+    mocks.uplift.requests.length = 0;
+    mocks.uplift.fail.length = 0;
+    mocks.uplift.audio = null;
     mocks.gemini.tts.length = 0;
     mocks.gemini.ttsFail.length = 0;
     mocks.gemini.live.length = 0;

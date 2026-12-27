@@ -2,8 +2,8 @@
  * Voice agent: transcribes customers' WhatsApp voice notes and (optionally) answers with a voice note.
  *
  *  incoming: WhatsApp media → Gemini transcription (+ language) → stored as the message text → AI
- *  outgoing: AI reply → speech text → Gemini speech (text-to-speech, or a Live native-audio model when its daily quota
- *            is used up) → Ogg/Opus (libopus) → WhatsApp upload → voice note
+ *  outgoing: AI reply → speech text → Uplift AI (Urdu, when its key is set), else Gemini speech (a Live native-audio
+ *            model or text-to-speech) → Ogg/Opus (libopus) → WhatsApp upload → voice note
  *  web page: AI reply → speech text → Gemini Live audio, streamed to the browser while it is generated (streamSpeech)
  *
  * Audio is only handled in memory: nothing is written to disk or the database. WhatsApp keeps media for 30 days.
@@ -23,6 +23,7 @@ import { generateJson, isGeminiConfigured } from './gemini.js';
 import { liveSpeak } from './liveVoice.js';
 import { sendToCustomer } from './messaging.js';
 import { DEFAULT_VOICE } from './settings.js';
+import { UPLIFT_MODEL, upliftOn, upliftSpeak, upliftVoice } from './upliftVoice.js';
 import { whatsappFor } from './whatsapp.js';
 
 export const VOICE_LIMITS = { short: 350, medium: 700, answer: 1000 }; // characters of speech per reply
@@ -36,10 +37,12 @@ export function ttsModels(settings) {
 
 /**
  * Every model that can speak, in the order used. The native-audio models come first: on the free tier the
- * text-to-speech models stop after about 10 voice notes a day. A model chosen in the dashboard goes before all.
+ * text-to-speech models stop after about 10 voice notes a day. A model chosen in the dashboard goes before them.
+ * Uplift AI goes before all, but only for Urdu written in Urdu letters (it reads Roman Urdu like English).
  */
-export function speechModels(settings) {
-  const list = [settings.voice_tts_model, ...config.voice.liveModels, ...ttsModels(settings)];
+export function speechModels(settings, { language, text } = {}) {
+  const uplift = upliftOn(settings) && (!language || language === 'ur') && (!text || /[\u0600-\u06FF]/.test(text));
+  const list = [uplift && UPLIFT_MODEL, settings.voice_tts_model, ...config.voice.liveModels, ...ttsModels(settings)];
   return list.filter((m, i) => m && list.indexOf(m) === i);
 }
 const isLive = (model) => config.voice.liveModels.includes(model);
@@ -49,7 +52,8 @@ const resting = new Map(); // model -> time it may be tried again
 
 export function restModel(model, err) {
   const s = Number(err?.status);
-  if (s === 429) resting.set(model, Date.now() + (/per day|daily|PerDay/i.test(err.message) ? 3600_000 : 20_000));
+  if (err?.service === 'Uplift AI' && [401, 402, 403].includes(s)) resting.set(model, Date.now() + 3600_000); // key or credit
+  else if (s === 429) resting.set(model, Date.now() + (/per day|daily|PerDay/i.test(err.message) ? 3600_000 : 20_000));
   else if (s === 404) resting.set(model, Date.now() + 6 * 3600_000);
   else if (s >= 500) resting.set(model, Date.now() + 10_000);
 }
@@ -138,29 +142,34 @@ async function ttsPcm({ model, text, voice, language, style }) {
 
 const tryNextModel = (err) => {
   const s = Number(err.status);
-  return s === 429 || s >= 500 || s === 404 || err.name === 'TimeoutError' || err.service === 'Gemini Live';
+  return s === 429 || s >= 500 || s === 404 || err.name === 'TimeoutError' || ['Gemini Live', 'Uplift AI'].includes(err.service) || err.message === 'fetch failed';
 };
 
 /**
- * Text → WhatsApp voice note. Returns { ogg, wav, durationSec, model, voice, language }.
+ * Text → WhatsApp voice note. Returns { ogg, wav, durationSec, model, voice, language, failed: [{ model, error }] }.
  * Tries the configured model, then the others on rate limits / provider errors.
  */
 export async function synthesize({ text, settings, language, skip = [] }) {
   if (!isGeminiConfigured()) throw new ExternalApiError('Gemini', 0, 'GEMINI_API_KEY is not configured');
-  const voice = voiceName(settings);
   const lang = speechLanguage(language) || undefined;
   const style = speakingStyle(settings, lang);
   let firstErr;
-  for (const model of available(speechModels(settings).filter((m) => !skip.includes(m)))) {
+  const failed = [];
+  for (const model of available(speechModels(settings, { language: lang, text }).filter((m) => !skip.includes(m)))) {
+    const uplift = model === UPLIFT_MODEL;
+    const voice = uplift ? upliftVoice(settings) : voiceName(settings);
     try {
-      const { pcm, rate } = isLive(model)
+      const { pcm, rate } = uplift ? await upliftSpeak({ text, voice }) : isLive(model)
         ? await liveSpeak({ model, text, voice, style }).then((r) => ({ pcm: r.pcm, rate: r.sampleRate }))
         : await ttsPcm({ model, text, voice, language: lang, style });
-      if (pcm.length < rate * 2 * 0.3 || pcmRms(pcm) < 30) throw new ExternalApiError('Gemini TTS', 200, 'the generated audio is silent', { model });
+      if (pcm.length < rate * 2 * 0.3 || pcmRms(pcm) < 30) throw new ExternalApiError(uplift ? 'Uplift AI' : 'Gemini TTS', 200, 'the generated audio is silent', { model });
       const { ogg, durationSec } = encodeOggOpus(pcm, rate);
-      return { ogg, wav: writeWav(pcm, rate), durationSec, model, voice, language: lang };
+      return { ogg, wav: writeWav(pcm, rate), durationSec, model, voice, language: lang, failed };
     } catch (err) {
       firstErr ||= err;
+      failed.push({ model, error: err.message.slice(0, 200) });
+      // A wrong key, used-up credit or unknown voice needs the owner: Gemini answers meanwhile, so nobody would notice.
+      if (uplift && Number(err.status) >= 400 && Number(err.status) < 429) await logger.error('voice.uplift', err);
       restModel(model, err);
       if (!tryNextModel(err)) break;
     }
@@ -316,9 +325,12 @@ export async function testLanguage({ language, settings, sampleText, adminId }) 
   if (sample.length > 300) throw new HttpError(400, 'Keep the test sentence under 300 characters');
   const row = { language, sample_text: sample, voice_name: voiceName(settings), stt_model: sttModel(settings) };
   let wav = null;
+  let failed = [];
   try {
     const tts = await synthesize({ text: sample, settings, language });
     row.tts_model = tts.model;
+    row.voice_name = tts.voice;
+    failed = tts.failed;
     row.duration_sec = Math.round(tts.durationSec * 10) / 10;
     wav = tts.wav;
     const decoded = decodeOggOpus(tts.ogg, { sampleRate: 16000 });
@@ -353,18 +365,19 @@ export async function testLanguage({ language, settings, sampleText, adminId }) 
     [language, row.status, row.tts_model || null, row.stt_model, row.voice_name, sample, row.transcript || null, row.similarity ?? null,
       row.detected_language || null, row.duration_sec ?? null, row.error || null, adminId || null],
   );
-  return { ...saved, audio_wav_base64: wav ? wav.toString('base64') : null };
+  return { ...saved, failed_models: failed, audio_wav_base64: wav ? wav.toString('base64') : null };
 }
 
 /** Rate limits, provider outages, timeouts and missing keys: the test could not run. */
 export function providerUnavailable(err) {
   const st = Number(err?.status);
-  return st === 0 || st === 429 || st >= 500 || ['AbortError', 'TimeoutError'].includes(err?.name)
+  return st === 0 || (err?.service === 'Uplift AI' && st !== 200) || st === 429 || st >= 500 || ['AbortError', 'TimeoutError'].includes(err?.name)
     || /timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(err?.message || '');
 }
 
 function unavailableMessage(err) {
   const msg = err?.message || '';
+  if (err?.service === 'Uplift AI') return `Uplift AI could not speak (${msg.slice(0, 160)}) and no other voice was free. The language keeps its earlier result.`;
   if (Number(err?.status) === 429) {
     return /per day|daily/i.test(msg)
       ? "Gemini's daily speech limit is used up (the free tier allows about 10 voice notes a day per model). Test again tomorrow, or enable billing in Google AI Studio. The language keeps its earlier result."
@@ -434,7 +447,7 @@ export async function sendVoiceNote({ conversation, customer, settings, speech, 
         detail: { reason: 'number_check', said: numbersIn(speech), heard: numbersIn(check.transcript), model: tts.model } });
       logger.warn('Voice note not sent: the numbers in the generated speech did not match', { conversationId: conversation.id, language, model: tts.model });
       skip.push(tts.model);
-      if (skip.length > 1 || !speechModels(settings).some((m) => !skip.includes(m))) return { ok: false, reason: 'number_check_failed' };
+      if (skip.length > 1 || !speechModels(settings, { language, text: speech }).some((m) => !skip.includes(m))) return { ok: false, reason: 'number_check_failed' };
     }
     const mediaId = await (await whatsappFor(customer.account_id)).uploadMedia(tts.ogg, 'audio/ogg', 'reply.ogg');
     const r = await sendToCustomer({

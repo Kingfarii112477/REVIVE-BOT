@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { many, one, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { VOICE_LANGUAGES } from '../lib/language.js';
+import { UPLIFT_VOICE_IDS } from './upliftVoice.js';
 
 export const WELCOME_MESSAGE = `Assalam o Alaikum! 👋
 *REVIVE PK* mein khush aamdeed ❤️
@@ -122,6 +123,7 @@ export const DEFAULT_SETTINGS = {
   voice_reply_when: 'customer_voice', // customer_voice | always
   voice_gender: 'female',
   voice_name: '', // empty = default voice for the gender
+  voice_uplift_voice: '', // Uplift AI voice for Urdu; empty = default for the gender, off = Gemini speaks Urdu too
   voice_language_mode: 'auto', // auto = customer's language; fixed = voice_preferred_language
   voice_preferred_language: 'ur',
   voice_accent: 'pakistani', // pakistani | neutral (a speaking-style instruction, not a separate voice)
@@ -206,7 +208,7 @@ const TYPES = {
 export const DEFAULT_TEXT_MAX = 4000;
 export const TEXT_MAX = {
   ai_extra_instructions: 20000, business_address: 300, payment_method_name: 40, payment_bank_name: 60, payment_account_title: 80,
-  payment_account_number: 34, payment_instructions: 1000, dispatch_whatsapp_number: 20, voice_name: 30, voice_tts_model: 60,
+  payment_account_number: 34, payment_instructions: 1000, dispatch_whatsapp_number: 20, voice_name: 30, voice_uplift_voice: 40, voice_tts_model: 60,
   voice_stt_model: 60,
 };
 
@@ -268,6 +270,8 @@ export function validateSettingsPatch(patch) {
         errors.push('payment_account_number may contain only letters, digits, spaces and dashes');
       } else if (key === 'voice_name' && v && ![...VOICE_NAMES.female, ...VOICE_NAMES.male].includes(v)) {
         errors.push('voice_name is not a known voice');
+      } else if (key === 'voice_uplift_voice' && v && v !== 'off' && !UPLIFT_VOICE_IDS.includes(v)) {
+        errors.push('voice_uplift_voice is not a known voice');
       } else if ((key === 'voice_tts_model' || key === 'voice_stt_model') && v && !/^[a-z0-9][a-z0-9.-]+$/.test(v)) {
         errors.push(`${key} is not a valid model name`);
       } else if (key === 'dispatch_whatsapp_number' && v && !/^\+?[0-9 -]{10,20}$/.test(v)) {

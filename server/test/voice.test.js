@@ -398,3 +398,104 @@ describe('voice settings and language tests', () => {
     assert.match(speakingStyle(s, 'en'), /Pakistani accent[\s\S]*Speak slowly[\s\S]*lower, deeper pitch/);
   });
 });
+
+describe('Uplift AI speaks Urdu, Gemini is the backup', () => {
+  let config;
+  before(async () => { ({ config } = await import('../src/config.js')); config.voice.uplift.apiKey = 'sk_api_test'; });
+  after(() => { config.voice.uplift.apiKey = ''; });
+  const answer = async (id, reply = URDU_REPLY, heard = [reply]) => {
+    t.mocks.gemini.script.push(stt(URDU_ASK), say(reply), ...heard.map((h) => stt(h)));
+    await t.sendWebhook(voiceNote(id));
+  };
+
+  test('an Urdu voice note is spoken by Uplift and sent as a real WhatsApp voice note after the number check', async () => {
+    await answer('up-1');
+    const [r] = t.mocks.uplift.requests;
+    assert.equal(r.url, '/v1/synthesis/text-to-speech');
+    assert.equal(r.auth, 'Bearer sk_api_test');
+    assert.deepEqual(r.body, { voiceId: 'helpdesk-agent', text: URDU_REPLY, outputFormat: 'WAV_22050_16' });
+    assert.equal(t.mocks.gemini.tts.length, 0);
+    const up = t.mocks.graph.uploads[0];
+    assert.equal(up.type, 'audio/ogg');
+    assert.equal(opusInfo(up.file).channels, 1);
+    assert.ok(Math.abs(oggOpusDuration(up.file) - 1.1) < 0.03, '22.05 kHz speech keeps its length');
+    assert.equal(lastSent().audio.voice, true);
+    const { rows: [m] } = await t.pool.query(`select metadata from messages where direction = 'outbound' and type = 'audio'`);
+    assert.deepEqual([m.metadata.tts_model, m.metadata.voice_name], ['uplift-orator', 'helpdesk-agent']);
+  });
+
+  test('used-up credit, a wrong key, an outage or silence: Gemini speaks, and the owner can see why', async () => {
+    t.mocks.uplift.fail.push(402);
+    await answer('up-2');
+    assert.equal(lastSent().type, 'audio');
+    assert.equal(t.mocks.gemini.tts[0].body.generation_config.speech_config[0].voice, 'Kore', 'a Gemini voice, not the Uplift one');
+    const { rows: [e] } = await t.pool.query(`select message from error_logs where source = 'voice.uplift'`);
+    assert.match(e.message, /Uplift AI API error \(402\)/);
+    await answer('up-3');
+    assert.equal(t.mocks.uplift.requests.length, 1, 'not asked again while the credit is used up');
+
+    const { forgetResting } = await import('../src/services/voice.js');
+    for (const [i, prepare] of [() => t.mocks.uplift.fail.push(401), () => t.mocks.uplift.fail.push(500), () => { t.mocks.uplift.audio = Buffer.from('no audio'); },
+      () => { t.mocks.uplift.audio = Buffer.concat([toneWav(1).subarray(0, 44), Buffer.alloc(48000)]); }].entries()) {
+      forgetResting();
+      t.mocks.gemini.tts.length = 0;
+      prepare();
+      await answer(`up-x${i}`);
+      assert.equal(lastSent().type, 'audio');
+      assert.equal(t.mocks.gemini.tts.length, 1, `case ${i}`);
+    }
+  });
+
+  test('a wrong price from Uplift is never sent: Gemini says it again', async () => {
+    await answer('up-4', URDU_REPLY, [URDU_REPLY.replace('5500', '5900'), URDU_REPLY]);
+    assert.equal(t.mocks.uplift.requests.length, 1);
+    assert.equal(t.mocks.gemini.tts.length, 1);
+    assert.equal(t.mocks.graph.uploads.length, 1);
+    assert.equal(lastSent().type, 'audio');
+  });
+
+  test('English and Roman Urdu text stay with Gemini; the voice can be chosen or switched off', async () => {
+    const { speechModels } = await import('../src/services/voice.js');
+    const { DEFAULT_SETTINGS: d } = await import('../src/services/settings.js');
+    const first = (s, o) => speechModels({ ...d, ...s }, o)[0];
+    assert.equal(first({}, { language: 'ur', text: URDU_REPLY }), 'uplift-orator');
+    assert.equal(first({ voice_tts_model: 'gemini-x' }, { language: 'ur', text: URDU_REPLY }), 'uplift-orator');
+    assert.notEqual(first({}, { language: 'ur', text: 'Ji bilkul, size 42 hai' }), 'uplift-orator');
+    assert.notEqual(first({}, { language: 'en', text: 'Yes' }), 'uplift-orator');
+    assert.notEqual(first({ voice_uplift_voice: 'off' }, { language: 'ur', text: URDU_REPLY }), 'uplift-orator');
+
+    assert.equal((await api('PATCH', '/api/settings', { voice_uplift_voice: 'churail' })).status, 400);
+    assert.equal((await api('PATCH', '/api/settings', { voice_gender: 'male' })).status, 200);
+    await answer('up-5');
+    assert.equal(t.mocks.uplift.requests.at(-1).body.voiceId, 'broadband-support');
+    await api('PATCH', '/api/settings', { voice_uplift_voice: 'shopkeeper' });
+    await answer('up-6');
+    assert.equal(t.mocks.uplift.requests.at(-1).body.voiceId, 'shopkeeper');
+    await api('PATCH', '/api/settings', { voice_uplift_voice: 'off' });
+    await answer('up-7');
+    assert.equal(t.mocks.uplift.requests.length, 2);
+  });
+
+  test('Test voice shows which voice spoke and why Uplift did not; the key never leaves the server', async () => {
+    const { TEST_SAMPLES } = await import('../src/services/voice.js');
+    t.mocks.gemini.script.push(stt(TEST_SAMPLES.ur));
+    let r = await api('POST', '/api/voice/test', { language: 'ur' });
+    assert.deepEqual([r.data.status, r.data.tts_model, r.data.voice_name, r.data.failed_models], ['passed', 'uplift-orator', 'helpdesk-agent', []]);
+    t.mocks.uplift.fail.push(401);
+    t.mocks.gemini.script.push(stt(TEST_SAMPLES.ur));
+    r = await api('POST', '/api/voice/test', { language: 'ur' });
+    assert.equal(r.data.status, 'passed');
+    assert.match(r.data.failed_models[0].error, /401/);
+    const { forgetResting } = await import('../src/services/voice.js');
+    forgetResting();
+    t.mocks.uplift.fail.push(402);
+    t.mocks.gemini.ttsFail.push(429, 429);
+    r = await api('POST', '/api/voice/test', { language: 'ur' });
+    assert.equal(r.status, 503, 'no credit says nothing about the language');
+    assert.match(r.data.error, /Uplift AI could not speak/);
+    const v = await api('GET', '/api/voice');
+    assert.equal(v.data.uplift.configured, true);
+    assert.equal(v.data.speech_models[0], 'uplift-orator');
+    assert.ok(!JSON.stringify(v.data).includes('sk_api_test'));
+  });
+});
