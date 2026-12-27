@@ -97,6 +97,8 @@ export async function uploadVideo(buffer, mimeType, { folder, eager }) {
 }
 
 export const videoFolder = () => `${config.cloudinary.folder}/videos`;
+/** Pictures of the 360° views. */
+export const spinFolder = () => `${config.cloudinary.folder}/spin`;
 /** Photos and videos of the shop's home page. */
 export const shopFolder = () => `${config.cloudinary.folder}/shop`;
 

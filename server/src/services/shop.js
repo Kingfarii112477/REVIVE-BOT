@@ -19,6 +19,9 @@ const text = (v, max) => {
   return s ? s.slice(0, max) : null;
 };
 
+/** The 360° view without the storage name. */
+const publicSpin = (s) => (s?.url && s.frames ? { url: s.url, frames: s.frames, cols: s.cols, width: s.width, height: s.height } : null);
+
 /** One product as customers see it. */
 export function publicProduct(p) {
   return {
@@ -36,6 +39,7 @@ export function publicProduct(p) {
     price: p.price == null ? null : Number(p.price),
     images: (p.images || []).filter((i) => !i.excluded).slice(0, MAX_IMAGES).map((i) => i.url),
     video: p.videos?.[0]?.url || null,
+    spin: publicSpin(p.spin),
     added_at: p.created_at,
   };
 }

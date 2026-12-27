@@ -336,6 +336,10 @@ tbody tr:last-child td { border-bottom: 0; }
 .media-tile .info { padding: 8px 10px; font-size: 12px; }
 .media-tile .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
 .media-tile .primary-flag { position: absolute; top: 6px; left: 6px; }
+.turntable { display: block; width: 100%; max-width: 420px; border-radius: 12px; border: 1px solid var(--line-2); background: #050505; cursor: grab; touch-action: pan-y; }
+.turntable:active { cursor: grabbing; }
+.spin-make { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; align-items: start; }
+.spin-make input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--accent, #2f6bff); }
 .lightbox video, .lightbox img { width: 100%; max-height: 70vh; object-fit: contain; background: #000; border-radius: 10px; }
 
 .ai-panel { border: 1px solid rgba(124, 58, 237, 0.45); background: linear-gradient(180deg, rgba(124, 58, 237, 0.1), rgba(47, 107, 255, 0.04)); border-radius: 14px; padding: 14px; }

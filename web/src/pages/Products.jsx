@@ -155,6 +155,7 @@ export default function Products({ view = 'all' }) {
                       <div className="row" style={{ gap: 4, marginTop: 2 }}>
                         {p.is_draft ? <Badge tone="warn" plain>draft</Badge> : !p.active && <Badge tone="gray" plain>hidden</Badge>}
                         {p.videos?.length > 0 && <Badge tone="violet" plain>🎥 video</Badge>}
+                        {p.spin && <Badge tone="blue" plain>🔄 360°</Badge>}
                         {!p.images.length && <Badge tone="warn" plain>no photo</Badge>}
                       </div></td>
                     <td className="small">{p.sizes.join(', ') || '—'}</td>

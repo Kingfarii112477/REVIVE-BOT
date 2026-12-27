@@ -166,11 +166,11 @@ export async function deleteProduct(id) {
   }
   const images = await many('select public_id from product_images where product_id = $1', [id]);
   const videos = await many('select public_id from product_videos where product_id = $1', [id]);
-  const r = await query('delete from products where id = $1', [id]);
-  if (!r.rowCount) throw new HttpError(404, 'Product not found');
+  const gone = await one('delete from products where id = $1 returning spin', [id]);
+  if (!gone) throw new HttpError(404, 'Product not found');
   return {
     deleted: true,
-    images: images.map((i) => i.public_id).filter(Boolean),
+    images: [...images.map((i) => i.public_id), gone.spin?.public_id].filter(Boolean),
     videos: videos.map((v) => v.public_id).filter(Boolean),
   };
 }
@@ -220,6 +220,16 @@ export async function addProductVideo(productId, video) {
 
 export async function removeProductVideo(videoId) {
   return one('delete from product_videos where id = $1 returning *', [videoId]);
+}
+
+/** Set or (with null) remove the 360° view. Returns the stored picture it replaces, to be deleted. */
+export async function setProductSpin(productId, spin) {
+  return tx(async (c) => {
+    const { rows: [old] } = await c.query('select spin from products where id = $1 for update', [productId]);
+    if (!old) throw new HttpError(404, 'Product not found');
+    await c.query('update products set spin = $2 where id = $1', [productId, spin ? JSON.stringify(spin) : null]);
+    return old.spin?.public_id || null;
+  });
 }
 
 /**
@@ -326,7 +336,9 @@ export async function bulkDeleteProducts(ids) {
     const { rows: media } = await c.query(
       `select public_id, 'image' as kind from product_images where product_id = any($1::bigint[]) and public_id is not null
        union all
-       select public_id, 'video' from product_videos where product_id = any($1::bigint[]) and public_id is not null`,
+       select public_id, 'video' from product_videos where product_id = any($1::bigint[]) and public_id is not null
+       union all
+       select spin->>'public_id', 'image' from products where id = any($1::bigint[]) and spin is not null`,
       [del],
     );
     const r = await c.query('delete from products where id = any($1::bigint[])', [del]);

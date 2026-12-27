@@ -16,7 +16,7 @@ import { inBackground } from '../lib/runtime.js';
 import { scheduleAgent, whenIdle } from '../webhook/processor.js';
 import { compareAccounts, getAnalytics, getOverview } from '../services/analytics.js';
 import {
-  deleteImage, deleteMedia, isCloudinaryConfigured, signVideoUpload, uploadImage, videoFolder,
+  deleteImage, deleteMedia, isCloudinaryConfigured, signVideoUpload, spinFolder, uploadImage, videoFolder,
 } from '../services/cloudinary.js';
 import { cloudinaryVideoUrls, VIDEO_FORMATS, VIDEO_TRANSFORMATION } from '../lib/media.js';
 import { publishDraft } from './social.js';
@@ -35,13 +35,14 @@ import {
 import { getProofImage, paymentQueue, proofWarnings, rejectPayment, verifyPayment } from '../services/payments.js';
 import { detectPhotoAngles } from '../services/photoMatch.js';
 import {
-  addProductImage, addProductVideo, createProduct, deleteProduct, getProduct, productFiltersFromQuery, removeProductImage,
+  addProductImage, addProductVideo, createProduct, deleteProduct, getProduct, productFiltersFromQuery, removeProductImage, setProductSpin,
   searchProducts, setPrimaryImage, updateProduct,
 } from '../services/products.js';
 import {
   compareVersion, currentVersion, DEFAULT_SETTINGS, getSettings, listSettingsAudit, listVersions, PAYMENT_KEYS, settingPermission, updateSettings, validateSettingsPatch, VOICE_NAMES,
 } from '../services/settings.js';
 import { languageTests, READY_LANGUAGES, speechModels, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
+import { clearShopCache } from '../services/shop.js';
 import { isUpliftConfigured, UPLIFT_VOICES } from '../services/upliftVoice.js';
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';
@@ -267,6 +268,34 @@ adminRouter.delete('/products/:id/videos/:videoId', requirePermission('inventory
   if (!v) throw new HttpError(404, 'Video not found');
   if (v.public_id) await deleteMedia(v.public_id, 'video').catch((e) => logger.error('cloudinary.delete', e));
   res.json({ ok: true, product: await getProduct(productId) });
+}));
+
+// 360° view: the browser takes the steps out of the turning video and sends them as one picture.
+const spinSchema = z.object({
+  frames: z.coerce.number().int().min(12).max(72), cols: z.coerce.number().int().min(1).max(12),
+  width: z.coerce.number().int().min(100).max(1200), height: z.coerce.number().int().min(100).max(1200),
+}).refine((s) => s.frames % s.cols === 0, 'The picture must have full rows');
+const removeStored = (publicId) => publicId && deleteImage(publicId).catch((e) => logger.error('cloudinary.delete', e));
+adminRouter.post('/products/:id/spin', requirePermission('inventory'), upload.single('file'), asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  if (!isCloudinaryConfigured()) throw new HttpError(400, 'The 360° view needs Cloudinary. Add the CLOUDINARY_ settings first.');
+  if (!req.file) throw new HttpError(400, 'The 360° picture is missing');
+  const spin = spinSchema.parse(req.body);
+  if (!(await one('select 1 from products where id = $1', [productId]))) throw new HttpError(404, 'Product not found');
+  const up = await uploadImage(req.file.buffer, req.file.mimetype, req.file.originalname, spinFolder());
+  if (up.width && (up.width !== spin.cols * spin.width || up.height !== (spin.frames / spin.cols) * spin.height)) {
+    await removeStored(up.publicId);
+    throw new HttpError(400, 'The 360° picture has the wrong size. Make it again from the video.');
+  }
+  await removeStored(await setProductSpin(productId, { url: up.url, public_id: up.publicId, ...spin }));
+  clearShopCache();
+  res.status(201).json(await getProduct(productId));
+}));
+adminRouter.delete('/products/:id/spin', requirePermission('inventory'), asyncHandler(async (req, res) => {
+  const productId = id(req.params.id);
+  await removeStored(await setProductSpin(productId, null));
+  clearShopCache();
+  res.json(await getProduct(productId));
 }));
 
 // ---------------------------------------------------------------- customers

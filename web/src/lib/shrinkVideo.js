@@ -1,6 +1,7 @@
 import {
   ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, WebMOutputFormat,
 } from 'mediabunny';
+import './mediaWorker.js';
 
 /** WhatsApp buyers get the first 90 seconds at 720p (server/src/lib/media.js), so nothing beyond that is uploaded. */
 const SECONDS = 90;

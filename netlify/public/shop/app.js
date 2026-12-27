@@ -4,6 +4,7 @@ import {
   sizeLabel, sizeText, videoMessage, waLink, wholesaleMessage,
 } from './lib.js';
 import { closeViewer, flyToBag, openViewer, photoOf, pop, spot, turn } from './motion.js';
+import { keepSpin, openSpin } from './spin.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const PAGE = 12;
@@ -43,6 +44,7 @@ const I = {
   mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="m16 9.500 5 5M21 9.500l-5 5"/>',
   share: '<path d="M12 15V3.500M7.500 8 12 3.500 16.500 8"/><path d="M5 12.500V20h14v-7.500"/>',
   zoom: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  spin: '<path d="M21 11.500c0 2.500-4 4.500-9 4.500s-9-2-9-4.500S7 7 12 7c2.500 0 4.700.5 6.300 1.300"/><path d="m18.800 4.500-.4 4-4-.3"/>',
   bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15l1.500-2Z"/><path d="M10 21h4"/>',
   chat: '<path d="M4 20.500 5.300 16A8.500 8.500 0 1 1 8.500 19L4 20.500Z"/><path d="M9 9c0 3.500 2.500 6 6 6l.8-1.800-2-1-1 .8a5 5 0 0 1-1.800-1.800l.8-1-1-2L9 9Z"/>',
 };
@@ -56,7 +58,7 @@ const heart = (p) => {
 };
 const card = (p) => `<article class="card" data-sku="${esc(p.sku)}">
   <a class="cover" href="#/p/${encodeURIComponent(p.sku)}" aria-label="${esc(p.name)}, ${esc(priceText(p))}">
-    <span class="pic">${photo(p.images[0], 500, '', 'loading="lazy"')}</span>
+    <span class="pic">${photo(p.images[0], 500, '', 'loading="lazy"')}${p.spin ? `<i class="turns">${icon('spin')}360°</i>` : ''}</span>
     <span class="info"><b>${esc(p.name)}</b><small>${esc(p.condition || 'Pre-Loved')} · Pre-Loved</small><small>${esc(sizeLabel(p.sizes))}</small>
     <span class="row"><strong>${esc(priceText(p))}</strong><i class="go">${icon('arrow')}</i></span></span>
   </a>${heart(p)}</article>`;
@@ -218,7 +220,8 @@ const pages = {
     return { bar: 'Product', heart: p, foot: true, html: `<div class="product">
     <div class="gallery" data-sku="${esc(sku)}"><div class="screen"><div class="slides" tabindex="0" aria-label="Photos of ${esc(p.name)}">${p.images.map((u, i) => photo(u, 1000, `${p.name}, photo ${i + 1}`, `data-act="zoom" data-i="${i}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}`)).join('')}
       ${clip ? `<video src="${esc(clip.url)}" controls playsinline preload="none" ${clip.poster ? `poster="${esc(clip.poster)}"` : ''}></video>` : ''}</div>
-      ${slides > 1 ? `<span class="at" aria-hidden="true"><b>1</b> / ${slides}</span>` : ''}<button class="icon full" data-act="zoom" aria-label="Photos in full screen">${icon('zoom')}</button></div>
+      ${slides > 1 ? `<span class="at" aria-hidden="true"><b>1</b> / ${slides}</span>` : ''}<button class="icon full" data-act="zoom" aria-label="Photos in full screen">${icon('zoom')}</button>
+      ${p.spin ? `<button class="turns" data-act="spin" aria-label="Turn this pair around, 360 degree view">${icon('spin')}360° view</button>` : ''}</div>
       ${slides > 1 ? `<div class="thumbs">${p.images.map((u, i) => `<button data-act="slide" data-i="${i}" class="${i ? '' : 'on'}" aria-label="Photo ${i + 1}">${photo(u, 160, '', 'loading="lazy"')}</button>`).join('')}
       ${clip ? `<button data-act="slide" data-i="${p.images.length}" aria-label="Video">${icon('video')}</button>` : ''}</div>` : ''}</div>
     <div class="buy">${p.brand ? `<p class="eyebrow">${esc(p.brand)}</p>` : ''}<h1>${esc(p.name)}</h1><span class="tag">${esc(p.condition || 'A-grade')} · Pre-Loved</span>
@@ -388,6 +391,7 @@ function render() {
     big.style.backgroundImage = `url("${img(p.images[0], 500)}")`;
     for (const e of ['load', 'error']) big.addEventListener(e, () => { big.style.backgroundImage = ''; }, { once: true });
   }
+  keepSpin($('.screen'), p?.sku);
   if (v.feed) startFeed($('.feed'), { first: v.feed === true ? '' : v.feed, calm });
 }
 /** Redraw without moving the page or the photo the customer is looking at. */
@@ -453,6 +457,7 @@ const acts = {
     if (!p) return;
     openViewer(p.images.map((u, n) => photo(u, 1600, `${p.name}, photo ${n + 1}`, n === Number(i) ? '' : 'loading="lazy"')), Math.min(Number(i ?? $('.slides').at ?? 0), p.images.length - 1));
   },
+  spin() { const p = find(route().arg); if (p?.spin) openSpin($('.screen'), p.sku, p.spin, { name: p.name, calm }); },
   clip: () => clipToggle(),
   clipsound: () => clipSound(),
   caption(_, el) { el.setAttribute('aria-expanded', el.classList.toggle('open')); },

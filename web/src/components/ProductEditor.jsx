@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { compressAll, duration, fileSize, thumb, uploadBatches, uploadProductVideo, VIDEO_STAGES } from '../lib/media.js';
 import { AiSuggestion, applySuggestion } from './AiSuggestion.jsx';
+import { SpinMaker } from './SpinMaker.jsx';
 import { Badge, ConfirmDialog, Field, Modal, Progress, Segmented, Switch, useToast } from './ui.jsx';
 
 export const BLANK_PRODUCT = {
@@ -431,6 +432,8 @@ export function ProductEditor({ initial, onClose, startTab }) {
               </div>
             )}
             <p className="faint small">MP4, MOV, WebM, 3GP up to 1 GB. Customers on WhatsApp get an MP4 copy of up to 90 seconds; a video over 100 MB is cut to that and made smaller on your phone before the upload.</p>
+
+            <SpinMaker product={p} onSaved={(r) => { setP((x) => ({ ...x, spin: r.spin })); setChanged(true); }} />
           </div>
         ))}
 

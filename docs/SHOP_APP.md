@@ -56,3 +56,21 @@ WhatsApp has no official way to read the posts of a channel, and the public web 
 The catalogue answer holds `products`, `terms`, `home`, `feed` (videos, newest first) and `channel`, so a later Android or iPhone app can use the same address and the same dashboard.
 
 Only fields listed in `publicProduct()` and `publicTerms()` are public. Cost prices, wholesale prices per product, stock counts and payment accounts are never sent.
+
+## 360° view of a pair
+
+**Make one.** Dashboard → Inventory → the pair → Photos & videos → 360° view → Make from a video. The dashboard finds one full
+turn by itself. Drag the preview to check it, correct Start and End if needed, then press Save 360° view.
+
+**Film it.** The pair stands on a turning plate, whole and in the middle, with a plain background. The phone stays still on a
+stand. One full turn of 15 to 20 seconds is enough.
+
+**What happens.**
+
+- The browser reads the video on the device (`web/src/lib/spinVideo.js`) and puts 36 steps of the turn into one picture of
+  6 × 6. Only this picture is uploaded, to the `spin` folder on Cloudinary. The video itself is not uploaded.
+- `products.spin` (migration 017) holds its address and measures. A new one replaces the old picture; deleting the view or the
+  product deletes the picture too.
+- In the shop, `spin.js` shows a "360° view" button on that pair and a small mark on its card. The picture loads only after a
+  tap. Finger, mouse and arrow keys turn it; moving a finger up or down still scrolls the page.
+- Pairs without a 360° view look the same as before.
