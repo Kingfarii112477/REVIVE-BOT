@@ -85,10 +85,10 @@ export function HomeEditor({ data, onReload }) {
   return (
     <div className="stack shop-editor">
       <section className="card stack">
-        <div><h2>Hero</h2><p className="faint small">The first thing customers see.</p></div>
+        <div><h2>Hero</h2><p className="faint small">The first thing customers see. Without your own photo or video it is the 3D shoe that turns by touch.</p></div>
         <div className="shop-hero">
-          <MediaPicker use="hero" value={h.media} onChange={(media) => setHero({ media })} onBusy={onBusy} removeLabel="Use the original photo"
-            empty={<img src="/shop/img/hero.webp" alt="Original hero" />} />
+          <MediaPicker use="hero" value={h.media} onChange={(media) => setHero({ media })} onBusy={onBusy} removeLabel="Use the 3D shoe"
+            empty={<img src="/shop/img/hero.webp" alt="3D shoe" />} />
           <div className="stack">
             <Field label="Small line above"><input className="input" maxLength={40} value={h.eyebrow} onChange={(e) => setHero({ eyebrow: e.target.value })} /></Field>
             <Field label="Main heading" hint="Press Enter for a second line"><textarea className="textarea" rows={2} style={{ minHeight: 0 }} maxLength={80} value={h.title} onChange={(e) => setHero({ title: e.target.value })} /></Field>

@@ -5,6 +5,7 @@ import {
   allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, productMessage, sectionParams,
   sectionProducts, sizeLabel, waLink, wholesaleMessage,
 } from '../../netlify/public/shop/lib.js';
+import { data, parts } from '../../netlify/public/shop/shoe-mesh.js';
 
 const P = [
   { sku: 'RVV-001', name: 'Nike Winflo 8', brand: 'Nike', gender: 'men', sizes: ['42'], price: 4999, color: 'Black' },
@@ -59,5 +60,11 @@ describe('shop app', () => {
     assert.deepEqual(allSizes([uk, ...P]), ['38', '38.5', '42', 'UK 7', 'UK 7.5'], 'EUR sizes first');
     assert.deepEqual(filterProducts([uk, ...P], { size: 'UK 7.5' }).map((p) => p.sku), ['RVC-013']);
     assert.match(productMessage({ ...uk, size: 'uk7.5' }), /, UK 7\.5, PKR 5,000$/);
+  });
+
+  test('the 3D shoe is complete', () => {
+    const points = parts.reduce((n, [u, v]) => n + u * v, 0);
+    assert.equal(Buffer.from(data, 'base64').length, points * 10, 'six bytes of position and four of light for each point');
+    assert.ok(points < 65536, 'the triangles are numbered with 16 bits');
   });
 });

@@ -83,9 +83,31 @@ const cta = (label, to, cls) => {
 const lines = (v) => esc(v).replace(/\n/g, '<br>');
 const dims = (m) => (m.width && m.height ? `width="${Number(m.width)}" height="${Number(m.height)}"` : '');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+// Without a picture of the owner's own: the 3D shoe (shoe.js). The photo is only for phones that cannot show it.
+const PHOTO = '<img src="/shop/img/hero.webp" width="928" height="768" alt="Black running shoe above a round stage under a spotlight">';
+const line = (d, w, h) => `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}"/></svg>`;
+const STAGE = `<div class="stage"><div class="grab" tabindex="0" role="application" aria-label="Black running shoe in 3D. Drag it, or use the arrow keys, to turn it"></div>
+      <div class="hint"><p>${line('M9 11a21 21 0 0 1 30 0M9 5v6h6M39 5v6h-6M21 27V16a2 2 0 0 1 4 0v6l6.5 1.3a3 3 0 0 1 2.4 3.4L33 32a4 4 0 0 1-4 3.5h-4.5a5 5 0 0 1-3.9-1.9L16 28.5a1.9 1.9 0 0 1 2.9-2.4L21 27.5', 48, 38)}<span>Drag to explore</span></p><button type="button" class="move" hidden>${line('M9 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM12 18h2M4 9l-1.5 3L4 15M22 9l1.5 3-1.5 3', 26, 24)}Move your phone to explore</button></div></div>`;
+let stage = null; // one stage for the whole visit: it moves into each new drawing of the home page
+function hero3d() {
+  const place = $('.hero .stage');
+  if (!place) { if (!S.home && route().name === 'home') import('./shoe.js').catch(() => {}); return; } // fetched while the shop loads
+  if (stage) { place.replaceWith(stage); return; }
+  stage = place;
+  const flat = () => { if (!stage.querySelector('img')) stage.insertAdjacentHTML('afterbegin', PHOTO); stage.classList.add('flat'); };
+  const late = setTimeout(flat, 7000); // very slow internet: the photo first, the 3D shoe when it arrives
+  import('./shoe.js').then((m) => m.start(stage, flat)).then((shoe) => {
+    clearTimeout(late);
+    stage.classList.remove('flat');
+    // The light goes on when the opening screen leaves.
+    const root = document.documentElement;
+    const lit = () => /boot(ed|-out)/.test(root.className) && (shoe.begin(), true);
+    if (!lit()) { const wait = new MutationObserver(() => lit() && wait.disconnect()); wait.observe(root, { attributeFilter: ['class'] }); }
+  }).catch(() => { clearTimeout(late); flat(); });
+}
 /** Hero video: silent loop. With "reduce motion" or data saver on, the customer starts it. */
 const heroMedia = (m) => {
-  if (!m) return '<img src="/shop/img/hero.webp" width="928" height="768" alt="Black running shoe above a round stage under a spotlight" fetchpriority="high">';
+  if (!m) return STAGE;
   if (m.type === 'video') return `<video class="own" src="${esc(m.url)}" ${m.poster ? `poster="${esc(m.poster)}"` : ''} ${dims(m)} muted loop playsinline ${calm ? 'controls preload="none"' : 'autoplay preload="auto"'} aria-label="REVIVE PK video"></video>`;
   return `<img class="own" src="${esc(img(m.url, 1200))}" ${dims(m)} alt="" fetchpriority="high">`;
 };
@@ -287,6 +309,7 @@ function render() {
   if (clip && playing?.getAttribute('src') === clip.getAttribute('src')) clip.replaceWith(playing);
   const shown = $('.hero video');
   if (shown && !calm) { shown.muted = true; shown.play().catch(() => {}); } // some browsers wait for a tap: the first picture stays
+  hero3d();
   document.body.className = [`page-${name}`, v.bar ? 'sub' : '', v.foot ? 'foot' : ''].join(' ');
   $('#tabs').innerHTML = TABS.map(([k, t, h]) => `<a href="#/${h}" class="${v.tab === k ? 'on' : ''}" ${v.tab === k ? 'aria-current="page"' : ''}>${icon(TAB_ICON[k])}<span>${t}</span></a>`).join('');
   const chat = waLink(S.terms?.whatsapp, 'Assalam o Alaikum! Mujhe shoes chahiye.');

@@ -16,6 +16,13 @@ The same login as the rest of the dashboard. A team member needs the permission 
 - **Video:** a hero video plays without sound in a loop, at most 30 seconds. A banner video has sound and a play button. Every play uses the Cloudinary bandwidth.
 - A section without a pair in stock is not shown. Replaced photos and videos stay in Cloudinary (folder `shop`).
 
+- **3D shoe:** without a photo or video of your own, the hero is a 3D shoe in front of the glowing logo (`shoe.js`, plain WebGL 2, no library; about 115 kB with the mesh and pictures).
+  - It turns by itself, one turn in 15 seconds. Dragging sideways turns it all the way round, dragging up or down tilts it within limits. It keeps its momentum and starts turning by itself again after 2.5 seconds. Arrow keys work too.
+  - Moving the phone turns it a little. An iPhone asks for permission, only after a tap on *Move your phone to explore*. Touch works without it.
+  - It only draws while it can be seen, uses fewer pixels on slower phones, and frees its memory 30 seconds after the customer leaves the home page. With "reduce motion" on it stands still until it is dragged. Phones without WebGL 2 see the photo `img/hero.webp`.
+  - The mesh is traced from that one photo, a side view (`tools/hero-shoe/build.py`). The outline, seams, eyelets and colours follow the photo. The width, the other side, the top and the sole cannot be seen in it, so they follow normal shoe proportions. For an exact copy of a real pair, use a scan (GLB file) or photos from all sides.
+  - The logo is `img/logo-3d.webp`, made from the official round logo without changing its shape (`tools/hero-shoe/logo.py`).
+  - `/shop/?soft3d` also draws on computers without a graphics chip, for tests.
 - **Opening screen:** the logo appears with a short sound for about 2 seconds while the shoes load, once per visit (`boot.js`). Phone browsers block sound until the first tap, so on a first visit it may be silent; a tap on the opening screen plays it. Customers can switch the sound off on the Help page. The sound is `sound/open.mp3`: replace the file to change it, with the main hit at 0.5 seconds.
 - **Sizes:** a size saved as "UK 7.5" is shown and ordered as UK. A plain number is a EUR size.
 
