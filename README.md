@@ -105,6 +105,7 @@ To receive real WhatsApp messages on your laptop you need a public HTTPS URL, e.
 
 ## Guides
 
+0. **[Guide in Roman Urdu](docs/GUIDE_ROMAN_URDU.md)**: for the owner: daily work, changing the code, deploying from the `live` branch.
 1. **[WhatsApp Cloud API setup](docs/WHATSAPP_SETUP.md)**: Meta app, permanent token, webhook, phone number, templates.
 2. **[Deployment](docs/DEPLOYMENT.md)**: Supabase, Gemini key, Cloudinary, Render (free) and the cron keep-alive.
 3. **[Testing](docs/TESTING.md)**: the automated test suite and a manual end-to-end checklist.

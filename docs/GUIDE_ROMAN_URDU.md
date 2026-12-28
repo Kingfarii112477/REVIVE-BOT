@@ -1,0 +1,94 @@
+# REVIVE PK: khud chalane ki guide
+
+Yeh guide malik ke liye hai: rozana ka kaam, code badalna, aur nayi tabdeeli live karna.
+
+**`live` branch kya hai?** Is mein wahi code hai jo live site par chalta hai. Site hamesha isi branch se deploy karein.
+
+| Branch | Is mein kya hai |
+|---|---|
+| `live` | Live site ka code (bot, dashboard, dukaan) |
+| `claude/wonderful-archimedes-ie6pbk` | Kaam wali branch: naye features, Android app ka code, aur 360 viewer jo live nahi hai |
+| `main` | Taqreeban khaali. **Isay kabhi Netlify se na jorein** |
+
+## 1. Bina code ke (dashboard se)
+
+In ke liye na code chahiye, na deploy:
+
+| Kaam | Dashboard ka page |
+|---|---|
+| Product, size, price, stock, photo, video | Inventory |
+| Dukaan ki photo, video, sections | Online shop |
+| AI ko nayi hidayat dena | AI settings |
+| Welcome message, follow-ups | Automation |
+| Easypaisa account aur payment ke messages | Payments & orders |
+| WhatsApp number ka token badalna | WhatsApp accounts |
+| Team member jorna ya band karna | Team & permissions |
+| Backup download | WhatsApp accounts → Backup |
+
+## 2. Code badalna
+
+**Chhoti tabdeeli (jaise koi lafz):**
+1. GitHub par yeh repository kholein.
+2. Upar branch ke naam mein `live` chunein.
+3. File kholein aur pencil icon dabayein.
+4. Tabdeeli karein, phir **Commit changes**.
+
+| Kya badalna hai | File kahan hai |
+|---|---|
+| Dashboard ke pages | `web/src/pages/` |
+| Dashboard ke rang aur design | `web/src/styles.css` |
+| Dukaan | `netlify/public/shop/` |
+| App install page | `netlify/public/app/index.html` |
+| Bot aur orders ka kaam | `server/src/` |
+
+**Bara kaam:** Claude Code, koi doosra coding AI, ya developer. Unhein yeh message dein:
+
+> Repository ki `live` branch se nayi branch banao. Pehle `README.md` aur `docs` folder parho. Tabdeeli karo, `npm test` aur `npm run build` chalao, aur mujhe dikhaye baghair live na karo. Koi password ya key code mein na likho. Bot kabhi price, size, stock ya delivery date khud se na banaye.
+
+## 3. Live karna (deploy)
+
+### Ek dafa ka setup: Netlify ko GitHub se jorna
+
+1. Netlify par login karein aur live site wala project kholein.
+2. **Project configuration → Continuous deployment → Link repository**. Menu ke naam thore alag ho sakte hain.
+3. GitHub chunein, phir yeh repository.
+4. **Branch to deploy (production branch): `live`**. `main` hargiz nahi.
+5. Build ki settings `netlify.toml` se khud aati hain. Agar poochhe to:
+   - Build command: `npm run build && node netlify/publish.mjs`
+   - Publish directory: `web/dist`
+6. Save karein. Is ke baad pehla deploy khud shuru ho sakta hai.
+
+Is ke baad `live` branch mein jo bhi save hoga, khud live ho jayega.
+
+### Live hone ke baad check karein
+
+- Dashboard khulta hai aur orders nazar aate hain.
+- Dukaan mein products nazar aate hain.
+- WhatsApp par "Salam" bhejein, AI jawab deta hai.
+
+### Kuch kharab ho jaye
+
+Netlify → **Deploys** → purana theek wala deploy → **Publish deploy**. Purani site foran wapas aa jati hai aur credit nahi lagta. Free plan par purane deploys taqreeban 30 din tak milte hain.
+
+## 4. Kharcha: Netlify credits
+
+- Free plan: 300 credits har mahine. Ek live deploy 15 credits leta hai, aur bot ka chalna bhi credits leta hai.
+- Credits khatam hue to **site aur bot agle mahine tak ruk sakte hain**. Is liye kai tabdeeliyan jama kar ke ek saath live karein.
+- Netlify ka AI (Agent Runners) bhi inhi credits se chalta hai aur ek kaam mein bohat se le sakta hai.
+
+## 5. Kabhi na karein
+
+- **Password, token ya key GitHub par na likhein.** Yeh repository public hai, har koi parh sakta hai. Aisi cheezein sirf Netlify ke **Environment variables** mein jati hain.
+- **`JWT_SECRET` na badlein aur na khoyein.** Is ke baghair WhatsApp ke tokens aur backup nahi khulte. Is ki copy password manager mein rakhein.
+- **`main` ko live na karein.**
+- Database (Supabase) mein haath se kuch delete na karein.
+- Android app ki signing key na khoyein aur kisi ko na dein. Us ke baghair app ka naya version purane par install nahi hoga.
+
+## 6. Har mahine
+
+- WhatsApp accounts → Backup → **Download now**, aur file kisi mehfooz jagah rakhein.
+- Netlify mein dekhein kitne credits bache hain.
+
+## Mazeed
+
+[Deployment](DEPLOYMENT.md) · [WhatsApp setup](WHATSAPP_SETUP.md) · [Paanch WhatsApp numbers](MULTI_WHATSAPP.md) · [Orders aur payments](ORDERS_PAYMENTS.md) · [Testing](TESTING.md)
