@@ -1,0 +1,4 @@
+sku,name,brand,category,gender,sizes,condition_grade,price,wholesale_price,wholesale_min_qty,quantity,is_retail,is_wholesale,description,image_urls
+RV-1001,Nike Air Max 90 White,Nike,sneakers,men,42,A-grade,5500,,,1,yes,no,"Original, clean upper, light sole wear",https://res.cloudinary.com/YOUR_CLOUD/image/upload/rv-1001.jpg
+RV-1002,Adidas Ultraboost Black,Adidas,sneakers,men,41|42|43,A+ grade,7500,,,3,yes,no,,
+BULK-01,Mixed Branded Joggers Lot,,joggers,unisex,39|40|41|42|43|44,A-grade,,2200,20,200,no,yes,Assorted original brands sorted by size,
