@@ -19,7 +19,7 @@ export const currentTheme = () => stored() || (media?.matches ? 'light' : 'dark'
 export function applyTheme() {
   const theme = currentTheme();
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#050508');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#000000');
   listeners.forEach((fn) => fn(theme));
   return theme;
 }

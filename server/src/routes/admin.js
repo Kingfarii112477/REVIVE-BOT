@@ -89,7 +89,7 @@ for (const [path, sql] of Object.entries(OWNER_OF)) {
 }
 
 // ---------------------------------------------------------------- overview
-adminRouter.get('/overview', asyncHandler(async (req, res) => res.json(await getOverview({ accounts: requestAccounts(req) }))));
+adminRouter.get('/overview', asyncHandler(async (req, res) => res.json(await getOverview({ accounts: requestAccounts(req), days: req.query.days }))));
 adminRouter.get('/analytics', requirePermission('analytics'), asyncHandler(async (req, res) => res.json(await getAnalytics(req.query.days, { accounts: requestAccounts(req) }))));
 adminRouter.get('/analytics/accounts', requirePermission('analytics'), asyncHandler(async (req, res) => {
   res.json(await compareAccounts(req.query.days, { accounts: requestAccounts(req) }));

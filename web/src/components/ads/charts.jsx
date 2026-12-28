@@ -63,7 +63,7 @@ export function TimeChart({ rows, series, f = fmt.num, title, x = (r) => niceDay
   const [lo, hi] = [marks[0], marks.at(-1)];
   const slot = (W - L - R) / rows.length;
   const cx = (i) => L + slot * (i + 0.5);
-  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1));
   const every = Math.ceil(rows.length / Math.max(3, Math.floor(W / 85)));
   const bar = Math.min(24, (slot * 0.66) / series.length);
   const deep = Math.min(9, bar * 0.45); // how far a column or ribbon goes "into" the screen; its height is read at the front edge

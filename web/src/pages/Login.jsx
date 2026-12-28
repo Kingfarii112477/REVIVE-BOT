@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
+import { Brand } from '../components/Brand.jsx';
 import { ThemeToggle } from '../components/ui.jsx';
 
 export default function Login({ onLogin }) {
@@ -24,13 +25,7 @@ export default function Login({ onLogin }) {
     <div className="login-wrap">
       <div style={{ position: 'fixed', top: 14, right: 14 }}><ThemeToggle /></div>
       <form className="card login-card stack" onSubmit={submit}>
-        <div className="brand" style={{ padding: 0 }}>
-          <div className="brand-mark">R</div>
-          <div>
-            <div className="brand-name">REVIVE <span>PK</span></div>
-            <div className="brand-tag">WhatsApp AI Sales Agent</div>
-          </div>
-        </div>
+        <Brand tag="WhatsApp AI Sales Agent" />
         {error && <div className="alert err">{error}</div>}
         <div className="field">
           <label htmlFor="email">Email</label>

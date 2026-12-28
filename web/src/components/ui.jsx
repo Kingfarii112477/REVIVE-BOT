@@ -1,5 +1,8 @@
 import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Bot, CalendarDays, Moon, Sun, UserRound } from 'lucide-react';
 import { useTheme } from '../lib/theme.js';
+import { navFor } from '../lib/nav.js';
 import { ADVANCE_LABELS, STATUS_LABELS } from '../lib/format.js';
 
 const ToastCtx = createContext(() => {});
@@ -38,7 +41,7 @@ const PAY_LABELS = { unpaid: 'Unpaid', awaiting_verification: 'Awaiting verifica
 export const PaymentStatus = ({ status }) => <Badge tone={PAY_TONES[status]}>{PAY_LABELS[status] || String(status || '').replace(/_/g, ' ')}</Badge>;
 const ADV_TONES = { awaiting_proof: 'gray', submitted: 'warn', verified: 'good', rejected: 'bad' };
 export const AdvanceStatus = ({ status }) => (status ? <Badge tone={ADV_TONES[status]} plain>{ADVANCE_LABELS[status] || status}</Badge> : null);
-export const ModeBadge = ({ mode }) => (mode === 'human' ? <Badge tone="magenta">👤 Human</Badge> : <Badge tone="blue">🤖 AI</Badge>);
+export const ModeBadge = ({ mode }) => (mode === 'human' ? <Badge tone="magenta" plain><UserRound aria-hidden="true" />Human</Badge> : <Badge tone="blue" plain><Bot aria-hidden="true" />AI</Badge>);
 const STOCK = { in_stock: ['good', 'In stock'], low_stock: ['warn', 'Low stock'], out_of_stock: ['bad', 'Out of stock'] };
 export const StockBadge = ({ status }) => <Badge tone={STOCK[status]?.[0]}>{STOCK[status]?.[1] || status}</Badge>;
 
@@ -62,12 +65,15 @@ export function Modal({ title, onClose, children, footer, wide }) {
   );
 }
 
-export function Stat({ label, value, sub }) {
+export function Stat({ label, value, sub, icon: Icon }) {
   return (
     <div className="card stat">
-      <div className="stat-label">{label}</div>
-      <div className="stat-value">{value}</div>
-      {sub && <div className="stat-sub">{sub}</div>}
+      {Icon && <span className="icon-box"><Icon aria-hidden="true" /></span>}
+      <div className="stat-body">
+        <div className="stat-label">{label}</div>
+        <div className={`stat-value ${String(value).length > 10 ? 'long' : ''}`}>{value}</div>
+        {sub && <div className="stat-sub">{sub}</div>}
+      </div>
     </div>
   );
 }
@@ -103,15 +109,31 @@ export function Field({ label, hint, children, full }) {
   );
 }
 
-export function PageHead({ title, sub, children }) {
+/** Page title with the icon the page has in the menu. */
+export function PageHead({ title, sub, icon, children }) {
+  const { pathname } = useLocation();
+  const Icon = icon || navFor(pathname)?.icon;
   return (
     <div className="page-head">
-      <div>
+      {Icon && <span className="icon-box"><Icon aria-hidden="true" /></span>}
+      <div className="grow">
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
       </div>
       <div className="row wrap">{children}</div>
     </div>
+  );
+}
+
+/** The period of a page or card, e.g. "Last 30 days". */
+export function PeriodSelect({ value, onChange, options = [7, 30, 90], label = 'Period' }) {
+  return (
+    <span className="period">
+      <CalendarDays aria-hidden="true" />
+      <select className="select" aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {options.map((d) => <option key={d} value={d}>Last {d} days</option>)}
+      </select>
+    </span>
   );
 }
 
@@ -182,14 +204,14 @@ export function Skeleton({ rows = 4 }) {
   return <div className="stack" aria-busy="true">{Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton" />)}</div>;
 }
 
-/** ☀️ Day / 🌙 Night switch. */
+/** Day / night switch. */
 export function ThemeToggle({ className = 'btn sm', compact }) {
   const [theme, setTheme] = useTheme();
   const next = theme === 'light' ? 'dark' : 'light';
   return (
     <button type="button" className={`${className} theme-toggle`} onClick={(e) => { e.stopPropagation(); setTheme(next); }}
       aria-label={next === 'light' ? 'Switch to day mode' : 'Switch to night mode'} title={next === 'light' ? 'Day mode' : 'Night mode'}>
-      {next === 'light' ? '☀️' : '🌙'}{compact ? '' : next === 'light' ? ' Day mode' : ' Night mode'}
+      {next === 'light' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}{compact ? '' : next === 'light' ? 'Day mode' : 'Night mode'}
     </button>
   );
 }
