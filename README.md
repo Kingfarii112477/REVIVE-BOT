@@ -7,7 +7,7 @@ Customers chat on WhatsApp in English, Urdu or Roman Urdu. The AI agent:
 
 - finds real shoes from your inventory and sends all their real photos,
 - collects and validates delivery details,
-- runs the advance-payment workflow: PKR 520 delivery charge via Easypaisa, verified by your team, then a summary the customer must approve,
+- runs the advance-payment workflow: PKR 520 delivery charge per pair via Easypaisa, verified by your team, then a summary the customer must approve,
 - understands voice notes and can answer with voice notes,
 - captures wholesale leads,
 - hands the chat to your team whenever a human is needed.

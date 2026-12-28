@@ -171,6 +171,7 @@ export function paymentTermsText(order, account, lang) {
     ...order.items.map((i) => itemLine(i, L)),
     bundleLine(order, L), '',
     L.termsAdvance(order.advance_amount, account.method),
+    pairCount(order) > 1 && account.amount * pairCount(order) === Number(order.advance_amount) ? `      (${pairCount(order)} × ${pkr(account.amount)})` : null,
     L.termsCod(order.cod_amount), '',
     L.termsTotal(order.total, order.advance_amount, order.cod_amount), '',
     L.termsAsk(account.method),

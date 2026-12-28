@@ -153,7 +153,7 @@ describe('orders', () => {
     const ov = await api('GET', '/api/overview');
     assert.equal(Number(ov.data.orders.confirmed), 1);
     assert.equal(Number(ov.data.orders.revenue), 8000, 'product sales, delivery charge excluded');
-    assert.equal(Number(ov.data.orders.revenue_paid), 520, 'verified advance payments');
+    assert.equal(Number(ov.data.orders.revenue_paid), 1040, 'verified advance payments: PKR 520 for each of the two pairs');
     assert.equal(Number(ov.data.customers.total), 1);
     const an = await api('GET', '/api/analytics?days=7');
     assert.equal(an.data.daily.length, 7);

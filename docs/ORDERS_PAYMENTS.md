@@ -9,7 +9,7 @@ The AI only talks to the customer and calls tools. Payment details, the order su
 |---|---|---|---|
 | 1 | **Product confirmed** | AI + customer | The product ID and size exist, the price is set, and stock is available. |
 | 2 | **Details collected** | AI | Full name, contact number, WhatsApp number, full address, city and province. The postal code is optional. Phone numbers must be valid Pakistani mobile numbers. For major cities the province is filled in from the city. Only missing details are asked for. |
-| 3 | **Terms explained** | server | A fixed message: *PKR 520 delivery charge paid in advance, the product price is paid in cash on delivery*, with an **✅ I AGREE** button. |
+| 3 | **Terms explained** | server | A fixed message: *PKR 520 delivery charge per pair paid in advance (2 pairs PKR 1,040, 3 pairs PKR 1,560), the product price is paid in cash on delivery*, with an **✅ I AGREE** button. |
 | 4 | **Payment details sent** | server | Only after the customer agrees (button or a clear typed "yes"). The account shown is saved with the order, so later changes to the account never change what this customer was told. |
 | 5 | **Screenshot and TID received** | customer | Screenshots are stored and fingerprinted. The AI reads the receipt only as a **hint** (amount, TID, account, date) for the team. The transaction ID can come from the customer or the receipt. |
 | 6 | **Payment verified** | **team member with "Verify payments"** | The team member checks the Easypaisa account and enters the TID and the amount received. *A screenshot alone never counts as a verified payment.* A short amount needs a note. |
@@ -58,7 +58,8 @@ How the system calculates it, for every order:
 - Margin = (price the customer pays for the shoes − purchase price) ÷ price paid.
 - The discount is the percentage above, rounded down to PKR 10, but never more than what keeps the order's margin at the minimum.
 - **Every pair needs a purchase (cost) price** in the inventory. If one pair in the order has none, the order gets no bundle discount, because its margin can't be checked.
-- Only the shoes' price is discounted. The advance delivery charge stays the same.
+- Only the shoes' price is discounted. The advance delivery charge is never discounted: it is the charge per pair times the number of pairs. A wholesale order pays it once.
+- After the advance is paid the order can't get more pairs than were paid for: an extra pair goes in its own order with its own advance. Taking a pair out leaves the paid amount as it is; your team decides about the difference.
 - Wholesale orders don't get the bundle offer; their prices are set by the team.
 - The discount is shown in the payment terms, the order summary, the dispatch slip and the order in the dashboard. It is taken off the cash-on-delivery amount. Reports count what the customer actually pays.
 - Once the payment terms went out, the discount stays fixed for that order. If the items change, it is recalculated and the customer gets new terms.
@@ -68,7 +69,7 @@ How the system calculates it, for every order:
 
 *Dashboard → Configuration → Payments & orders*
 
-- Payment method, bank, account title, account number and the advance delivery charge.
+- Payment method, bank, account title, account number and the advance delivery charge per pair.
 - A **live preview** shows the exact message customers get, in English, Roman Urdu and Urdu.
 - Saving changes to these fields asks for **your password again**. Every change is written to the change history (who, when, old and new value), and the owner gets a notification.
 - The first values come from private environment variables (`PAYMENT_METHOD_NAME`, `PAYMENT_BANK_NAME`, `PAYMENT_ACCOUNT_TITLE`, `PAYMENT_ACCOUNT_NUMBER`, `ADVANCE_DELIVERY_CHARGE`). They are never in the code repository. Until an account title and number exist, the AI hands payment questions to the team instead of sending anything.

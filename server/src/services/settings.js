@@ -51,7 +51,7 @@ export const DEFAULT_SETTINGS = {
   bundle_three_pairs_percent: 10,
   min_profit_margin_percent: 35,
   delivery_info:
-    'We deliver all over Pakistan by courier. Every order has a delivery charge that is paid in advance; ' +
+    'We deliver all over Pakistan by courier. Every pair has a delivery charge that is paid in advance; ' +
     'the price of the shoes is paid in cash to the rider on delivery (COD). ' +
     "Delivery time depends on the city and the courier. We don't promise a number of days or a date. " +
     'When the order is dispatched, the customer gets a WhatsApp update with the courier name, and the tracking number when available.',

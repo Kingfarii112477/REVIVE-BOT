@@ -80,7 +80,7 @@ export const productMessage = (item) => `Assalam o Alaikum! Mujhe yeh pair order
 
 export function bagTotals(items, terms) {
   const shoes = items.reduce((n, i) => n + (Number(i.price) || 0), 0);
-  return { shoes, delivery: terms.delivery_charge, unpriced: items.some((i) => i.price == null) };
+  return { shoes, delivery: terms.delivery_charge * items.length, unpriced: items.some((i) => i.price == null) };
 }
 
 export function orderMessage(items, d, terms) {

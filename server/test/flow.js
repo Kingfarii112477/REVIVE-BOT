@@ -50,7 +50,7 @@ export async function placeOrder(t, { wa = '923009998877', sku = 'RV-9', size = 
 }
 
 /** Customer taps I AGREE, pays and sends a screenshot with the TID in the caption. */
-export async function payAdvance(t, order, { wa = '923009998877', ref = 'TID 0451234567', screenshot = 'receipt-1', amount = 520 } = {}) {
+export async function payAdvance(t, order, { wa = '923009998877', ref = 'TID 0451234567', screenshot = 'receipt-1', amount = Number(order.advance_amount) } = {}) {
   await t.sendWebhook(button(t, wa, `agree_terms:${order.order_number}`, '✅ I AGREE'));
   const mediaId = `shot-${screenshot}`;
   t.mocks.graph.media[mediaId] = { mimeType: 'image/jpeg', buffer: Buffer.from(`jpeg:${screenshot}`) };
@@ -62,7 +62,7 @@ export async function payAdvance(t, order, { wa = '923009998877', ref = 'TID 045
   await t.sendWebhook(t.inbound(wa, { type: 'image', image: { id: mediaId, mime_type: 'image/jpeg', caption: ref } }));
 }
 
-export async function verify(api, order, { ref = '0451234567', amount = 520 } = {}) {
+export async function verify(api, order, { ref = '0451234567', amount = Number(order.advance_amount) } = {}) {
   const r = await api('POST', `/api/orders/${order.id}/payment/verify`, { transaction_ref: ref, amount });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   return r.data;

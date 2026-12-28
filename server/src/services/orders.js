@@ -84,6 +84,12 @@ export function missingDetails(order) {
   return missing;
 }
 
+/** The advance delivery charge: per pair for retail customers, once per order for a wholesale one. */
+export function deliveryCharge(settings, pairs, orderType = 'retail') {
+  return Number(settings.advance_delivery_charge) * (orderType === 'wholesale' ? 1 : Math.max(1, pairs));
+}
+const countPairs = (items) => items.reduce((n, i) => n + Number(i.quantity), 0);
+
 function draftStatus(order, items) {
   if (!items.length) return 'new_inquiry';
   const given = REQUIRED_DETAILS.filter((k) => k !== 'whatsapp_number' && String(order[k] ?? '').trim());
@@ -220,7 +226,7 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
       if (!lines && !Object.keys(details).some((k) => k !== 'whatsapp_number')) {
         return { order: null, created: false, missing: ['items', ...REQUIRED_DETAILS], problems, itemsChanged: false, becameReady: false };
       }
-      const advance = Number(settings.advance_delivery_charge);
+      const advance = deliveryCharge(settings, 1, orderType);
       const r = await c.query(
         `insert into orders (customer_id, conversation_id, status, order_type, payment_method, advance_amount, delivery_charge, created_by,
                              subtotal, cod_amount, total, account_id)
@@ -234,6 +240,17 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
 
     const before = { ...order };
     const oldItems = (await c.query('select sku, size, quantity from order_items where order_id = $1 order by id', [order.id])).rows;
+    // The customer has paid already: this order can't grow beyond what was paid for. Another pair is another order.
+    const paid = !DRAFT_STATUSES.includes(order.status);
+    const wanted = lines ? lines.reduce((n, l) => n + l.qty, 0) : 0;
+    if (paid && wanted > countPairs(oldItems) && deliveryCharge(settings, wanted, orderType) > Number(order.advance_amount)) {
+      problems.push({
+        code: 'extra_pair_after_payment',
+        message: `The advance for order ${order.order_number} was sent for ${countPairs(oldItems)} pair(s), so its items were not changed. An extra pair goes in a separate order with its own `
+          + `advance of PKR ${deliveryCharge(settings, 1, orderType)} per pair: tell the customer, and when they agree call update_order with new_order true, only the extra pair and the same delivery details.`,
+      });
+      lines = null;
+    }
     const signature = (list) => list.map((i) => `${String(i.sku).toUpperCase()}|${i.size || ''}|${i.quantity}`).sort().join(',');
     const itemsChanged = Boolean(lines) && signature(oldItems) !== signature(lines.map((l) => ({ sku: l.prod.sku, size: l.size, quantity: l.qty })));
     if (itemsChanged) {
@@ -259,7 +276,7 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
     const items = (await c.query('select * from order_items where order_id = $1 order by id', [order.id])).rows;
     const subtotal = items.reduce((s, i) => s + Number(i.line_total), 0);
     const keepTerms = order.terms_sent_at && !itemsChanged;
-    const advance = keepTerms ? Number(order.advance_amount) : Number(settings.advance_delivery_charge);
+    const advance = keepTerms || paid ? Number(order.advance_amount) : deliveryCharge(settings, countPairs(items), orderType);
     // Bundle offer: fixed once the payment terms went out, recalculated whenever the items change.
     let bundle = { discount: Number(order.bundle_discount) || 0, percent: order.bundle_percent === null ? null : Number(order.bundle_percent) };
     if (!keepTerms) {
@@ -277,6 +294,14 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
               total = $2::numeric - $4::numeric + $3::numeric where id = $1`,
       [order.id, subtotal, advance, bundle.discount, bundle.percent],
     );
+    // The payment the team will check follows the order, also when the screenshot comes before the new terms are accepted.
+    if (!paid) {
+      await c.query(
+        `update payments set expected_amount = $2::numeric, account_snapshot = jsonb_set(account_snapshot, '{amount}', to_jsonb($2::numeric))
+          where order_id = $1 and status in ('awaiting_proof', 'rejected') and expected_amount <> $2::numeric`,
+        [order.id, advance],
+      );
+    }
     order = (await c.query('select * from orders where id = $1', [order.id])).rows[0];
 
     // Status: computed while the order is still being put together; after payment it never goes back,

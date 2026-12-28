@@ -12,7 +12,7 @@ import {
   acceptPaymentTerms, confirmOrderApproval, sendOrderSummary, sendPaymentTerms, submitCustomerReference,
 } from '../services/orderFlow.js';
 import {
-  cancelDraft, getOrder, getOrderByNumber, OrderError, PRE_CONFIRM_STATUSES, saveOrderDraft, SUMMARY_STATUSES,
+  cancelDraft, deliveryCharge, DRAFT_STATUSES, getOrder, getOrderByNumber, OrderError, PRE_CONFIRM_STATUSES, saveOrderDraft, SUMMARY_STATUSES,
 } from '../services/orders.js';
 import { matchCustomerPhoto } from '../services/photoMatch.js';
 import { getProductBySku, productForAI, searchProducts } from '../services/products.js';
@@ -554,6 +554,9 @@ export async function executeTool(name, args, ctx) {
           out.note = 'Tell the customer exactly what to correct (problems). Do not invent missing details.';
         } else if (out.missing.length) {
           out.note = `Ask for the missing details together in one short message: ${out.missing.join(', ')}.`;
+        } else if (!DRAFT_STATUSES.includes(order.status) && Number(order.advance_amount) > deliveryCharge(settings, order.items.reduce((n, i) => n + i.quantity, 0), order.order_type)) {
+          out.note = 'Saved. The customer paid the advance for more pairs than the order has now; the paid amount stays on the order. If they ask about the difference, call request_human_handover (refund_exchange).'
+            + (order.status === 'payment_verified' ? ' When they have nothing else to change, call send_order_summary.' : '');
         } else if (order.status === 'payment_verified') {
           out.note = 'Details updated. When the customer has nothing else to change, call send_order_summary.';
         } else {

@@ -38,7 +38,8 @@ describe('shop app', () => {
     const m = orderMessage([{ ...P[0], size: '42' }, { ...P[1], size: '38' }], d, terms);
     assert.match(m, /1\. RVV-001 .*\n2\. RVV-002 .*\nTotal: PKR 10,498\n\nNaam: Ali Khan\nPhone: 03123456789\nAddress: House 5\nCity: Quetta\nProvince: Balochistan$/s);
     assert.doesNotMatch(orderMessage([{ ...P[2], size: '42' }], d, terms), /Total/, 'no total when a price is missing');
-    assert.deepEqual(bagTotals([P[0], P[2]], terms), { shoes: 4999, delivery: 520, unpriced: true });
+    assert.deepEqual(bagTotals([P[0], P[2]], terms), { shoes: 4999, delivery: 1040, unpriced: true }, 'the delivery charge counts per pair');
+    assert.equal(bagTotals([P[0]], terms).delivery, 520);
     assert.doesNotMatch(wholesaleMessage({ pairs: 100, name: 'Ali', city: 'Quetta' }), /cash|cod/i);
   });
   test('phone numbers, links and text are safe', () => {

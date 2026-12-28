@@ -322,7 +322,7 @@ const pages = {
     return { tab: 'help', html: `<img class="logo" src="/shop/img/logo.webp" width="192" height="192" alt="REVIVE logo"><h1 class="title mid">How to order</h1>
     <ol class="steps"><li><div><b>Choose your pair</b><small>Pick your size and look at all the photos.</small></div></li>
       <li><div><b>Send the order on WhatsApp</b><small>The message is written for you. Just press send.</small></div></li>
-      <li><div><b>Pay the delivery charge</b><small>${S.terms ? `${pkr(S.terms.delivery_charge)} in advance. Account details come on WhatsApp.` : 'Paid in advance. Account details come on WhatsApp.'}</small></div></li>
+      <li><div><b>Pay the delivery charge</b><small>${S.terms ? `${pkr(S.terms.delivery_charge)} per pair, in advance. Account details come on WhatsApp.` : 'Paid in advance. Account details come on WhatsApp.'}</small></div></li>
       <li><div><b>Pay for the shoes on delivery</b><small>In cash, when the parcel arrives.</small></div></li></ol>
     <p class="note">${icon('box')}<span>Wholesale has no Cash on Delivery. <a href="#/wholesale">See how wholesale works</a></span></p>
     ${wa('Assalam o Alaikum! Mujhe ek baat poochni hai.', 'Chat on WhatsApp', 'solid wide')}
@@ -333,7 +333,7 @@ const pages = {
 };
 const payText = () => {
   const t = S.terms;
-  return `The delivery charge${t?.delivery_charge ? ` of ${pkr(t.delivery_charge)}` : ''} is paid in advance${t?.payment_method ? ` by ${esc(t.payment_method)}` : ''}. You pay for the shoes in cash when the parcel arrives.`;
+  return `The delivery charge${t?.delivery_charge ? ` of ${pkr(t.delivery_charge)} per pair` : ''} is paid in advance${t?.payment_method ? ` by ${esc(t.payment_method)}` : ''}. You pay for the shoes in cash when the parcel arrives.`;
 };
 
 // ---------------------------------------------------------------- render
