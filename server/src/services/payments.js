@@ -47,7 +47,7 @@ export async function getPaymentByOrder(orderId) {
 export async function ensurePayment(order, account) {
   const existing = await getPaymentByOrder(order.id);
   if (existing) {
-    if (existing.status === 'awaiting_proof') {
+    if (['awaiting_proof', 'rejected'].includes(existing.status)) {
       await query('update payments set account_snapshot = $2, expected_amount = $3 where id = $1', [
         existing.id, JSON.stringify(account), account.amount,
       ]);

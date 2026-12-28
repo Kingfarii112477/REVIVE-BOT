@@ -9,7 +9,7 @@ const PAYMENT = ['payment_method_name', 'payment_bank_name', 'payment_account_ti
 const ORDER = ['dispatch_whatsapp_number', 'order_abandon_days', 'payment_proof_retention_days', 'photo_max_per_product'];
 const LABELS = {
   payment_method_name: 'Payment method', payment_bank_name: 'Bank', payment_account_title: 'Account title', payment_account_number: 'Account number',
-  advance_delivery_charge: 'Advance delivery charge', wholesale_token_amount: 'Wholesale token', wholesale_price: 'Wholesale price per pair', wholesale_advertised_price: 'Advertised price per pair', wholesale_token_small: 'Wholesale token (smaller)', wholesale_token_large: 'Wholesale token (larger)', payment_instructions: 'Extra instructions',
+  advance_delivery_charge: 'Advance delivery charge per pair', wholesale_token_amount: 'Wholesale token', wholesale_price: 'Wholesale price per pair', wholesale_advertised_price: 'Advertised price per pair', wholesale_token_small: 'Wholesale token (smaller)', wholesale_token_large: 'Wholesale token (larger)', payment_instructions: 'Extra instructions',
 };
 
 export default function PaymentSettings() {
@@ -73,7 +73,7 @@ export default function PaymentSettings() {
             <Field label="Bank"><input className="input" disabled={ro} value={d.payment_bank_name} onChange={(e) => set('payment_bank_name', e.target.value)} /></Field>
             <Field label="Account title"><input className="input" disabled={ro} value={d.payment_account_title} onChange={(e) => set('payment_account_title', e.target.value)} /></Field>
             <Field label="Account number"><input className="input mono" disabled={ro} inputMode="numeric" value={d.payment_account_number} onChange={(e) => set('payment_account_number', e.target.value)} /></Field>
-            <Field label="Advance delivery charge (PKR)" hint="Paid in advance for every order. The product price is paid in cash on delivery.">
+            <Field label="Advance delivery charge per pair (PKR)" hint="Paid in advance for every pair: 2 pairs pay it twice, 3 pairs three times. The product price is paid in cash on delivery.">
               <input className="input" disabled={ro} type="number" min="0" max="10000" value={d.advance_delivery_charge} onChange={(e) => set('advance_delivery_charge', e.target.value === '' ? '' : Number(e.target.value))} />
             </Field>
             <Field label="Wholesale price per pair (PKR)" hint="The AI tells wholesale buyers this price. 0 = your team gives the rate.">

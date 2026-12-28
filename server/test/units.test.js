@@ -202,4 +202,5 @@ test('the AI is told which question it asked last, so that it does not ask it ag
   const prompt = (more) => buildSystemPrompt({ settings: DEFAULT_SETTINGS, customer: { wa_id: '923001112233', tags: [] }, conversation: {}, recentOrders: [], ...more });
   assert.match(prompt({ lastQuestion: 'Yeh pair book kar doon?' }), /already asked: "Yeh pair book kar doon\?"/);
   assert.doesNotMatch(prompt({}), /already asked: /);
+  assert.match(prompt({}), /PKR 520 PER PAIR[^\n]*1 pair PKR 520, 2 pairs PKR 1,040, 3 pairs PKR 1,560/, 'the AI knows the advance for each number of pairs');
 });

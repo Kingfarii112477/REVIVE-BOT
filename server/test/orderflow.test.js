@@ -202,6 +202,78 @@ describe('mandatory order workflow', () => {
     assert.equal(await stock('RV-9'), 1);
   });
 
+  test('the advance counts per pair: 1 pair 520, 2 pairs 1,040, 3 pairs 1,560, in every message and in the payment check', async () => {
+    await t.pool.query(`update products set quantity = 10 where sku in ('RV-9', 'RV-10')`);
+    const one = await placeOrder(t, { wa: C2 });
+    assert.equal(Number(one.advance_amount), 520);
+    assert.doesNotMatch(lastText(), /×\s*PKR/, 'no sum for a single pair');
+
+    const order = await placeOrder(t, { wa: C, details: { items: [{ product_id: 'RV-9', size: '42', quantity: 1 }, { product_id: 'RV-10', size: '41', quantity: 1 }] } });
+    assert.equal(Number(order.advance_amount), 1040);
+    assert.equal(Number(order.cod_amount), 10500, 'the full price stays cash on delivery');
+    assert.equal(Number(order.total), 11540);
+    assert.match(lastText(), /\*PKR 1,040\*[\s\S]*\(2 × PKR 520\)/);
+
+    // A third pair before paying: new terms with the new amount, and the account details ask for it.
+    await t.sendWebhook(button(t, C, `agree_terms:${order.order_number}`));
+    assert.match(lastText(), /\*PKR 1,040\*/);
+    t.mocks.gemini.script.push(call('update_order', { items: [{ product_id: 'RV-9', size: '42', quantity: 2 }, { product_id: 'RV-10', size: '41', quantity: 1 }] }), say(''));
+    await t.sendWebhook(t.text(C, 'RV-9 ke 2 kar dein'));
+    assert.match(lastText(), /\*PKR 1,560\*[\s\S]*\(3 × PKR 520\)/);
+    const due = async () => (await t.pool.query('select expected_amount, account_snapshot from payments where order_id = $1', [order.id])).rows[0];
+    assert.equal(Number((await due()).expected_amount), 1560, 'also when they pay before accepting the new terms');
+    assert.equal(Number((await due()).account_snapshot.amount), 1560);
+    await payAdvance(t, order, { wa: C, amount: 1560 });
+    const { rows: [pay] } = await t.pool.query('select expected_amount from payments where order_id = $1', [order.id]);
+    assert.equal(Number(pay.expected_amount), 1560);
+    const short = await api('POST', `/api/orders/${order.id}/payment/verify`, { transaction_ref: '0451234567', amount: 520 });
+    assert.match(short.data.error, /less than the expected 1560/);
+    await verify(api, order, { amount: 1560 });
+    assert.match(lastText(), /PKR 1,560 ✅/);
+  });
+
+  test('after the advance is paid, an extra pair needs its own order and a removed pair never changes the paid amount', async () => {
+    await t.pool.query(`update products set quantity = 10 where sku in ('RV-9', 'RV-10')`);
+    const both = [{ product_id: 'RV-9', size: '42', quantity: 1 }, { product_id: 'RV-10', size: '41', quantity: 1 }];
+    const order = await placeOrder(t, { wa: C });
+    await payAdvance(t, order, { wa: C });
+    await verify(api, order);
+    t.mocks.gemini.script.push(call('update_order', { items: both }), (body) => {
+      const res = body.contents.at(-1).parts[0].functionResponse.response;
+      assert.deepEqual(res.problem_codes, ['extra_pair_after_payment']);
+      assert.match(res.problems[0], /separate order[\s\S]*PKR 520 per pair[\s\S]*new_order true/);
+      assert.equal(res.amounts.advance_delivery_charge_pkr, 520);
+      return call('update_order', { new_order: true, items: [both[1]], customer_name: 'Zain Ahmed', contact_number: `0${C.slice(2)}`, address: 'House 5, Block C, Johar Town', city: 'Lahore' });
+    }, say(''));
+    await t.sendWebhook(t.text(C, 'Samba 41 bhi add kar dein'));
+    const first = await orderRow('ORD-1001');
+    assert.equal(Number(first.advance_amount), 520, 'never shown as paid for two pairs');
+    assert.equal(Number(first.cod_amount), 4000);
+    assert.equal(first.status, 'summary_sent', 'the paid order is untouched');
+    const second = await orderRow('ORD-1002');
+    assert.equal(Number(second.advance_amount), 520);
+    assert.match(lastText(), /ORD-1002[\s\S]*PKR 520/);
+
+    const two = await placeOrder(t, { wa: C2, details: { items: both } });
+    await payAdvance(t, two, { wa: C2, ref: 'TID 0459999111', screenshot: 'two', amount: 1040 });
+    await verify(api, two, { ref: '0459999111', amount: 1040 });
+    let o;
+    t.mocks.gemini.script.push(call('update_order', { order_number: two.order_number, items: [both[0]] }), (body) => {
+      assert.match(body.contents.at(-1).parts[0].functionResponse.response.note, /paid the advance for more pairs[\s\S]*send_order_summary/);
+      return say('Theek hai.');
+    });
+    await t.sendWebhook(t.text(C2, 'sirf pehla wala chahiye'));
+    o = await orderRow(two.order_number);
+    assert.equal(Number(o.advance_amount), 1040);
+    assert.equal(Number(o.cod_amount), 4000);
+    // Changing back to two pairs is already paid for.
+    t.mocks.gemini.script.push(call('update_order', { order_number: two.order_number, items: both }), say('Theek hai.'));
+    await t.sendWebhook(t.text(C2, 'nahi, dono hi bhej dein'));
+    o = await orderRow(two.order_number);
+    assert.equal(Number(o.cod_amount), 10500);
+    assert.equal(Number(o.advance_amount), 1040);
+  });
+
   test('approval is never taken from a voice note; a typed confirmation works', async () => {
     const order = await placeOrder(t, { wa: C });
     await payAdvance(t, order, { wa: C });
@@ -438,8 +510,8 @@ describe('bundle offer', () => {
     assert.equal(Number(o.subtotal), 10500);
     assert.equal(Number(o.bundle_discount), 1050, '10% of 10,500');
     assert.equal(Number(o.cod_amount), 9450);
-    assert.equal(Number(o.advance_amount), 520, 'the advance is never discounted');
-    assert.equal(Number(o.total), 9970);
+    assert.equal(Number(o.advance_amount), 1040, 'PKR 520 for each pair, never discounted');
+    assert.equal(Number(o.total), 10490);
 
     const { paymentTermsText, summaryText, dispatchSlipText } = await import('../src/services/orderMessages.js');
     const account = { method: 'Easypaisa', title: 'X', number: '1' };
