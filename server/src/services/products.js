@@ -51,7 +51,7 @@ function columnsFor(data) {
 }
 
 function normSize(s) {
-  return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eu|uk|us)/, '');
+  return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eur?|uk|us)/, '');
 }
 
 /**
@@ -85,13 +85,17 @@ export async function searchProducts(filters = {}) {
     const s = p(`%${String(filters.shoeType).toLowerCase()}%`);
     where.push(`(lower(p.shoe_type) like ${s} or lower(p.category) like ${s})`);
   }
+  if (filters.types?.length) {
+    const t = p(filters.types.map((x) => `%${x}%`));
+    where.push(`(lower(p.shoe_type) like any(${t}) or lower(p.category) like any(${t}))`);
+  }
   if (filters.category) where.push(`lower(p.category) like ${p(`%${String(filters.category).toLowerCase()}%`)}`);
   if (filters.brand) where.push(`lower(p.brand) like ${p(`%${String(filters.brand).toLowerCase()}%`)}`);
   if (filters.gender) where.push(`(p.gender = ${p(filters.gender)} or p.gender = 'unisex' or p.gender is null)`);
   if (filters.stockStatus) where.push(`p.stock_status = ${p(filters.stockStatus)}`);
   if (filters.size) {
     where.push(`exists (select 1 from unnest(p.sizes) s
-      where regexp_replace(regexp_replace(lower(s), '\\s', '', 'g'), '^(eu|uk|us)', '') = ${p(normSize(filters.size))})`);
+      where regexp_replace(regexp_replace(lower(s), '\\s', '', 'g'), '^(eur?|uk|us)', '') = ${p(normSize(filters.size))})`);
   }
   if (filters.minPrice != null) where.push(`p.price >= ${p(Number(filters.minPrice))}`);
   if (filters.maxPrice != null) where.push(`p.price <= ${p(Number(filters.maxPrice))}`);

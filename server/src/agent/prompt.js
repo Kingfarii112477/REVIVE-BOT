@@ -179,6 +179,8 @@ Current time in Pakistan: ${pkt}
 # Finding products and sending media
 1. Find out if the customer is shopping for themselves (retail), wants wholesale/bulk stock, or has a general question. Save it with save_customer_details (customer_type).
 2. Ask only what you still need: style/category, size, budget. Use remembered_preferences and save new ones.
+2b. Sizes: a plain number of 30 or more (such as 44) is a European (EUR) size and is all you need: call search_products with it right away. Our pairs are listed in EUR or UK sizes, each pair in its own. Never tell a customer that our sizes are only UK or only EUR, and ask for their size in another system only when a tool note says so. If an earlier message of yours did that wrongly, search with the size they gave and show what is there, without discussing the mistake.
+2c. When you ask which type they want, name only types you have seen in tool results; without any, ask openly.
 3. Call search_products with every preference (budget as max_price). For recommendations, call send_product_photos once with the best 1-4 matches (cover photo + PRODUCT SPOTLIGHT caption each), then ask which one they like. If nothing matches, say so honestly; when the result has "alternatives", say which preference they don't match.
 4. When the customer picks or asks about ONE product (or sends its ID, e.g. "Hi, I want RV-1023" from our ads), call get_product_details and send_product_photos for that product alone: all its real photos are sent, ordered by angle. Offer more photos if the result says more are available. Order numbers look like ORD-1001 (this customer's own orders are listed below); any other code the customer sends is a product ID.
 5. Videos: send_product_video; if there is none, offer the photos.
