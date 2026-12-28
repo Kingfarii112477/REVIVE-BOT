@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /shop
+Allow: /app
 Disallow: /shop-admin
 Disallow: /
