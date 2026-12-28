@@ -1,0 +1,110 @@
+# Builds the Android app of the shop on every push that changes it, tries it on emulators, signs it and publishes it.
+# Download for customers: https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk
+# Signing needs the repository secret ANDROID_SIGNING_KEY (docs/SHOP_APP.md). Without it the app is only built and tested.
+name: Android app
+on:
+  push:
+    branches: [main, claude/wonderful-archimedes-ie6pbk]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: '9.9.4' }
+      - name: Signing key
+        id: key
+        env:
+          SIGNING: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          umask 077
+          store="$RUNNER_TEMP/key.p12"
+          if [ -n "$SIGNING" ]; then
+            pass=$(printf '%s\n' "$SIGNING" | sed -n 1p | tr -d '[:space:]')
+            printf '%s\n' "$SIGNING" | sed 1d | tr -d '[:space:]' | base64 -d > "$store"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            pass=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$store" -storetype PKCS12 -storepass "$pass" -alias revive -keyalg RSA -keysize 2048 -validity 2 -dname CN=test
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No ANDROID_SIGNING_KEY secret: this build is a test and is not published."
+          fi
+          echo "::add-mask::$pass"
+          echo "ANDROID_KEYSTORE=$store" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$pass" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle --no-daemon lintRelease assembleRelease
+      - name: Check the signature
+        env:
+          SIGNED: ${{ steps.key.outputs.signed }}
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/release/app-release.apk out/revive-pk.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs out/revive-pk.apk
+          "$tools/aapt2" dump badging out/revive-pk.apk | head -5
+          # A different key could never update the app on customers' phones, so such a build must not go out.
+          if [ "$SIGNED" = true ]; then "$tools/apksigner" verify --print-certs out/revive-pk.apk | grep -q "SHA-256 digest: $(cat android/signing-cert.sha256)"; fi
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with: { name: apk, path: out/revive-pk.apk, retention-days: 7 }
+
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, target: google_apis } # an old phone whose browser part was never updated
+          - { api: 36, target: google_apis }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: apk, path: out }
+      - name: Allow the emulator to use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 android/try_app.py out/revive-pk.apk shots
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: 'screens-${{ matrix.api }}', path: shots, retention-days: 7 }
+
+  publish:
+    needs: [build, try]
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: apk, path: out }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v1.$GITHUB_RUN_NUMBER" out/revive-pk.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "REVIVE PK app 1.$GITHUB_RUN_NUMBER" --notes "Android app of the REVIVE PK shop. Download revive-pk.apk and open it to install or update."

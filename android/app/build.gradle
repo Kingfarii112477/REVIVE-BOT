@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+// The signing key comes from outside (see .github/workflows/android.yml). It is never stored in this public repository.
+def keyFile = System.getenv('ANDROID_KEYSTORE')
+
+android {
+    namespace = 'com.revivepk.shop'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.revivepk.shop'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = (System.getenv('VERSION_CODE') ?: '1') as Integer
+        versionName = "1.${versionCode}"
+        buildConfigField 'String', 'SHOP_URL', '"https://revive-bot.netlify.app/shop/"'
+    }
+    buildFeatures { buildConfig = true }
+    signingConfigs {
+        if (keyFile) release {
+            storeFile = file(keyFile)
+            storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            keyAlias = 'revive'
+            keyPassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.pro'
+            if (keyFile) signingConfig = signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint { abortOnError = true }
+}

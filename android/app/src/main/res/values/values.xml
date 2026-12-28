@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">REVIVE PK</string>
+    <string name="offline_title">No internet</string>
+    <string name="offline_text">Check your connection, then try again.</string>
+    <string name="retry">Try again</string>
+    <string name="old_title">One update needed</string>
+    <string name="old_text">This phone\'s \"Android System WebView\" is too old to show the shop. Update it, then open REVIVE PK again.</string>
+    <string name="update">Update now</string>
+    <string name="open_browser">Open in browser</string>
+    <string name="no_app">No app on this phone can open this link.</string>
+    <string name="share">Share</string>
+    <color name="black">#000000</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:colorPrimary">@color/black</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:statusBarColor">@color/black</item>
+        <item name="android:navigationBarColor">@color/black</item>
+    </style>
+</resources>
