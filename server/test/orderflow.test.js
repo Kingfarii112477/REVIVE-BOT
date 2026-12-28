@@ -202,6 +202,13 @@ describe('mandatory order workflow', () => {
     assert.equal(await stock('RV-9'), 1);
   });
 
+  test('an order in US or centimetre size is saved with the size the pair is listed in', async () => {
+    const us = await placeOrder(t, { wa: C, size: '8.5 US' });
+    assert.equal(us.items[0].size, '42');
+    const cm = await placeOrder(t, { wa: C2, size: '26.5 cm' });
+    assert.equal(cm.items[0].size, '42');
+  });
+
   test('the advance counts per pair: 1 pair 520, 2 pairs 1,040, 3 pairs 1,560, in every message and in the payment check', async () => {
     await t.pool.query(`update products set quantity = 10 where sku in ('RV-9', 'RV-10')`);
     const one = await placeOrder(t, { wa: C2 });

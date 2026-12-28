@@ -1,3 +1,4 @@
+import { ownSizePatterns, sizeAsEU, sizeEquivalents, sizeLabels, sizeText } from '../lib/sizes.js';
 import { many, one, query, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { withStockLabel } from './stock.js';
@@ -50,22 +51,35 @@ function columnsFor(data) {
   return { cols, vals };
 }
 
-function normSize(s) {
-  return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eur?|uk|us)/, '');
-}
+/** Orders the dashboard can ask for. Pairs without the value (no size, no price, no brand) always come last. */
+const SORTS = {
+  newest: () => 'p.created_at desc',
+  oldest: () => 'p.created_at asc',
+  name: () => 'lower(p.name) asc',
+  name_desc: () => 'lower(p.name) desc',
+  brand: () => "lower(nullif(trim(p.brand), '')) asc",
+  brand_desc: () => "lower(nullif(trim(p.brand), '')) desc",
+  size: () => 'sz.smallest asc',
+  size_desc: () => 'sz.largest desc',
+  price: (price) => `${price} asc`,
+  price_desc: (price) => `${price} desc`,
+};
 
 /**
  * Search the real inventory. Used by both the AI agent and the dashboard.
- * filters: { q, category, brand, gender, size, minPrice, maxPrice, purpose: retail|wholesale,
- *            inStockOnly, includeInactive, stockStatus, limit, offset }
+ * size is found in any size system ("US 10" finds a pair listed as 44); nearSize: half a size next to it instead.
+ * filters: { q, category, brand, gender, size, nearSize, minPrice, maxPrice, purpose: retail|wholesale,
+ *            inStockOnly, includeInactive, stockStatus, sort: one of SORTS, limit, offset }
  */
 export async function searchProducts(filters = {}) {
+  const sort = Object.hasOwn(SORTS, filters.sort || '') ? filters.sort : null;
   const where = [];
   const params = [];
   const p = (v) => {
     params.push(v);
     return `$${params.length}`;
   };
+  let ownSize = '';
   if (!filters.includeInactive) where.push('p.active');
   if (filters.inStockOnly) where.push('p.quantity > 0');
   if (filters.purpose === 'retail') where.push('p.is_retail');
@@ -94,8 +108,11 @@ export async function searchProducts(filters = {}) {
   if (filters.gender) where.push(`(p.gender = ${p(filters.gender)} or p.gender = 'unisex' or p.gender is null)`);
   if (filters.stockStatus) where.push(`p.stock_status = ${p(filters.stockStatus)}`);
   if (filters.size) {
-    where.push(`exists (select 1 from unnest(p.sizes) s
-      where regexp_replace(regexp_replace(lower(s), '\\s', '', 'g'), '^(eur?|uk|us)', '') = ${p(normSize(filters.size))})`);
+    const labels = sizeLabels(filters.size, { gender: filters.gender, near: filters.nearSize });
+    const own = filters.nearSize ? [] : ownSizePatterns(filters.size);
+    if (own.length) ownSize = `(cardinality(p.sizes) = 1 and concat_ws(E'\\n', p.description, p.content->>'short_description') ~* any(${p(own)}::text[]))`;
+    where.push(`(${ownSize || 'false'} or exists (select 1 from unnest(p.sizes) s where regexp_replace(lower(s), '\\s', '', 'g') = any(
+      case p.gender when 'women' then ${p(labels.women)}::text[] when 'men' then ${p(labels.men)}::text[] else ${p(labels.other)}::text[] end)))`);
   }
   if (filters.minPrice != null) where.push(`p.price >= ${p(Number(filters.minPrice))}`);
   if (filters.maxPrice != null) where.push(`p.price <= ${p(Number(filters.maxPrice))}`);
@@ -109,12 +126,24 @@ export async function searchProducts(filters = {}) {
     where.push(`(p.search_text ilike any(${pats}) or word_similarity(${qp}, p.search_text) > 0.35)`);
     order = `word_similarity(${qp}, p.search_text) desc, p.quantity desc, p.id desc`;
   }
+  // Pairs that carry the asked size on their own label come before pairs that only have it by the chart.
+  if (ownSize) order = `${ownSize} desc, ${order}`;
+  if (sort) order = `${SORTS[sort](filters.purpose === 'wholesale' ? 'p.wholesale_price' : 'coalesce(p.price, p.wholesale_price)')} nulls last, lower(p.name), p.id desc`;
+  let sizeJoin = '';
+  if (sort?.startsWith('size')) {
+    // Pairs are listed in EUR, UK or US: all of them are put on the European scale first.
+    const listed = await many('select distinct s as size, p.gender from products p, unnest(p.sizes) s');
+    const known = listed.map((r) => ({ ...r, eu: sizeAsEU(r.size, r.gender) })).filter((r) => r.eu != null);
+    sizeJoin = `left join lateral (select min(m.eu) as smallest, max(m.eu) as largest
+      from unnest(${p(known.map((r) => r.size))}::text[], ${p(known.map((r) => r.gender))}::text[], ${p(known.map((r) => r.eu))}::numeric[]) m(size, gender, eu)
+      where m.size = any(p.sizes) and m.gender is not distinct from p.gender) sz on true`;
+  }
   const limit = Math.min(Math.max(Number(filters.limit) || 20, 1), filters.maxLimit || 100);
   const offset = Math.max(Number(filters.offset) || 0, 0);
   const whereSql = where.length ? `where ${where.join(' and ')}` : '';
   const rows = await many(
     `select p.*, ${IMAGES_SUBQUERY}, count(*) over() as total_count
-       from products p ${whereSql} order by ${order} limit ${limit} offset ${offset}`,
+       from products p ${sizeJoin} ${whereSql} order by ${order} limit ${limit} offset ${offset}`,
     params,
   );
   const total = rows[0]?.total_count ?? 0;
@@ -245,6 +274,7 @@ export function productForAI(p, { audience = 'retail' } = {}) {
     material: p.material || null,
     origin: p.origin || null,
     sizes_available: p.sizes,
+    size_chart: (p.sizes || []).map((s) => sizeEquivalents(s, p.gender, p.sizes.length === 1 ? sizeText(p) : null)).filter(Boolean),
     condition_grade: p.condition_grade,
     condition_notes: p.condition_notes || null,
     sales_category: salesCategoryOf(p),
@@ -276,6 +306,7 @@ export function productFiltersFromQuery(q = {}) {
     brand: q.brand,
     color: q.color,
     size: q.size,
+    sort: q.sort,
     stockStatus: ['in_stock', 'low_stock', 'out_of_stock'].includes(q.stock_status) ? q.stock_status : undefined,
     inStockOnly: q.stock_status === 'available',
     purpose: ['retail', 'wholesale'].includes(q.purpose) ? q.purpose : undefined,

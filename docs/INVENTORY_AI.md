@@ -34,7 +34,7 @@ Limits:
 Columns:
 - Only `product_name` is required. Without a `sku`, an ID like `RV-1001` is created.
 - `product_id` / `sku`, `product_name`, `brand`, `model`, `category`, `shoe_type`.
-- `size`: separate with `|` or give a range like `40-44`.
+- `size`: separate with `|` or give a range like `40-44`. Plain numbers from 34 are EUR; write `UK 7.5`, `US 9` or `26 cm` for the others.
 - `color`, `material`, `gender`, `condition`, `grade`, `origin`.
 - Prices: `purchase_price`, `selling_price`, `wholesale_price`, `wholesale_min_qty`. They accept `Rs 6,500`.
 - Stock: `available_quantity`, `low_stock_threshold`.
@@ -96,3 +96,8 @@ In a product, open **Photos & videos → Upload video** (MP4, MOV, WebM, 3GP, M4
 | AI analyzer, marketing agent, WhatsApp AI | `GEMINI_API_KEY` (and `GEMINI_MODEL`) |
 | Photo and video uploads, WhatsApp-ready media | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
 | Everything else (CSV, bulk actions, filters) | Only the database |
+
+## Sorting and sharing
+
+- **Sort** (Inventory page): last changed, newest or oldest, size, price, name or brand. It covers the whole stock and works together with the filters and the export. Pairs in EUR, UK and US sizes are put in one order with the size chart; pairs without the value come last. The Wholesale tab sorts by wholesale price.
+- **Share** (button on every product): text with name, size, retail price, condition, description and shop link, plus up to 10 photos. On a phone it opens the phone's own share menu (WhatsApp, Instagram, Facebook, …) and also copies the text, because some apps take only the photos. Browsers that cannot share files offer copying the text, downloading the photos and a text-only WhatsApp link. Wholesale and purchase prices are never included.

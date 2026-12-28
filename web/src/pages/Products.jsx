@@ -5,6 +5,7 @@ import { useApi } from '../lib/hooks.js';
 import { pkr } from '../lib/format.js';
 import { thumb } from '../lib/media.js';
 import { BLANK_PRODUCT, ProductEditor } from '../components/ProductEditor.jsx';
+import { ShareProduct } from '../components/ShareProduct.jsx';
 import {
   Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, PageHead, SalesBadge, Segmented, Skeleton, StockBadge, Switch, useToast,
 } from '../components/ui.jsx';
@@ -16,15 +17,22 @@ const VIEWS = {
   drafts: { label: '📲 Social drafts', title: 'Drafts from Facebook & Instagram', sub: 'The AI made these from your posts. Check price, size and stock, then publish. Customers never see drafts.' },
   archived: { label: 'Hidden & archived', title: 'Hidden & archived products', sub: 'Not offered by the WhatsApp AI or the marketing agent. Restore them any time.' },
 };
+const SORTS = [
+  ['', 'Last changed'], ['newest', 'Newest first'], ['oldest', 'Oldest first'],
+  ['size', 'Size: small to large'], ['size_desc', 'Size: large to small'],
+  ['price', 'Price: low to high'], ['price_desc', 'Price: high to low'],
+  ['name', 'Name: A to Z'], ['name_desc', 'Name: Z to A'], ['brand', 'Brand: A to Z'], ['brand_desc', 'Brand: Z to A'],
+];
 const PAGE = 50;
 
 export default function Products({ view = 'all' }) {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const [f, setF] = useState({ q: '', category: '', stock_status: '', sales_category: '', missing_photos: params.get('missing_photos') || '' });
+  const [f, setF] = useState({ q: '', sort: '', category: '', stock_status: '', sales_category: '', missing_photos: params.get('missing_photos') || '' });
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(new Set());
   const [editing, setEditing] = useState(null);
+  const [sharing, setSharing] = useState(null);
   const [bulkEdit, setBulkEdit] = useState(false);
   const [bulkDelete, setBulkDelete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -90,6 +98,10 @@ export default function Products({ view = 'all' }) {
     </>
   );
 
+  const shareButton = (p) => (
+    <button className="btn sm" aria-label={`Share ${p.name}`} onClick={(e) => { e.stopPropagation(); setSharing(p); }}>↗ Share</button>
+  );
+
   return (
     <>
       <PageHead title={v.title} sub={v.sub}>
@@ -123,6 +135,9 @@ export default function Products({ view = 'all' }) {
           <option value="">Retail + wholesale</option><option value="retail_only">Retail only</option>
           <option value="wholesale_only">Wholesale only</option><option value="both">Sold both ways</option>
         </select>
+        <select className="select" aria-label="Sort by" value={f.sort} onChange={(e) => { setPage(0); setF({ ...f, sort: e.target.value }); }}>
+          {SORTS.map(([value, label]) => <option key={value} value={value}>↕ {label}</option>)}
+        </select>
         <Switch checked={f.missing_photos === 'true'} onChange={(x) => { upd('missing_photos', x ? 'true' : ''); setParams({}); }} label="No photos" />
       </div>
       <ErrorBox error={error} />
@@ -143,7 +158,7 @@ export default function Products({ view = 'all' }) {
               <thead><tr>
                 <th style={{ width: 36 }}><input type="checkbox" className="check" aria-label="Select page" checked={allOnPage}
                   onChange={() => setSelected((s) => { const n = new Set(s); pageIds.forEach((id) => (allOnPage ? n.delete(id) : n.add(id))); return n; })} /></th>
-                <th /><th>Product</th><th>Sizes</th><th>Sold as</th><th>Price</th><th>Qty</th><th>Stock</th>
+                <th /><th>Product</th><th>Sizes</th><th>Sold as</th><th>Price</th><th>Qty</th><th>Stock</th><th />
               </tr></thead>
               <tbody>
                 {data.items.map((p) => (
@@ -162,6 +177,7 @@ export default function Products({ view = 'all' }) {
                     <td>{priceCell(p)}</td>
                     <td>{p.quantity}</td>
                     <td><StockBadge status={p.stock_status} /></td>
+                    <td>{shareButton(p)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -178,6 +194,7 @@ export default function Products({ view = 'all' }) {
                     <div className="meta"><SalesBadge product={p} /><StockBadge status={p.stock_status} /><span className="small">Qty {p.quantity}</span></div>
                     <div className="small" style={{ marginTop: 4 }}>{priceCell(p)}</div>
                   </div>
+                  {shareButton(p)}
                 </div>
               ))}
             </div>
@@ -192,6 +209,8 @@ export default function Products({ view = 'all' }) {
           <button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>Next →</button>
         </div>
       )}
+
+      {sharing && <ShareProduct product={sharing} onClose={() => setSharing(null)} />}
 
       {selected.size > 0 && (
         <div className="bulk-bar">

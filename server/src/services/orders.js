@@ -6,6 +6,7 @@ import {
   validateWhatsApp,
 } from '../lib/pakistan.js';
 import { normalizePhone } from '../lib/phone.js';
+import { matchListedSize, sizeText } from '../lib/sizes.js';
 import { accountSql } from './accounts.js';
 import { bundleOffer } from './bundles.js';
 import { returnStock, takeStock } from './stock.js';
@@ -56,10 +57,6 @@ export class OrderError extends HttpError {
     super(status, message);
     this.code = code;
   }
-}
-
-function normSize(s) {
-  return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eur?|uk|us)/, '');
 }
 
 async function history(c, orderId, from, to, by, note) {
@@ -132,7 +129,7 @@ async function checkItems(c, items, orderType) {
     let size = item.size ? String(item.size).trim() : null;
     if (prod.sizes.length) {
       if (!size && prod.sizes.length === 1) size = prod.sizes[0];
-      const match = prod.sizes.find((s) => normSize(s) === normSize(size));
+      const match = size && matchListedSize(size, prod.sizes, prod.gender, sizeText(prod));
       if (!match) {
         problems.push({
           code: size ? 'size_unavailable' : 'size_missing',

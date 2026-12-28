@@ -290,7 +290,7 @@ describe('TEST_D WhatsApp product matching', () => {
     assert.equal(t.mocks.gemini.requests.length, 2);
   });
 
-  test('"sports 44" shows the pairs in size 44 and never asks for a UK size; without one the size goes last', async () => {
+  test('"sports 44" shows the pairs in size 44 and never asks for a UK size; any size system finds them', async () => {
     await t.pool.query(`insert into products (sku, name, brand, category, shoe_type, sizes, price, quantity, is_retail) values
       ('EU-1', 'New Balance 880', 'New Balance', 'running', 'Running Shoe', '{44}', 9499, 1, true),
       ('EU-2', 'New Balance 997H', 'New Balance', 'sneakers', 'Lifestyle Sneaker', '{44}', 7999, 1, true),
@@ -312,10 +312,25 @@ describe('TEST_D WhatsApp product matching', () => {
     assert.deepEqual(ids(r.alternatives), ['EU-1', 'EU-2']);
     assert.match(r.note, /in the customer's size 44: show them/);
     assert.doesNotMatch(r.note, /UK/);
-    // Only when no pair at all has the size.
-    r = await search({ category: 'sports', size: 'UK 9' });
+    // Every way to say the size finds the same pair, however it is listed.
+    for (const size of ['US 10', '10 US', '28 cm', 'JP 280', 'UK 9.5']) {
+      r = await search({ query: 'sports', size });
+      assert.deepEqual(ids(r.results), ['EU-1'], size);
+      assert.match(r.size_note, /= EUR 44 in our size chart/);
+      assert.deepEqual(r.results[0].size_chart, ['EUR 44 = UK 9.5 = US 10 = 28 cm']);
+    }
+    assert.deepEqual(ids((await search({ query: 'sports', size: '42.5' })).results), ['UK-1'], 'a pair listed in UK 8.5');
+    // A pair whose own label has the size comes along, before pairs that only have it by the chart.
+    await t.pool.query(`update products set description = 'Runner. Size: EUR 44 / UK 9 / 28.5 cm. Only 1 pair available.' where sku = 'EU-1'`);
+    for (const size of ['UK 9', '28.5 cm', 'UK 9.5']) assert.deepEqual(ids((await search({ query: 'sports', size })).results), ['EU-1'], size);
+    assert.deepEqual((await search({ query: 'sports', size: 'UK 9' })).results[0].size_chart, ["EUR 44 = UK 9 = 28.5 cm (this pair's own label)"]);
+    // No pair in the size: half a size next to it, said as such; far from everything: never as fitting.
+    r = await search({ category: 'sports', size: '44.5' });
+    assert.deepEqual(ids(r.alternatives), ['EU-1']);
+    assert.match(r.note, /half a size smaller or larger/);
+    r = await search({ category: 'sports', size: '49' });
     assert.equal(r.alternatives_ignore, 'size');
-    assert.match(r.note, /ask for their EUR size/);
+    assert.match(r.note, /never present these as fitting/);
   });
 
   test('a product ID from an ad, and wholesale buyers see wholesale prices', async () => {

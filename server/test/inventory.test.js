@@ -236,3 +236,64 @@ describe('TEST_G import validation and safe deletes', () => {
     assert.match(r.data.error, /CLOUDINARY_CLOUD_NAME/);
   });
 });
+
+describe('sorting the inventory', () => {
+  test('by size, age, name, brand and price, over the whole stock and with filters', async () => {
+    await t.pool.query(`insert into products (sku, name, brand, gender, sizes, price, wholesale_price, is_wholesale, quantity, created_at, updated_at) values
+      ('S-44', 'delta', 'Nike', 'men', '{44}', 9000, 2000, true, 1, now() - interval '4 days', now() - interval '1 day'),
+      ('S-UK7', 'Alpha', 'adidas', null, '{"UK 7"}', 5000, null, false, 1, now() - interval '3 days', now() - interval '9 days'),
+      ('S-W', 'Charlie', 'Brooks', 'women', '{"UK 7"}', 7000, null, false, 0, now() - interval '2 days', now() - interval '3 days'),
+      ('S-US', 'bravo', null, 'men', '{"US 10.5"}', null, 6000, true, 1, now() - interval '1 day', now() - interval '4 days'),
+      ('S-NONE', 'Echo', '', 'men', '{}', 1000, null, false, 1, now() - interval '5 days', now() - interval '5 days'),
+      ('S-TWO', 'Foxtrot', 'Puma', 'men', '{41,46}', 3000, 4000, true, 1, now() - interval '6 days', now() - interval '6 days')`);
+    const order = async (query) => (await api('GET', `/api/products?${query}`)).data.items.map((p) => p.sku.slice(2)).join(' ');
+    assert.equal(await order('sort=size'), 'W UK7 TWO 44 US NONE', 'UK 7 is EUR 40 for women and 40.5 for men');
+    assert.equal(await order('sort=size_desc'), 'TWO US 44 UK7 W NONE');
+    assert.equal(await order('sort=newest'), 'US W UK7 44 NONE TWO');
+    assert.equal(await order('sort=oldest'), 'TWO NONE 44 UK7 W US');
+    assert.equal(await order('sort=name'), 'UK7 US W 44 NONE TWO');
+    assert.equal(await order('sort=name_desc'), 'TWO NONE 44 W US UK7');
+    assert.equal(await order('sort=brand'), 'UK7 W 44 TWO US NONE', 'pairs without a brand last');
+    assert.equal(await order('sort=price'), 'NONE TWO UK7 US W 44');
+    assert.equal(await order('sort=price_desc&purpose=wholesale'), 'US TWO 44', 'wholesale prices in the wholesale view');
+    assert.equal(await order('sort=size&stock_status=available&limit=2&offset=1'), 'TWO 44', 'pages follow the same order');
+    assert.equal(await order('sort=price&q=charlie'), 'W');
+    for (const query of ['', 'sort=', 'sort=price;drop', 'sort=constructor']) assert.equal(await order(query), '44 W US NONE TWO UK7', `last changed first: ${query}`);
+    const csv = await (await api.raw('GET', '/api/inventory/export.csv?sort=size')).text();
+    assert.ok(csv.indexOf('S-W') > 0 && csv.indexOf('S-W') < csv.indexOf('S-44'), 'the export has the same order');
+  });
+});
+
+describe('sharing a product', () => {
+  test('text and photos of a product, without wholesale prices; photos come through our own address', async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const { rows: [p] } = await t.pool.query(`insert into products (sku, name, brand, model, gender, sizes, price, wholesale_price, purchase_price, is_wholesale, quantity, condition_grade, description)
+      values ('SH-1', 'Pegasus', 'Nike', 'Pegasus 40', 'men', '{44}', 6499, 4321, 1234, true, 1, 'A',
+        'Everyday running shoe. Colour: Black. Size: EUR 44 / UK 9 / 28.5 cm. Condition: pre-loved, imported. Only 1 pair available.') returning id`);
+    const { rows: imgs } = await t.pool.query(`insert into product_images (product_id, url, position, excluded) values
+      ($1, 'https://lh3.googleusercontent.com/d/abc_1', 0, false), ($1, 'https://img.example/2.jpg', 1, true) returning id`, [p.id]);
+    const { status, data } = await api('GET', `/api/products/${p.id}/share`);
+    assert.equal(status, 200);
+    assert.match(data.text, /^👟 Nike Pegasus 40\n📏 Size: EUR 44 = UK 9 = 28\.5 cm\n💰 Price: PKR 6,499\n📦 Condition: A\n\nEveryday running shoe\. Colour: Black\. Condition: pre-loved, imported\.\n\n🆔 Product ID: SH-1\n🛒 Order: http\S+\/shop\/#\/p\/SH-1$/);
+    assert.ok(!/4,?321|1,?234/.test(JSON.stringify(data)), 'no wholesale or purchase price');
+    assert.deepEqual(data.photos.map((x) => x.id), [Number(imgs[0].id)], 'photos marked "do not send" are left out');
+    assert.deepEqual(data.notes, []);
+
+    const real = globalThis.fetch;
+    let asked;
+    globalThis.fetch = (url, o) => (String(url).startsWith('https://lh3.') ? (asked = String(url), Promise.resolve(new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } }))) : real(url, o));
+    try {
+      const file = await api.raw('GET', `/api/products/${p.id}/images/${imgs[0].id}/file`);
+      assert.equal(file.headers.get('content-type'), 'image/jpeg');
+      assert.deepEqual(Buffer.from(await file.arrayBuffer()), jpeg);
+      assert.equal(asked, 'https://lh3.googleusercontent.com/d/abc_1=w1600');
+    } finally { globalThis.fetch = real; }
+    assert.equal((await api.raw('GET', `/api/products/${Number(p.id) + 1}/images/${imgs[0].id}/file`)).status, 404, 'only photos of that product');
+    assert.equal((await fetch(`${t.base}/api/products/${p.id}/share`)).status, 401);
+
+    await t.pool.query(`update products set quantity = 0, price = null where id = $1`, [p.id]);
+    const sold = (await api('GET', `/api/products/${p.id}/share`)).data;
+    assert.ok(!/Price|Order:/.test(sold.text));
+    assert.equal(sold.notes.length, 2);
+  });
+});

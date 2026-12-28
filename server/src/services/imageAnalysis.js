@@ -192,12 +192,12 @@ export async function analyzeFootwearImages(images, { hint } = {}) {
   return { ...normalizeAnalysis(raw), model: settings.ai_model || config.gemini.model, analyzed_at: new Date().toISOString(), photo_count: images.length };
 }
 
-/** Download a stored product photo (https only, size-capped) for analysis. */
-export async function fetchImageForAnalysis(url) {
-  if (!/^https:\/\//.test(url || '')) throw new HttpError(400, 'Only https image links can be analysed');
+/** Download a stored product photo (https only, size-capped), by default in the size for analysis. */
+export async function fetchImageForAnalysis(url, sized = analysisImageUrl) {
+  if (!/^https:\/\//.test(url || '')) throw new HttpError(400, 'Only https image links can be used');
   let res;
   try {
-    res = await fetch(analysisImageUrl(url), { signal: AbortSignal.timeout(15000), redirect: 'follow' });
+    res = await fetch(sized(url), { signal: AbortSignal.timeout(15000), redirect: 'follow' });
   } catch (err) {
     throw new ExternalApiError('Image host', 0, `could not download a product photo (${err.message})`);
   }
