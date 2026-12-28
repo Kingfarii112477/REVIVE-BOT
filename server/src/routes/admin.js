@@ -33,6 +33,7 @@ import {
   setPaymentStatus, updateOrderDetails,
 } from '../services/orders.js';
 import { getProofImage, paymentQueue, proofWarnings, rejectPayment, verifyPayment } from '../services/payments.js';
+import { fetchImageForAnalysis } from '../services/imageAnalysis.js';
 import { detectPhotoAngles } from '../services/photoMatch.js';
 import {
   addProductImage, addProductVideo, createProduct, deleteProduct, getProduct, productFiltersFromQuery, removeProductImage,
@@ -42,6 +43,7 @@ import {
   compareVersion, currentVersion, DEFAULT_SETTINGS, getSettings, listSettingsAudit, listVersions, PAYMENT_KEYS, settingPermission, updateSettings, validateSettingsPatch, VOICE_NAMES,
 } from '../services/settings.js';
 import { languageTests, READY_LANGUAGES, speechModels, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
+import { shareContent, shareImageUrl } from '../services/share.js';
 import { isUpliftConfigured, UPLIFT_VOICES } from '../services/upliftVoice.js';
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';

@@ -1,4 +1,4 @@
-import { ownSizePatterns, sizeAsEU, sizeEquivalents, sizeLabels, sizeText } from '../lib/sizes.js';
+import { ownSizePatterns, parseSize, sizeAsEU, sizeEquivalents, sizeLabels, sizeText } from '../lib/sizes.js';
 import { many, one, query, tx } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { withStockLabel } from './stock.js';
@@ -127,7 +127,8 @@ export async function searchProducts(filters = {}) {
     order = `word_similarity(${qp}, p.search_text) desc, p.quantity desc, p.id desc`;
   }
   // Pairs that carry the asked size on their own label come before pairs that only have it by the chart.
-  if (ownSize) order = `${ownSize} desc, ${order}`;
+  // Not for a plain "10": UK 10 and US 10 are both possible, so neither goes first.
+  if (ownSize && parseSize(filters.size).system) order = `${ownSize} desc, ${order}`;
   if (sort) order = `${SORTS[sort](filters.purpose === 'wholesale' ? 'p.wholesale_price' : 'coalesce(p.price, p.wholesale_price)')} nulls last, lower(p.name), p.id desc`;
   let sizeJoin = '';
   if (sort?.startsWith('size')) {
