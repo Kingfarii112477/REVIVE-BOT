@@ -1,3 +1,4 @@
+import { explainSize } from '../lib/sizes.js';
 import { many, one, query } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
 import { formatPKRCode, ORDER_STATUS_LABELS } from '../lib/format.js';
@@ -31,47 +32,6 @@ const ORDER_FIELDS = {
   postal_code: { type: 'string', description: 'Optional 5-digit postal code' },
 };
 
-/** The size system a listed size is in: "UK 7" → UK. A plain number from 30 up ("44") is a European size. */
-function sizeSystem(size) {
-  const named = /^\s*(eu|uk|us)r?(?![a-z])/i.exec(size);
-  if (named) return named[1].toUpperCase();
-  return Number.parseFloat(size) >= 30 ? 'EU' : null;
-}
-
-// The European sizes a size could be, deliberately wide: only decides whether asking for the other size makes sense.
-const EUR_RANGE = { EU: [0, 0], UK: [32, 36], US: [30, 35] };
-const sizeNumber = (size) => Number.parseFloat(String(size).replace(/^\s*(eur?|uk|us)\s*/i, '').replace(',', '.'));
-
-/** Pairs without the asked size, but with a size of another system ("44" against "UK 9.5") that could be the same. */
-export function otherSizeSystem(requested, items) {
-  const n = sizeNumber(String(requested || '').trim());
-  if (!Number.isFinite(n)) return { items: [], sizes: [] };
-  const asked = sizeSystem(String(requested).trim()) || 'UK';
-  const range = (system, v) => EUR_RANGE[system].map((d) => v + d);
-  const [from, to] = range(asked, n);
-  const fits = (s) => {
-    const system = sizeSystem(s);
-    if (!system || system === asked) return false;
-    const [a, b] = range(system, sizeNumber(s));
-    return a <= to && from <= b;
-  };
-  const found = items.filter((p) => (p.sizes || []).some(fits));
-  return { items: found, sizes: found.flatMap((p) => p.sizes.filter(fits)) };
-}
-
-/** Note for the AI about such pairs: it must not call the size unavailable for good, and not convert it. Null when there are none. */
-export function sizeSystemHint(requested, items) {
-  const listed = new Map();
-  for (const s of otherSizeSystem(requested, items).sizes) if (!listed.has(sizeSystem(s))) listed.set(sizeSystem(s), sizeNumber(s));
-  if (!listed.size) return null;
-  const name = (system) => (system === 'EU' ? 'EUR' : system);
-  const systems = [...listed.keys()].map(name).join('/');
-  const examples = [...listed].map(([system, n]) => `${name(system)} ${n}`).join(', ');
-  return `No pair is listed in size ${String(requested).trim()}, but these real pairs are listed in ${systems} sizes (for example ${examples}) and one may still fit. `
-    + 'Never convert sizes yourself and never say that all our shoes are in one size system. '
-    + `Say that there is no pair marked ${String(requested).trim()} right now, and ask for their ${systems} size, which is usually printed inside the tongue of the shoes they wear.`;
-}
-
 // Words customers use for a whole group of shoes, which are not a type in the inventory.
 const SHOE_KINDS = [
   [/^(sports?|sporty|athletic|gym|joggers?|jogging)$/, ['sport', 'athletic', 'running', 'runner', 'training', 'trainer', 'trail', 'jogg', 'gym', 'court', 'golf', 'cricket', 'turf', 'weightlifting', 'cushion']],
@@ -95,7 +55,7 @@ export const TOOL_DECLARATIONS = [
         category: { type: 'string', description: 'Only when the customer asked for it, e.g. sports, casual, sneakers, formal, sandals, boots' },
         brand: { type: 'string' },
         gender: { type: 'string', enum: ['men', 'women', 'unisex', 'kids'] },
-        size: { type: 'string', description: 'Shoe size exactly as the customer said, e.g. "44" or "UK 8". Never converted.' },
+        size: { type: 'string', description: 'Shoe size exactly as the customer said, with its system when they named one, e.g. "44", "UK 8", "US 10", "28 cm". The system converts it.' },
         color: { type: 'string', description: 'Colour the customer wants, e.g. "black", "white", "brown"' },
         shoe_type: { type: 'string', description: 'e.g. running, high-top, loafer, chelsea boot, slide' },
         max_price: { type: 'number', description: 'Budget upper limit in PKR' },
@@ -381,41 +341,44 @@ export async function executeTool(name, args, ctx) {
         };
         const { items, total } = await searchProducts(filters);
         const view = (p) => productForAI(p, { audience });
+        const sizeNote = (filters.size && explainSize(filters.size, filters.gender)) || undefined;
         if (items.length) {
           await rememberProducts(conversation.id, items);
-          return { results: items.map(view), total };
+          return { results: items.map(view), total, size_note: sizeNote };
         }
         // Nothing matches exactly: look for real alternatives by leaving out one wish at a time, then several.
-        // The size goes last: a pair that does not fit is no alternative.
+        // The size goes last, and half a size next to it comes first: a pair that does not fit is no alternative.
         const wishes = {
           color: ['color'], type: ['types', 'shoeType', 'category'], 'search words': ['q'], budget: ['maxPrice', 'minPrice'], brand: ['brand'], size: ['size'],
         };
         const isSet = (k) => filters[k] !== undefined && filters[k] !== null && filters[k] !== '';
         const given = Object.keys(wishes).filter((w) => wishes[w].some(isSet));
         const soft = given.filter((w) => w !== 'size');
-        const attempts = soft.map((w) => [w]);
+        const attempts = soft.map((w) => ({ dropped: [w] }));
         if (given.includes('size')) {
-          for (const keep of [['budget', 'brand'], ['budget'], []]) attempts.push(soft.filter((w) => !keep.includes(w)));
-          attempts.push(['size'], given);
+          for (const keep of [['budget', 'brand'], ['budget'], []]) attempts.push({ dropped: soft.filter((w) => !keep.includes(w)) });
+          attempts.push({ dropped: [], near: true }, { dropped: soft, near: true }, { dropped: ['size'] });
         }
         const tried = new Set();
-        for (const dropped of attempts) {
-          const key = dropped.join(', ');
+        for (const { dropped, near } of attempts) {
+          const key = [...dropped, ...(near ? ['exact size'] : [])].join(', ');
           if (!key || tried.has(key)) continue;
           tried.add(key);
           const change = Object.fromEntries(dropped.flatMap((w) => wishes[w]).map((k) => [k, undefined]));
-          const noSize = dropped.includes('size');
-          const alt = await searchProducts({ ...filters, ...change, limit: noSize ? 100 : 4 });
-          const hint = noSize ? sizeSystemHint(filters.size, alt.items) : null;
-          alt.items = (hint ? otherSizeSystem(filters.size, alt.items).items : alt.items).slice(0, 4);
-          if (alt.items.length && (hint || dropped.length === 1 || !noSize)) {
+          const alt = await searchProducts({ ...filters, ...change, nearSize: near, limit: 4 });
+          if (alt.items.length) {
             await rememberProducts(conversation.id, alt.items);
+            const about = !given.includes('size') ? ''
+              : near ? ` There is no pair in size ${filters.size}; these are half a size smaller or larger: say which size each one is and let the customer decide.`
+                : dropped.includes('size') ? ` No pair in stock is size ${filters.size} or half a size next to it: say so, and never present these as fitting.`
+                  : ` They are in the customer's size ${filters.size}: show them.`;
             return {
               results: [],
               total: 0,
               alternatives: alt.items.map(view),
               alternatives_ignore: key,
-              note: hint || `Nothing matches exactly. These real items match everything except the ${key}.${given.includes('size') && !noSize ? ` They are in the customer's size ${filters.size}: show them.` : ''} Tell the customer honestly, then offer them.`,
+              size_note: sizeNote,
+              note: `Nothing matches exactly. These real items match everything except the ${key}.${about} Tell the customer honestly, then offer them.`,
             };
           }
         }

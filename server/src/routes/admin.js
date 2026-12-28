@@ -33,6 +33,7 @@ import {
   setPaymentStatus, updateOrderDetails,
 } from '../services/orders.js';
 import { getProofImage, paymentQueue, proofWarnings, rejectPayment, verifyPayment } from '../services/payments.js';
+import { fetchImageForAnalysis } from '../services/imageAnalysis.js';
 import { detectPhotoAngles } from '../services/photoMatch.js';
 import {
   addProductImage, addProductVideo, createProduct, deleteProduct, getProduct, productFiltersFromQuery, removeProductImage, setProductSpin,
@@ -42,6 +43,7 @@ import {
   compareVersion, currentVersion, DEFAULT_SETTINGS, getSettings, listSettingsAudit, listVersions, PAYMENT_KEYS, settingPermission, updateSettings, validateSettingsPatch, VOICE_NAMES,
 } from '../services/settings.js';
 import { languageTests, READY_LANGUAGES, speechModels, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
+import { shareContent, shareImageUrl } from '../services/share.js';
 import { clearShopCache } from '../services/shop.js';
 import { isUpliftConfigured, UPLIFT_VOICES } from '../services/upliftVoice.js';
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
@@ -125,6 +127,20 @@ adminRouter.get('/products/:id', asyncHandler(async (req, res) => {
   const p = await getProduct(id(req.params.id));
   if (!p) throw new HttpError(404, 'Product not found');
   res.json(p);
+}));
+/** Text and photos of one product, to share from the phone or computer to any app. */
+adminRouter.get('/products/:id/share', asyncHandler(async (req, res) => {
+  const p = await getProduct(id(req.params.id));
+  if (!p) throw new HttpError(404, 'Product not found');
+  res.json(shareContent(p, config.publicUrl || config.appBaseUrl));
+}));
+/** One photo through our own address: the browser may not read files from the photo hosts directly. */
+adminRouter.get('/products/:id/images/:imageId/file', asyncHandler(async (req, res) => {
+  const img = await one('select url from product_images where id = $1 and product_id = $2', [id(req.params.imageId), id(req.params.id)]);
+  if (!img) throw new HttpError(404, 'Photo not found');
+  const { buffer, mimeType } = await fetchImageForAnalysis(img.url, shareImageUrl);
+  res.set({ 'content-type': mimeType, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' });
+  res.send(buffer);
 }));
 const PRICE_FIELDS = ['price', 'wholesale_price', 'purchase_price', 'wholesale_min_qty'];
 adminRouter.post('/products', requirePermission('inventory'), asyncHandler(async (req, res) => {

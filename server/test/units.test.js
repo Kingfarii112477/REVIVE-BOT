@@ -11,7 +11,8 @@ import { orderedPhotos, sellingPoints, spotlightCaption } from '../src/services/
 import { toneWav } from './helpers.js';
 import { buildSystemPrompt, lastQuestionOf } from '../src/agent/prompt.js';
 import { DEFAULT_SETTINGS } from '../src/services/settings.js';
-import { otherSizeSystem, shoeKinds, sizeSystemHint } from '../src/agent/tools.js';
+import { shoeKinds } from '../src/agent/tools.js';
+import { SIZE_CHART_TEXT, explainSize, matchListedSize, parseSize, sizeEquivalents, sizeLabels } from '../src/lib/sizes.js';
 import { bundleOffer } from '../src/services/bundles.js';
 
 describe('language detection', () => {
@@ -138,21 +139,36 @@ describe('product spotlight', () => {
   });
 });
 
-test('a size without UK/EU/US is never called unavailable when our pairs use another system', () => {
-  const items = [{ sizes: ['UK 7'] }, { sizes: ['UK7', 'UK 9'] }];
-  const hint = sizeSystemHint('41', items);
-  assert.match(hint, /listed in UK sizes \(for example UK 7\)/);
-  assert.match(hint, /Never convert sizes yourself and never say that all our shoes are in one size system/);
-  assert.match(sizeSystemHint('8', [{ sizes: ['EU 42'] }]), /listed in EUR sizes \(for example EUR 42\)/);
-  assert.match(sizeSystemHint('UK 9', [{ sizes: ['44'] }]), /listed in EUR sizes \(for example EUR 44\)/, 'most of our pairs only say "44"');
-  assert.equal(sizeSystemHint('UK 8', items), null, 'the customer named the system');
-  assert.equal(sizeSystemHint('42', [{ sizes: ['EU 41'] }]), null, 'same system: the size is really not there');
-  assert.equal(sizeSystemHint('10', items), null, 'a UK-looking size against UK stock');
-  assert.equal(sizeSystemHint('41', [{ sizes: ['41', '42'] }]), null, 'stock without a size system');
-  assert.equal(sizeSystemHint('49', items), null, 'no UK 7 to 9 can be a 49');
-  assert.deepEqual(otherSizeSystem('UK 9', [{ sku: 'a', sizes: ['UK 7'] }, { sku: 'b', sizes: ['43'] }, { sku: 'c', sizes: ['38'] }]).items.map((x) => x.sku), ['b']);
-  assert.equal(sizeSystemHint('EUR 44', [{ sizes: ['43'] }]), null);
-  assert.equal(sizeSystemHint('large', items), null);
+test('shoe sizes: UK, US, EUR, JP and centimetres are the same size by the owner\'s chart', () => {
+  assert.deepEqual(['10 US', 'US10', 'u.s. 10', '28cm', 'JP 280', '28', 'eur 42 2/3', 'EU42,5', '44', '9.5', 'UK7.5'].map(parseSize), [
+    { system: 'US', n: 10 }, { system: 'US', n: 10 }, { system: 'US', n: 10 }, { system: 'CM', n: 28 }, { system: 'CM', n: 28 }, { system: 'CM', n: 28 },
+    { system: 'EU', n: 42.5 }, { system: 'EU', n: 42.5 }, { system: 'EU', n: 44 }, { system: null, n: 9.5 }, { system: 'UK', n: 7.5 },
+  ]);
+  assert.equal(parseSize('large'), null);
+  for (const men of ['US 10', '10 US', 'UK 9.5', '28 cm', 'JP 28', 'EUR 44', '44']) {
+    assert.equal(matchListedSize(men, ['43', '44', '45'], 'men'), '44', men);
+    assert.equal(matchListedSize(men, ['UK 9', 'UK 9.5'], null), 'UK 9.5', men);
+  }
+  assert.equal(matchListedSize('US 8', ['38.5', '41'], 'women'), '38.5', "women have their own chart");
+  assert.equal(matchListedSize('US 8', ['38.5', '41'], 'men'), '41');
+  assert.equal(matchListedSize('40', ['UK7'], 'women'), 'UK7');
+  assert.equal(matchListedSize('10', ['44', '44.5'], 'men'), null, 'UK 10 or US 10: never picked for the customer');
+  assert.equal(matchListedSize('10', ['42', '44'], 'men'), '44');
+  assert.equal(matchListedSize('UK 8', ['UK 7'], 'men'), null);
+  assert.equal(matchListedSize('large', ['Large'], null), 'Large');
+  const own = 'Nike running shoe. Size: EUR 44 / UK 9 / 28 cm. Condition: pre-loved.';
+  assert.equal(sizeEquivalents('44', 'men', own), "EUR 44 = UK 9 = 28 cm (this pair's own label)", 'the pair itself counts more than the chart');
+  assert.equal(matchListedSize('UK 9', ['44'], 'men', own), '44');
+  assert.equal(matchListedSize('UK 9', ['44'], 'men'), null);
+  assert.equal(matchListedSize('UK 8', ['44'], 'men', own), null);
+  assert.equal(sizeEquivalents('44', 'men'), 'EUR 44 = UK 9.5 = US 10 = 28 cm');
+  assert.equal(sizeEquivalents('UK 7', 'women'), 'EUR 40 = UK 7 = US 9 = 26 cm');
+  assert.equal(sizeEquivalents('28', 'kids'), null);
+  assert.match(SIZE_CHART_TEXT, /men: 39\/5\.5\/6\/24, .*44\/9\.5\/10\/28.*Women: 35\/3\/5\/22, .*38\.5\/6\/8\/25/);
+  assert.match(explainSize('10', null), /UK 10 = EUR 44\.5 or US 10 = EUR 44 in our size chart.*pairs for both are included/);
+  assert.match(explainSize('8', 'women'), /ask which one/);
+  assert.equal(explainSize('44', null), null, 'nothing converted');
+  assert.deepEqual(sizeLabels('44', { near: true }).men.filter((x) => /^eur[\d.]+$/.test(x)), ['eur43.5', 'eur44.5', 'eur43'], 'half a size next to 44');
   assert.ok(shoeKinds('Sports shoes').includes('running'));
   assert.ok(shoeKinds('casual').includes('lifestyle'));
   for (const real of ['running', 'Nike sports', 'formal', '', undefined]) assert.equal(shoeKinds(real), null, String(real));
