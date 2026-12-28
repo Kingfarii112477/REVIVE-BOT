@@ -26,6 +26,7 @@
 
 <https://aistudio.google.com/app/apikey> → **Create API key** → `GEMINI_API_KEY`.
 The default model is `gemini-3.5-flash-lite`. Any Gemini model with function calling works; change it with `GEMINI_MODEL` or in *Dashboard → AI configuration*.
+The free plan has a daily limit per model. When it is full, waiting chats go to *Human takeover*; twice an hour the app tries again and the AI answers everyone the team has not answered yet. `GEMINI_PAID_API_KEY` (optional, a key of another project with billing) answers during that time instead; it is not used while the free limit lasts.
 
 ## 3. Cloudinary
 

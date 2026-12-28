@@ -10,6 +10,13 @@ export function isGeminiConfigured() {
   return Boolean(config.gemini.apiKey);
 }
 
+/** What a full quota says about itself: is it the one of the day, and when is it free again? */
+function quotaDetails(message = '') {
+  const m = /retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i.exec(message);
+  const wait = m ? ((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3] || 0)) * 1000 : 0;
+  return { daily: /per day/i.test(message), ...(wait > 60_000 && { retryAt: new Date(Date.now() + wait) }) };
+}
+
 /** Thought signatures belong to the model that wrote them; another model gets the documented placeholder. */
 const writtenBy = new WeakMap(); // a model turn → the model that wrote it
 function contentsFor(model, contents) {
@@ -17,6 +24,8 @@ function contentsFor(model, contents) {
     ? { ...c, parts: c.parts.map((p) => (p.thoughtSignature ? { ...p, thoughtSignature: 'skip_thought_signature_validator' } : p)) }
     : c));
 }
+
+const PAID = Symbol('paid key');
 
 export async function generateContent({
   model, systemInstruction, contents, tools, temperature = 0.6, maxOutputTokens = 1024, responseSchema, timeoutMs,
@@ -45,16 +54,24 @@ export async function generateContent({
   // Sometimes a request just hangs. It then gets half the time before the second model is asked, and two hangs end it.
   const spare = [config.gemini.fallbackModel, config.gemini.fallbackModel && config.gemini.model].find((m) => m && m !== useModel) || null;
   const plan = spare ? [useModel, spare, useModel, spare] : [useModel, useModel, useModel];
+  // A key of a project with billing answers only when the free limits are used up, so only the overflow costs money.
+  if (config.gemini.paidApiKey) plan.push(PAID, PAID);
+  let paid = false;
+  const full = new Set(); // models whose limit of the day is used up: asking them again is useless
   const limit = timeoutMs || config.gemini.timeoutMs;
   let lastErr;
   let lost = 0;
-  for (const [attempt, tryModel] of plan.entries()) {
+  for (const [attempt, step] of plan.entries()) {
+    if (full.has(step)) continue;
+    if (step === PAID && lastErr?.status !== 429 && !paid) break;
+    paid = step === PAID;
+    const tryModel = paid ? useModel : step;
     let res;
     let text;
     try {
       res = await fetch(`${config.gemini.apiBase}/models/${encodeURIComponent(tryModel)}:generateContent`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini.apiKey },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': paid ? config.gemini.paidApiKey : config.gemini.apiKey },
         body: JSON.stringify({ ...body, contents: contentsFor(tryModel, contents) }),
         signal: AbortSignal.timeout(spare && attempt === 0 ? limit / 2 : limit),
       });
@@ -80,12 +97,14 @@ export async function generateContent({
       writtenBy.set(candidate.content, tryModel);
       return { content: candidate.content, finishReason: candidate.finishReason, usage: data.usageMetadata };
     }
-    const err = new ExternalApiError('Gemini', res.status, data?.error?.message || res.statusText, { model: tryModel });
+    const err = new ExternalApiError('Gemini', res.status, data?.error?.message || res.statusText,
+      { model: tryModel, ...(res.status === 429 && quotaDetails(data?.error?.message)) });
     // A problem of the spare model alone (for example it was retired) must not hide what happened to the main one.
     if (!lastErr || tryModel === useModel) lastErr = err;
     // Retry on rate limits / transient server errors.
     if (tryModel === useModel && res.status !== 429 && res.status < 500) break;
-    if (attempt === plan.length - 1) break;
+    if (err.details.daily) full.add(step);
+    if (plan.slice(attempt + 1).every((s) => full.has(s))) break;
     if (!(spare && attempt === 0)) await new Promise((r) => setTimeout(r, config.isTest ? 10 : 800 * (attempt + 1)));
   }
   throw lastErr;

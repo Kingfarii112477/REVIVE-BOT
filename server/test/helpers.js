@@ -131,7 +131,7 @@ export async function startMocks() {
   });
 
   // tts: speech requests (Interactions API); ttsFail: [status, ...] answered in order before succeeding.
-  const gemini = { requests: [], script: [], hang: 0, failWith: null, beforeRespond: null, tts: [], ttsFail: [], ttsAudio: null,
+  const gemini = { requests: [], script: [], hang: 0, failWith: null, failMessage: null, beforeRespond: null, tts: [], ttsFail: [], ttsAudio: null,
     // live: speech requests to the Live API (WebSocket). liveScript: what the next ones do ('quota', 'silent', { transcript, stopAfter }).
     live: [], liveScript: [] };
   const geminiServer = await listen(async (req, res) => {
@@ -152,7 +152,7 @@ export async function startMocks() {
     if (gemini.beforeRespond) await gemini.beforeRespond(body);
     if (gemini.failWith) {
       res.statusCode = gemini.failWith;
-      return res.end(JSON.stringify({ error: { message: 'mock failure' } }));
+      return res.end(JSON.stringify({ error: { message: gemini.failMessage || 'mock failure' } }));
     }
     const step = gemini.script.shift();
     if (!step) {
@@ -300,6 +300,7 @@ export async function setupApp({ extraEnv } = {}) {
     mocks.gemini.requests.length = 0;
     mocks.gemini.script.length = 0;
     mocks.gemini.failWith = null;
+    mocks.gemini.failMessage = null;
     mocks.gemini.hang = 0;
     mocks.gemini.beforeRespond = null;
   }

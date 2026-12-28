@@ -3,6 +3,7 @@ import { logger } from '../lib/logger.js';
 import { one, query } from '../db/pool.js';
 import { runAgent } from '../agent/agent.js';
 import { answerMissed } from '../services/agentQueue.js';
+import { answerAfterFailure } from '../services/aiRecovery.js';
 import { inBackground } from '../lib/runtime.js';
 import { runFollowups } from './followups.js';
 import { resumeIdlePhoneHandovers } from '../services/handover.js';
@@ -33,6 +34,7 @@ export async function runScheduledJobs() {
     const step = (name, fn) => fn().catch((err) => logger.error(name, err).then(() => ({ error: err.message })));
     // Customers first: messages whose answer was cut off get it now.
     const missed = config.serverless ? await step('agent.missed', () => answerMissed(runAgent)) : 0;
+    const recovered = await step('agent.recovery', () => answerAfterFailure(runAgent));
     // Then find out which numbers work, so the jobs below do not wait on a broken one.
     const accounts = await step('accounts.health', checkAllAccounts);
     const resumedFromPhone = await resumeIdlePhoneHandovers(settings.owner_reply_pause_hours);
@@ -52,7 +54,7 @@ export async function runScheduledJobs() {
     const social = await runSocialImport().catch((err) => logger.error('social.import', err).then(() => ({ error: err.message })));
     // Meta ads: only when a login is connected. Its own job, so a long first download does not hold up the others.
     const ads = (await one('select 1 from meta_connections limit 1')) ? await step('ads.sync', () => inBackground('ads', {}, () => runAdsSync())) : null;
-    return { missed, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social, ...(ads && { ads }) };
+    return { missed, recovered, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social, ...(ads && { ads }) };
   } catch (err) {
     await logger.error('jobs.scheduler', err);
     return { error: err.message };

@@ -45,6 +45,7 @@ export const config = {
 
   gemini: {
     apiKey: env.GEMINI_API_KEY || '',
+    paidApiKey: env.GEMINI_PAID_API_KEY || '', // of another project, with billing; used only when the free limits are full
     model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     // Used when the main model is rate-limited or overloaded. Free-tier limits are counted per model.
     fallbackModel: env.GEMINI_FALLBACK_MODEL ?? 'gemini-3.1-flash-lite',

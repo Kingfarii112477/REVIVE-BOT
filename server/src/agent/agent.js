@@ -170,10 +170,11 @@ export function lateMessagesLast(history) {
 
 /**
  * Generate and send the AI reply for a conversation whose latest message is from the customer.
- * Returns { replied, reason }.
+ * quiet: a second try after a failure; when it fails again the customer and the team hear nothing new.
+ * Returns { replied, reason, error }.
  */
-export async function runAgent(conversationId) {
-  const run = { seenUpTo: null };
+export async function runAgent(conversationId, { quiet = false } = {}) {
+  const run = { seenUpTo: null, quiet };
   try {
     return await answer(conversationId, run);
   } finally {
@@ -273,8 +274,9 @@ async function answer(conversationId, run) {
     return { replied: Boolean(ctx.effects.autoSent), reason: 'loop_limit' };
   } catch (err) {
     await logger.error('agent.run', err, { conversationId });
-    if (!ctx.effects.autoSent) await escalateOnFailure({ conversation, customer, settings, reason: `AI error: ${err.message}` });
-    return { replied: false, reason: 'error' };
+    if (ctx.effects.autoSent) return { replied: true, reason: 'cut_off' };
+    if (!run.quiet) await escalateOnFailure({ conversation, customer, settings, reason: `AI error: ${plainReason(err)}` });
+    return { replied: false, reason: 'error', error: err };
   }
 }
 
@@ -299,6 +301,14 @@ async function deliverReply({ conversation, customer, settings, text, lastInboun
 async function takenOver(conversationId) {
   const row = await one('select mode from conversations where id = $1', [conversationId]);
   return row?.mode === 'human';
+}
+
+/** The alert on the team's phone says what to do, not what the server of Google wrote. */
+function plainReason(err) {
+  if (err.status !== 429) return err.message;
+  const next = err.details?.retryAt;
+  const at = next && new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', hour: 'numeric', minute: '2-digit', hour12: true }).format(next);
+  return `the free ${err.details?.daily ? 'daily ' : ''}limit of Gemini is used up. Please answer this customer. ${at ? `From about ${at}` : 'When the limit is free again'} the AI answers everyone who is still waiting.`;
 }
 
 /** When the AI cannot answer, never leave the customer hanging: hand over to a human. */
