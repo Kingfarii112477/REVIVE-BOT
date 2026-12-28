@@ -48,7 +48,7 @@ WhatsApp has no official way to read the posts of a channel, and the public web 
 
 One link for every phone: `https://<your-app>/app/`.
 
-- **Android:** a signed APK (Android 7 or newer), code in `android/`. It shows the live shop, so new pairs, prices and design changes appear without an app update. WhatsApp and other outside links open in their own app, sharing uses the phone's menu, and without internet it says so and offers *Try again*.
+- **Android:** a signed APK (Android 7 or newer), code in `android/`. It shows the live shop, so new pairs, prices and design changes appear without an app update. WhatsApp and other outside links open in their own app, sharing uses the phone's menu, and without internet it says so and opens the shop by itself once the connection is back.
 - **iPhone:** an APK cannot be installed on an iPhone. In Safari, *Share → Add to Home Screen* puts the shop on the home screen, full screen and with its own icon.
 
 **Building.** Every push that changes `android/` starts `.github/workflows/android.yml`: build, use the app on an old and a new emulator (`android/try_app.py`), sign, publish. The newest APK is always at `https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk`.

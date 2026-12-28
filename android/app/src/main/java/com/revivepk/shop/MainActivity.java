@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,6 +44,16 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullscreenDone;
     private boolean failed;
 
+    /** The internet is back: open the shop without waiting for a tap. */
+    private final ConnectivityManager.NetworkCallback online = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities can) {
+            if (can.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) runOnUiThread(() -> {
+                if (failed && web != null) web.reload();
+            });
+        }
+    };
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -58,6 +71,7 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         openShop(state);
+        getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(online);
     }
 
     private void openShop(Bundle state) {
@@ -282,6 +296,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(online);
         if (web != null) {
             root.removeView(web);
             web.destroy();
