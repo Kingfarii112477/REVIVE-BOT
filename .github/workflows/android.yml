@@ -86,6 +86,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: A screen drawn by software
         run: |
+          sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libpulse0 libnss3 imagemagick > /dev/null
           Xvfb :9 -screen 0 1280x1024x24 +extension GLX > /dev/null 2>&1 &
           echo "DISPLAY=:9" >> "$GITHUB_ENV"
