@@ -44,6 +44,17 @@ WhatsApp has no official way to read the posts of a channel, and the public web 
 
 **Product page:** the photo grows out of the card, the details follow one after the other, photos open full screen with zoom, and the photo flies into the bag (`motion.js`, View Transitions where the browser has them). With "reduce motion" on nothing moves and no video plays by itself.
 
+## The phone app
+
+One link for every phone: `https://<your-app>/app/`.
+
+- **Android:** a signed APK (Android 7 or newer), code in `android/`. It shows the live shop, so new pairs, prices and design changes appear without an app update. WhatsApp and other outside links open in their own app, sharing uses the phone's menu, and without internet it says so and offers *Try again*.
+- **iPhone:** an APK cannot be installed on an iPhone. In Safari, *Share → Add to Home Screen* puts the shop on the home screen, full screen and with its own icon.
+
+**Building.** Every push that changes `android/` starts `.github/workflows/android.yml`: build, use the app on an old and a new emulator (`android/try_app.py`), sign, publish. The newest APK is always at `https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk`.
+
+**Signing key.** The repository secret `ANDROID_SIGNING_KEY` holds the password on the first line and the PKCS12 key file as base64 on the second. Without it the app is built and tested but not published. Keep a copy in a safe place: phones accept an update only when it is signed with the same key, and nobody can restore a lost one. `android/signing-cert.sha256` is the public fingerprint; a build with another key is refused.
+
 ## How it is built
 
 | Part | Where |

@@ -1,0 +1,19 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #000; color: #fff; font: 17px/1.55 system-ui, sans-serif; }
+main { display: flex; flex-direction: column; max-width: 460px; margin: 0 auto; padding: 32px 20px calc(32px + env(safe-area-inset-bottom, 0px)); text-align: center; }
+.logo { align-self: center; border-radius: 26px; border: 1px solid #262626; }
+h1 { margin: 20px 0 6px; font-size: 28px; line-height: 1.2; text-wrap: balance; }
+.lead { margin: 0 0 24px; color: #b8b8b8; }
+section { margin-bottom: 16px; padding: 20px; background: #0d0d0d; border: 1px solid #262626; border-radius: 16px; text-align: left; }
+h2 { margin: 0 0 12px; font-size: 20px; }
+.btn { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 10px 16px; border-radius: 12px; background: #fff; color: #000; font-weight: 700; text-align: center; text-decoration: none; }
+.btn:active { opacity: .85; }
+ol { margin: 16px 0 0; padding-left: 22px; }
+li { margin: 6px 0; }
+li b { white-space: nowrap; }
+.note { margin: 14px 0 0; color: #a3a3a3; font-size: 15px; }
+a { color: #fff; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.iphone #iphone { order: -1; }
+.iphone .logo, .iphone h1, .iphone .lead { order: -2; }

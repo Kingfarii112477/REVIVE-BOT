@@ -22,6 +22,7 @@ android {
             storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
             keyAlias = 'revive'
             keyPassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            enableV3Signing = true
         }
     }
     buildTypes {
