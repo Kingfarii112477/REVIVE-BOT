@@ -183,10 +183,10 @@ export function Detail({ kind, id, filters }) {
             </section>
             <div className="ads-grid">
               <Block title="Spend and revenue"><TimeChart kind="bar" title="Spend and revenue per day" rows={days} f={fmt.rs} series={[{ key: 'spend', label: 'Spend', color: 'var(--s1)' }, { key: 'revenue', label: 'Delivered revenue', color: 'var(--s2)' }]} /></Block>
-              <Block title="Chats per day"><TimeChart kind="bar" title="Chats per day" rows={days} series={[{ key: 'conversations', label: 'Chats started', color: 'var(--s1)' }]} /></Block>
-              <Block title="Cost per chat"><TimeChart title="Cost per chat per day" rows={cost} f={fmt.rs} series={[{ key: 'cost', label: 'Cost per chat', color: 'var(--s1)' }]} empty="No chats in this period." /></Block>
+              <Block title="Chats per day"><TimeChart kind="bar" title="Chats per day" rows={days} series={[{ key: 'conversations', label: 'Chats started', color: 'var(--s4)' }]} /></Block>
+              <Block title="Cost per chat"><TimeChart title="Cost per chat per day" rows={cost} f={fmt.rs} series={[{ key: 'cost', label: 'Cost per chat', color: 'var(--s5)' }]} empty="No chats in this period." /></Block>
               <Block title="Views"><TimeChart kind="bar" title="Views per day" rows={days} series={[{ key: 'impressions', label: 'Views', color: 'var(--s1)' }]} /></Block>
-              <Block title="Clicks"><TimeChart kind="bar" title="Clicks per day" rows={days} series={[{ key: 'clicks', label: 'Clicks', color: 'var(--s1)' }]} /></Block>
+              <Block title="Clicks"><TimeChart kind="bar" title="Clicks per day" rows={days} series={[{ key: 'clicks', label: 'Clicks', color: 'var(--s5)' }]} /></Block>
               <Block title="From view to delivery"><Funnel steps={[{ label: 'Clicks', value: x.clicks }, { label: 'Chats started', hint: 'Meta', value: x.conversations }, { label: 'Wrote to us', hint: 'app', value: x.chats }, { label: 'Qualified leads', value: x.qualified_leads }, { label: 'Confirmed orders', value: x.confirmed_orders }, { label: 'Delivered', value: x.delivered_orders }]} /></Block>
               <Block title="Details">
                 <dl className="kv">

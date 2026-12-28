@@ -1,6 +1,7 @@
 import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Bot, CalendarDays, Moon, Sun, UserRound } from 'lucide-react';
+import { useCounting } from '../lib/motion.js';
 import { useTheme } from '../lib/theme.js';
 import { navFor } from '../lib/nav.js';
 import { ADVANCE_LABELS, STATUS_LABELS } from '../lib/format.js';
@@ -66,12 +67,13 @@ export function Modal({ title, onClose, children, footer, wide }) {
 }
 
 export function Stat({ label, value, sub, icon: Icon }) {
+  const figure = useCounting(value);
   return (
-    <div className="card stat">
+    <div className="card stat tilt">
       {Icon && <span className="icon-box"><Icon aria-hidden="true" /></span>}
       <div className="stat-body">
         <div className="stat-label">{label}</div>
-        <div className={`stat-value ${String(value).length > 10 ? 'long' : ''}`}>{value}</div>
+        <div ref={figure} className={`stat-value ${String(value).length > 10 ? 'long' : ''}`}>{value}</div>
         {sub && <div className="stat-sub">{sub}</div>}
       </div>
     </div>
@@ -209,7 +211,7 @@ export function ThemeToggle({ className = 'btn sm', compact }) {
   const [theme, setTheme] = useTheme();
   const next = theme === 'light' ? 'dark' : 'light';
   return (
-    <button type="button" className={`${className} theme-toggle`} onClick={(e) => { e.stopPropagation(); setTheme(next); }}
+    <button type="button" className={`${className} theme-toggle`} onClick={(e) => { e.stopPropagation(); setTheme(next, e.currentTarget); }}
       aria-label={next === 'light' ? 'Switch to day mode' : 'Switch to night mode'} title={next === 'light' ? 'Day mode' : 'Night mode'}>
       {next === 'light' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}{compact ? '' : next === 'light' ? 'Day mode' : 'Night mode'}
     </button>

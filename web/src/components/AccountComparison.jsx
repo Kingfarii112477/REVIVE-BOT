@@ -15,7 +15,7 @@ export function AccountComparison({ data, days, onDays }) {
         <tbody>{data.accounts.map((a) => (
           <tr key={a.id} className="click" onClick={() => setSelected(a.id)} style={{ opacity: byId(a.id)?.configured || Number(a.customers) ? 1 : 0.55 }}>
             <td><AccountBadge id={a.id} /></td>
-            <td>{pkr(a.revenue)}{Number(a.revenue) > 0 && <div className={`acc-meter acc-${a.id}`}><i style={{ width: `${(Number(a.revenue) / top) * 100}%` }} /></div>}</td>
+            <td>{pkr(a.revenue)}{Number(a.revenue) > 0 && <div className="acc-meter tone-teal"><i style={{ width: `${(Number(a.revenue) / top) * 100}%` }} /></div>}</td>
             <td>{num(a.orders)}<span className="faint small"> · {num(a.open_orders)} open</span></td>
             <td>{num(a.active_conversations)}</td>
             <td>{num(a.new_customers)}<span className="faint small"> of {num(a.customers)}</span></td>

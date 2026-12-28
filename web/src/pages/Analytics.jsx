@@ -43,20 +43,20 @@ function Body({ data }) {
       </div>
       <div className="grid two" style={{ marginTop: 14 }}>
         <div className="card"><div className="card-head"><h2>Revenue per day</h2></div>
-          <ColumnChart data={daily} valueKey="revenue" labelKey="label" format={pkr} ariaLabel="Revenue per day" /></div>
+          <ColumnChart data={daily} valueKey="revenue" labelKey="label" format={pkr} ariaLabel="Revenue per day" tone="teal" /></div>
         <div className="card"><div className="card-head"><h2>New customers per day</h2></div>
           <ColumnChart data={daily} valueKey="new_customers" labelKey="label" ariaLabel="New customers per day" /></div>
       </div>
       <div className="grid two" style={{ marginTop: 14 }}>
         <div className="card"><div className="card-head"><h2>Top products (units sold)</h2></div>
-          {data.topProducts.length ? <HBars rows={data.topProducts.map((p) => ({ ...p, label: `${p.product_name} (${p.sku})` }))} label="label" value="units" /> : <Empty icon="👟">No sales yet.</Empty>}
+          {data.topProducts.length ? <HBars rows={data.topProducts.map((p) => ({ ...p, label: `${p.product_name} (${p.sku})` }))} label="label" value="units" tone="violet" /> : <Empty icon="👟">No sales yet.</Empty>}
         </div>
         <div className="card"><div className="card-head"><h2>Orders by city</h2></div>
-          {data.cities.length ? <HBars rows={data.cities} label="city" value="orders" /> : <Empty icon="📍">No orders yet.</Empty>}
+          {data.cities.length ? <HBars rows={data.cities} label="city" value="orders" tone="pink" /> : <Empty icon="📍">No orders yet.</Empty>}
         </div>
       </div>
       <div className="card" style={{ marginTop: 14 }}><div className="card-head"><h2>Orders by status</h2></div>
-        {data.statusBreakdown.length ? <HBars rows={data.statusBreakdown.map((s) => ({ ...s, label: STATUS_LABELS[s.status] || s.status }))} label="label" value="count" /> : <Empty>No orders in this period.</Empty>}
+        {data.statusBreakdown.length ? <HBars rows={data.statusBreakdown.map((s) => ({ ...s, label: STATUS_LABELS[s.status] || s.status }))} label="label" value="count" tone="violet" /> : <Empty>No orders in this period.</Empty>}
       </div>
       <Intelligence data={data} />
     </>
@@ -110,7 +110,7 @@ function Intelligence({ data }) {
           </dl>
         </div>
         <div className="card"><div className="card-head"><h2>Dispatch</h2><span className="muted small">orders that reached each step</span></div>
-          <HBars rows={DISPATCH.map((k) => ({ label: STATUS_LABELS[k], count: data.dispatch[k] || 0 }))} label="label" value="count" />
+          <HBars rows={DISPATCH.map((k) => ({ label: STATUS_LABELS[k], count: data.dispatch[k] || 0 }))} label="label" value="count" tone="orange" />
         </div>
       </div>
       <div className="grid two" style={{ marginTop: 14 }}>
@@ -140,10 +140,10 @@ function Intelligence({ data }) {
             <dt>Transcribed</dt><dd>{num(v.transcribed)}</dd>
             <dt>Voice replies</dt><dd>{num(v.replies_sent)} sent · {num(v.replies_failed)} failed · {num(v.replies_skipped)} answered in text</dd>
           </dl>
-          {v.languages.length > 0 && <div style={{ marginTop: 10 }}><HBars rows={v.languages.map((l) => ({ ...l, label: LANGUAGE_NAMES[l.language] || l.language }))} label="label" value="count" /></div>}
+          {v.languages.length > 0 && <div style={{ marginTop: 10 }}><HBars rows={v.languages.map((l) => ({ ...l, label: LANGUAGE_NAMES[l.language] || l.language }))} label="label" value="count" tone="teal" /></div>}
         </div>
         <div className="card"><div className="card-head"><h2>Customer languages</h2><span className="muted small">active chats</span></div>
-          {data.languages.length ? <HBars rows={data.languages.map((l) => ({ ...l, label: LANGUAGE_NAMES[l.language] || l.language }))} label="label" value="count" /> : <Empty>No chats in this period.</Empty>}
+          {data.languages.length ? <HBars rows={data.languages.map((l) => ({ ...l, label: LANGUAGE_NAMES[l.language] || l.language }))} label="label" value="count" tone="teal" /> : <Empty>No chats in this period.</Empty>}
         </div>
       </div>
       <div className="card" style={{ marginTop: 14 }}><div className="card-head"><h2>API errors</h2><span className="muted small">WhatsApp, AI, media and payment integrations</span></div>

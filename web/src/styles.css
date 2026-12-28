@@ -234,13 +234,12 @@ tbody tr:last-child td { border-bottom: 0; }
 .chart .grid-line { stroke: var(--line); stroke-width: 1; }
 .chart .axis-label { fill: var(--faint); font-size: 10px; }
 .chart .value-label { fill: var(--muted); font-size: 10.5px; }
-.chart .bar { fill: var(--blue-chart); }
 .chart .bar.dim { opacity: 0.35; }
 .chart .hit { fill: transparent; cursor: crosshair; }
 .chart-tip { position: absolute; pointer-events: none; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: var(--shadow); white-space: nowrap; transform: translate(-50%, -110%); z-index: 5; }
 .hbar { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; }
 .hbar-track { height: 10px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
-.hbar-fill { height: 100%; background: var(--blue-chart); border-radius: 0 4px 4px 0; }
+.hbar-fill { height: 100%; }
 
 .img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
 .img-tile { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-2); aspect-ratio: 1; background: var(--bg); }
@@ -453,7 +452,7 @@ a.stat-chip { display: block; }
   --shadow: 0 12px 32px rgba(20, 26, 36, 0.16);
   --glow: linear-gradient(150deg, #ffffff 0%, #ffffff 45%, #f2f4f7 100%);
   --edge: linear-gradient(150deg, #d5dae1, #e3e7ec 40%, #b9c1cb);
-  --s1: #6f7a88;
+  --s1: #3a7bea; --s2: #1d9461; --s3: #c86a05;
   --t-blue: #3d4653; --t-violet: #262d37; --t-magenta: #07090c; --t-good: #15803d; --t-good-2: #166534;
   --t-warn: #a16207; --t-warn-2: #92400e; --t-bad: #b91c1c; --t-bad-2: #991b1b; --t-info: #262d37;
   --hover-bg: #e8ebef; --hover-line: #a5aeb9; --skeleton-mid: #e6e9ee; --glass: rgba(255, 255, 255, 0.95);
@@ -615,7 +614,7 @@ a.stat-chip { display: block; }
 
 /* ---------- Meta ads ---------- */
 /* Chart colours, checked for colour blindness on the card colour of both modes. Used in this order. */
-:root { --s1: #cfd6df; --s2: #22a06b; --s3: #d97706; --s4: #9b6bff; --s5: #d6409f; }
+:root { --s1: #5b9bff; --s2: #22a06b; --s3: #d97706; --s4: #9b6bff; --s5: #d6409f; }
 .ads .kv { grid-template-columns: fit-content(150px) 1fr; }
 .ads .pre { white-space: pre-wrap; }
 .ads p { margin: 6px 0; }
@@ -627,7 +626,7 @@ a.stat-chip { display: block; }
 .ads-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
 .ads-tabs a { padding: 9px 0; color: var(--muted); white-space: nowrap; border-bottom: 2px solid transparent; font-weight: 550; }
 .ads-tabs a:hover { color: var(--text); }
-.ads-tabs a.active { color: var(--text); border-color: var(--s1); }
+.ads-tabs a.active { color: var(--text); border-color: var(--text); }
 .ads-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .ads-filters .select, .ads-filters .input { width: auto; }
 .ads-sync { display: flex; align-items: center; gap: 8px; color: var(--muted); }

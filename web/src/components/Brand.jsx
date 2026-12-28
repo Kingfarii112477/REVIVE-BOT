@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Shoe3D } from './Shoe3D.jsx';
 import shoe from '../assets/banner-shoe.webp';
 
 /** The R mark, drawn as a mask so it takes the text colour or a metal finish. */
@@ -16,10 +18,12 @@ export function Brand({ tag = 'Give Quality a Second Life! ♻\uFE0E' }) {
 }
 
 export function Banner() {
+  const [live, setLive] = useState(false);
   return (
-    <section className="banner" aria-label="REVIVE PK">
+    <section className={`banner ${live ? 'is-3d' : ''}`} aria-label="REVIVE PK">
       <img src={shoe} alt="" width="848" height="520" />
       <Mark className="metal" />
+      <Shoe3D onLive={setLive} />
       <div className="banner-text">
         <Wordmark />
         <p>Premium Imported Pre-loved Fashion &amp; Footwear</p>
