@@ -70,9 +70,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 26, target: google_apis } # an old phone whose browser part was never updated
-          - { api: 34, target: google_apis }
-          - { api: 36, target: google_apis }
+          - { api: 26, target: google_apis, gpu: host } # an old phone whose browser part was never updated
+          - { api: 34, target: google_apis, gpu: swangle_indirect }
+          - { api: 34, target: google_apis, gpu: guest }
+          - { api: 34, target: google_apis, gpu: host }
+          - { api: 36, target: google_apis, gpu: host }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -82,6 +84,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: A screen drawn by software
+        run: |
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libpulse0 libnss3 imagemagick > /dev/null
+          Xvfb :9 -screen 0 1280x1024x24 +extension GLX > /dev/null 2>&1 &
+          echo "DISPLAY=:9" >> "$GITHUB_ENV"
+          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -91,14 +99,14 @@ jobs:
           disable-animations: false
           ram-size: 4096M
           cores: 4
-          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
+          emulator-options: ${{ matrix.gpu != 'host' && '-no-window' || '' }} -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           script: python3 android/try_app.py out/revive-pk.apk shots
       - name: Pictures in the log
         if: always()
         run: for f in shots/*.png; do echo "PIC $(basename "$f") $(convert "$f" -resize 400x -quality 60 jpg:- | base64 -w0)"; done
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: 'screens-${{ matrix.api }}', path: shots, retention-days: 7 }
+        with: { name: 'screens-${{ matrix.api }}-${{ matrix.gpu }}', path: shots, retention-days: 7 }
 
   publish:
     needs: [build, try]
