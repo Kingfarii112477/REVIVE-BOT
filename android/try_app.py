@@ -36,18 +36,20 @@ def words(n):
     return f"{n.get('text', '')} {n.get('content-desc', '')}".strip()
 
 
-def find(pattern, seconds=45):
+def find(pattern, seconds=45, app=APP):
     end = time.time() + seconds
     seen = []
     while time.time() < end:
         seen = nodes()
         for n in seen:
-            if re.search(pattern, words(n), re.I):
+            if n.get('package') == app and re.search(pattern, words(n), re.I):
                 return n
         time.sleep(1)
     shot('failed')
     print('on screen:', [words(n)[:60] for n in seen if words(n)][:60])
-    print(sh('logcat -d -t 80 *:E', check=False)[-4000:])
+    print('in front:', front())
+    print(sh('logcat -d -b crash', check=False)[-5000:])
+    print(sh(f"logcat -d -b main,system | grep -iE '{APP}|webview|chromium|lowmemory' | tail -60", check=False)[-9000:])
     raise SystemExit(f'not found: {pattern}')
 
 
@@ -99,7 +101,7 @@ tap(find(r'^shop$'))
 time.sleep(4)
 shot('2-shop')
 print('shop page:', [words(n)[:50] for n in nodes() if words(n)][:25])
-pair = find(r'Rs\s?[\d,]+')
+pair = find(r'· Pre-Loved')
 tap(pair)
 time.sleep(5)
 shot('3-pair')
@@ -122,7 +124,7 @@ if front() != APP:
 wait_front(True)
 step('back in the app')
 back()
-find(r'Rs\s?[\d,]+')
+find(r'· Pre-Loved')
 shot('6-back')
 assert front() == APP, front()
 step('the back key goes to the page before')
