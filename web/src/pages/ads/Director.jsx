@@ -219,7 +219,7 @@ export function ReportPage({ id }) {
   return (
     <article className="ads-report">
       <div className="spread noprint"><AdsLink className="small muted" to="/ads/reports">← Reports</AdsLink><button className="btn primary sm" onClick={() => window.print()}>Save as PDF</button></div>
-      <header><div className="brand-name">REVIVE <span>PK</span></div><h1>{r.kind === 'on_demand' ? 'Ads report' : `${KIND[r.kind]} ads report`}</h1><p className="muted">{niceRange(r.from, r.to)} · written {dateTime(r.created_at)}</p></header>
+      <header><div className="brand-name">REVIVE PK</div><h1>{r.kind === 'on_demand' ? 'Ads report' : `${KIND[r.kind]} ads report`}</h1><p className="muted">{niceRange(r.from, r.to)} · written {dateTime(r.created_at)}</p></header>
       {c ? <section className="card"><h2 dir="auto">{c.headline}</h2><p dir="auto" className="pre">{c.summary}</p><div className="ads-two"><List title="Good" items={c.good} /><List title="Keep an eye on" items={c.watch} /></div>
         {c.removed_sentences > 0 && <p className="faint small">{c.removed_sentences} sentence{c.removed_sentences === 1 ? ' was' : 's were'} removed because the numbers in {c.removed_sentences === 1 ? 'it' : 'them'} are not in your data.</p>}</section>
         : <div className="alert warn">The AI could not write this report{r.error ? `: ${r.error}` : ''}. The numbers below are real and complete.</div>}

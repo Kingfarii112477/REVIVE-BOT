@@ -155,6 +155,15 @@ describe('orders', () => {
     assert.equal(Number(ov.data.orders.revenue), 8000, 'product sales, delivery charge excluded');
     assert.equal(Number(ov.data.orders.revenue_paid), 1040, 'verified advance payments: PKR 520 for each of the two pairs');
     assert.equal(Number(ov.data.customers.total), 1);
+    // The period chosen on the dashboard moves only the period figures.
+    await t.pool.query("update orders set confirmed_at = now() - interval '20 days'");
+    await t.pool.query("update customers set created_at = now() - interval '20 days'");
+    for (const [days, revenue, customers] of [['7', 0, 0], ['30', 8000, 1], ['', 8000, 1], ['x', 8000, 1]]) {
+      const { data } = await api('GET', `/api/overview?days=${days}`);
+      assert.deepEqual([Number(data.orders.revenue_period), Number(data.customers.new_period), Number(data.orders.revenue)], [revenue, customers, 8000], `days=${days}`);
+    }
+    await t.pool.query('update orders set confirmed_at = now()');
+    await t.pool.query('update customers set created_at = now()');
     const an = await api('GET', '/api/analytics?days=7');
     assert.equal(an.data.daily.length, 7);
     assert.equal(Number(an.data.topProducts[0].units), 2);

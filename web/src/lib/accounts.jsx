@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { api } from './api.js';
 
 /**
@@ -63,16 +64,31 @@ export function AccountBadge({ id, full }) {
 
 export function AccountSwitcher() {
   const { accounts, selected, setSelected, many } = useAccounts();
+  const bar = useRef(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return undefined;
+    const check = () => setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 8);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const size = new ResizeObserver(check);
+    size.observe(el);
+    return () => { el.removeEventListener('scroll', check); size.disconnect(); };
+  }, [accounts.length, many]);
   if (!many) return null;
   return (
-    <div className="acc-bar" role="radiogroup" aria-label="WhatsApp account">
+    <div className="acc-wrap">
+    <div className="acc-bar" ref={bar} role="radiogroup" aria-label="WhatsApp account">
       <button type="button" role="radio" aria-checked={!selected} className={!selected ? 'on' : ''} onClick={() => setSelected(null)}>All accounts</button>
       {accounts.map((a) => (
         <button key={a.id} type="button" role="radio" aria-checked={selected === a.id} className={`acc-${a.id} ${selected === a.id ? 'on' : ''} ${a.configured ? '' : 'off'}`}
           title={[a.display_phone, a.enabled ? ACCOUNT_STATUS[a.status] : 'Switched off'].filter(Boolean).join(' · ')} onClick={() => setSelected(a.id)}>
-          <b>{a.id}</b>{a.name}<i className={`dot d-${accountTone(a)}`} />
+          {a.name.replace(/^WhatsApp (?=\d)/, 'WA ')}<i className={`dot d-${accountTone(a)}`} />
         </button>
       ))}
+    </div>
+    {more && <button type="button" className="icon-btn acc-more" aria-label="Show more accounts" onClick={() => bar.current.scrollBy({ left: bar.current.clientWidth * 0.7, behavior: 'smooth' })}><ChevronRight /></button>}
     </div>
   );
 }

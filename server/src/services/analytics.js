@@ -6,7 +6,9 @@ export const REVENUE_STATUSES = `('confirmed','preparing_dispatch','dispatched',
 const OPEN_STATUSES = `('new_inquiry','product_selected','details_pending','payment_pending','payment_verification','payment_verified','summary_sent','awaiting_approval')`;
 
 /** accounts: a list of WhatsApp account ids, or null for the whole business. */
-export async function getOverview({ accounts = null } = {}) {
+/** `days` is the period chosen on the dashboard; it only changes the *_period figures. */
+export async function getOverview({ accounts = null, days = 30 } = {}) {
+  const d = Math.min(Math.max(Math.trunc(Number(days)) || 30, 1), 365);
   const own = accountSql(accounts, 'account_id');
   const viaCustomer = `customer_id in (select id from customers where ${own})`;
   const [conv, cust, orders, leads, handovers, recent] = await Promise.all([
@@ -21,6 +23,7 @@ export async function getOverview({ accounts = null } = {}) {
     one(`select count(*) as total,
                 count(*) filter (where created_at > now() - interval '7 days') as new_7d,
                 count(*) filter (where created_at > now() - interval '24 hours') as new_24h,
+                count(*) filter (where created_at > now() - make_interval(days => ${d})) as new_period,
                 count(*) filter (where customer_type = 'wholesale') as wholesale
            from customers where ${own}`),
     one(`select count(*) filter (where status in ${OPEN_STATUSES}) as pending,
@@ -34,6 +37,7 @@ export async function getOverview({ accounts = null } = {}) {
                 count(*) filter (where status = 'cancelled') as cancelled,
                 coalesce(sum(subtotal - bundle_discount) filter (where status in ${REVENUE_STATUSES}), 0) as revenue,
                 coalesce(sum(subtotal - bundle_discount) filter (where status in ${REVENUE_STATUSES} and confirmed_at > now() - interval '30 days'), 0) as revenue_30d,
+                coalesce(sum(subtotal - bundle_discount) filter (where status in ${REVENUE_STATUSES} and confirmed_at > now() - make_interval(days => ${d})), 0) as revenue_period,
                 coalesce(sum(advance_amount) filter (where payment_status = 'paid'), 0) as revenue_paid
            from orders where ${own}`),
     one(`select count(*) as total, count(*) filter (where status = 'new') as new from wholesale_leads where ${accounts ? viaCustomer : 'true'}`),
@@ -44,7 +48,7 @@ export async function getOverview({ accounts = null } = {}) {
   const lowStock = await many(
     `select id, sku, name, quantity from products where active and stock_status <> 'in_stock' order by quantity asc, updated_at desc limit 8`,
   );
-  return { conversations: conv, customers: cust, orders, wholesale: leads, handovers, recentOrders: recent, lowStock };
+  return { days: d, conversations: conv, customers: cust, orders, wholesale: leads, handovers, recentOrders: recent, lowStock };
 }
 
 /** Filters for tables that reach the account through a customer or conversation. */
