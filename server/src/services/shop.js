@@ -80,7 +80,7 @@ async function load() {
     logger.warn('shop.feed_failed', { error: err.message });
     return [[], DEFAULT_CHANNEL];
   });
-  return { home: publicHome(home), terms: publicTerms(settings, whatsapp), channel: channel || null, feed, products };
+  return { home: publicHome(home), terms: publicTerms(settings, whatsapp), channel: channel || null, feed, products, at: new Date().toISOString() };
 }
 
 /** In-stock retail pairs plus terms. Shared by all visitors for 30 seconds, so shop traffic never loads the database. */

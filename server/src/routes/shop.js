@@ -10,7 +10,8 @@ shopRouter.get('/catalog', asyncHandler(async (_req, res) => {
   res.set({
     'Cache-Control': 'public, max-age=30',
     // The CDN answers almost every visitor, so the shop does not take capacity from the WhatsApp webhook.
-    'Netlify-CDN-Cache-Control': 'public, durable, max-age=60, stale-while-revalidate=120',
+    // After a quiet hour the visitor gets the last list at once (the app then asks again) instead of waiting for a cold start.
+    'Netlify-CDN-Cache-Control': 'public, durable, max-age=60, stale-while-revalidate=86400',
     'Netlify-Vary': 'query=v',
   });
   res.json(catalog);

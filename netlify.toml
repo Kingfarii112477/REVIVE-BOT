@@ -39,3 +39,17 @@
     Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; media-src 'self' https:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+
+# Pictures, sound and the 3D shoe hardly ever change: the phone keeps them. After changing one, give the file a new name.
+[[headers]]
+  for = "/shop/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+[[headers]]
+  for = "/shop/sound/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+[[headers]]
+  for = "/shop/shoe-mesh.js"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"

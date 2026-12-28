@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, productMessage, sectionParams,
-  sectionProducts, sizeLabel, videoMessage, waLink, wholesaleMessage,
+  sectionProducts, sizeLabel, still, videoMessage, waLink, wholesaleMessage,
 } from '../../netlify/public/shop/lib.js';
 import { data, parts } from '../../netlify/public/shop/shoe-mesh.js';
 
@@ -76,6 +76,12 @@ describe('videos in the shop', () => {
     assert.equal(videoMessage({ id: '4', caption: 'Fresh lot\n50 pairs' }, null, 'https://s/#/videos/4'), 'Assalam o Alaikum! Mujhe is video wala pair chahiye: Fresh lot 50 pairs\nhttps://s/#/videos/4');
   });
   test('small tiles ask for a small first picture', () => {
-    assert.equal(img('https://res.cloudinary.com/c/video/upload/so_0,c_limit,w_720,h_1280,q_auto/a/b.jpg', 400), 'https://res.cloudinary.com/c/video/upload/so_0,c_limit,w_400,q_auto/a/b.jpg');
+    assert.equal(img('https://res.cloudinary.com/c/video/upload/so_0,c_limit,w_720,h_1280,q_auto/a/b.jpg', 400), 'https://res.cloudinary.com/c/video/upload/so_0,c_limit,w_400,q_auto,f_jpg/a/b.jpg');
+    // The picture of a video must be asked for as a picture, else Cloudinary sends the whole video.
+    const v = 'https://res.cloudinary.com/c/video/upload/';
+    assert.equal(still(`${v}so_1,c_fill,w_480,h_480,q_auto/a/b.jpg`), `${v}so_1,c_fill,w_480,h_480,q_auto,f_jpg/a/b.jpg`);
+    assert.equal(still(`${v}so_0,c_limit,w_720,h_1280,q_auto,f_jpg/a/b.jpg`), `${v}so_0,c_limit,w_720,h_1280,q_auto,f_jpg/a/b.jpg`);
+    for (const other of [`${v}du_90,c_limit/a/b.mp4`, 'https://lh3.googleusercontent.com/d/x', '']) assert.equal(still(other), other);
+    assert.equal(still(null), '');
   });
 });

@@ -51,7 +51,7 @@ WhatsApp has no official way to read the posts of a channel, and the public web 
 | App (HTML, CSS, JavaScript, no build step) | `netlify/public/shop/`, served by the CDN |
 | Home page | Table `shop_home` (one row; none = the standard page), `server/src/services/shopHome.js`, `/api/shop-admin` |
 | Video feed | Tables `shop_videos` and `shop_feed` (channel link, phones), `server/src/services/shopFeed.js`, `netlify/public/shop/feed.js` |
-| Read-only catalogue | `GET /api/shop/catalog` (`server/src/services/shop.js`), cached for 60 seconds by the CDN and 30 seconds in memory |
+| Read-only catalogue | `GET /api/shop/catalog` (`server/src/services/shop.js`), cached for 60 seconds by the CDN and 30 seconds in memory. After a quiet time the CDN gives the last list at once and makes a new one behind it (`stale-while-revalidate`); the app sees the age in `at` and asks again after 9 seconds. The half-hourly job also refreshes it |
 
 The catalogue answer holds `products`, `terms`, `home`, `feed` (videos, newest first) and `channel`, so a later Android or iPhone app can use the same address and the same dashboard.
 

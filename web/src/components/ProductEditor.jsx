@@ -4,6 +4,7 @@ import { api } from '../lib/api.js';
 import { compressAll, duration, fileSize, thumb, uploadBatches, uploadProductVideo, VIDEO_STAGES } from '../lib/media.js';
 import { AiSuggestion, applySuggestion } from './AiSuggestion.jsx';
 import { Badge, ConfirmDialog, Field, Modal, Progress, Segmented, Switch, useToast } from './ui.jsx';
+import { still } from '../../../netlify/public/shop/lib.js';
 
 export const BLANK_PRODUCT = {
   sku: '', name: '', brand: '', model: '', category: '', shoe_type: '', gender: '', sizes: [], color: '', material: '', origin: '',
@@ -415,7 +416,7 @@ export function ProductEditor({ initial, onClose, startTab }) {
             <div className="media-grid">
               {(p.videos || []).map((v) => (
                 <div key={v.id} className="media-tile">
-                  <div className="frame"><video src={v.url} poster={v.thumbnail_url || undefined} controls preload="none" playsInline /></div>
+                  <div className="frame"><video src={v.url} poster={still(v.thumbnail_url) || undefined} controls preload="none" playsInline /></div>
                   <div className="info spread"><span className="faint">{[duration(v.duration_sec), fileSize(v.bytes)].filter(Boolean).join(' · ') || 'Video'}</span>
                     <button className="btn sm danger" onClick={() => removeVideo(v)}>Delete</button></div>
                 </div>

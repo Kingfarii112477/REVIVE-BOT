@@ -4,6 +4,13 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const pkr = (n) => `PKR ${Math.round(Number(n)).toLocaleString('en-US')}`;
 export const priceText = (p) => (p.price == null ? 'Price on WhatsApp' : pkr(p.price));
 
+/**
+ * The picture of a video, as a picture. Without f_jpg our Cloudinary account answers the .jpg address of a video
+ * with the whole video (4 MB and more), which an <img> or a poster cannot show.
+ */
+export const still = (url) => String(url || '').replace(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(so_[^/]+)(\/.+\.jpg)$/,
+  (all, host, how, file) => (/(^|,)f_/.test(how) ? all : `${host}${how},f_jpg${file}`));
+
 /** Ask the image host for a phone-sized picture instead of the original. */
 export function img(url, width) {
   const u = String(url || '');
@@ -11,7 +18,7 @@ export function img(url, width) {
     return u.replace('/image/upload/', `/image/upload/f_auto,q_auto,c_limit,w_${width}/`);
   }
   // The first picture of a video of the feed.
-  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/so_0,c_limit,w_\d+,/.test(u)) return u.replace(/w_\d+,(h_\d+,)?/, `w_${width},`);
+  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/so_0,c_limit,w_\d+,/.test(u)) return still(u.replace(/w_\d+,(h_\d+,)?/, `w_${width},`));
   if (/^https:\/\/lh3\.googleusercontent\.com\/d\/[\w-]+$/.test(u)) return `${u}=w${width}`;
   return /^(https:\/\/|\/shop\/)/.test(u) ? u : '';
 }

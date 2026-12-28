@@ -33,6 +33,7 @@ describe('GET /api/shop/catalog', () => {
     await add({ sku: 'HIDDEN-1', active: false });
     await add({ sku: 'NOPHOTO-1' }, false);
     const r = await fetch(`${t.base}/api/shop/catalog`);
+    assert.match(r.headers.get('netlify-cdn-cache-control'), /stale-while-revalidate=86400/);
     assert.equal(r.status, 200);
     assert.match(r.headers.get('netlify-cdn-cache-control'), /max-age=60/);
     const d = await r.json();
@@ -184,7 +185,7 @@ describe('video feed and WhatsApp channel', () => {
     assert.equal(d.feed.length, 1);
     assert.equal(d.feed[0].sku, 'RVC-028');
     assert.match(d.feed[0].url, /^https:\/\/res\.cloudinary\.com\/testcloud\/video\/upload\/.+\/revive-pk\/products\/shop\/f1\.mp4$/);
-    assert.match(d.feed[0].poster, /f1\.jpg$/);
+    assert.match(d.feed[0].poster, /\/so_0,[^/]*,f_jpg\/.+f1\.jpg$/, 'a picture, not the whole video');
     assert.equal(t.mocks.gemini.requests.length, 0);
     assert.equal(sent().length, 1);
     assert.match(sent()[0], /feed mein lag gayi[\s\S]*RVC-028/);
