@@ -385,7 +385,7 @@ describe('TEST_E product video management', () => {
     const v = added.data.video;
     assert.equal(v.url, 'https://res.cloudinary.com/testcloud/video/upload/du_90,c_limit,w_720,h_1280,vc_h264:baseline,ac_aac,br_1m/revive-pk/products/videos/af1-walkaround.mp4');
     assert.equal(v.original_url, 'https://res.cloudinary.com/testcloud/video/upload/revive-pk/products/videos/af1-walkaround.mov');
-    assert.match(v.thumbnail_url, /so_1,c_fill,w_480,h_480,q_auto\/revive-pk\/products\/videos\/af1-walkaround\.jpg$/);
+    assert.match(v.thumbnail_url, /so_1,c_fill,w_480,h_480,q_auto,f_jpg\/revive-pk\/products\/videos\/af1-walkaround\.jpg$/);
     assert.equal(added.data.product.videos.length, 1);
 
     const lib = await api('GET', '/api/inventory/media?type=video');
