@@ -30,6 +30,31 @@ export async function resolveHandover(conversationId, adminId) {
   return one(`update conversations set mode = 'ai', needs_attention = false where id = $1 returning *`, [conversationId]);
 }
 
+/** Chats where the AI is paused, and in how many of them the customer wrote last. */
+export async function countPaused({ accounts = null } = {}) {
+  return one(
+    `select count(*)::int as paused,
+            count(*) filter (where last_inbound_at > coalesce(last_outbound_at, '-infinity'))::int as unanswered
+       from conversations where mode = 'human' and ${accountSql(accounts, 'account_id')}`,
+  );
+}
+
+/** "Resume AI" for every paused chat of these accounts at once. Sends nothing. Returns the number resumed. */
+export async function resolveAllHandovers(adminId, { accounts = null } = {}) {
+  const { resumed } = await one(
+    `with chats as (
+       update conversations set mode = 'ai', needs_attention = false
+        where mode = 'human' and ${accountSql(accounts, 'account_id')} returning id
+     ), closed as (
+       update human_handover set status = 'resolved', resolved_by = $1, resolved_at = now()
+        where status = 'active' and conversation_id in (select id from chats)
+     )
+     select count(*)::int as resumed from chats`,
+    [adminId],
+  );
+  return resumed;
+}
+
 export async function listHandovers(status = 'active', { accounts = null } = {}) {
   return many(
     `select h.*, c.account_id, c.name, c.profile_name, c.wa_id, conv.summary, conv.last_message_at

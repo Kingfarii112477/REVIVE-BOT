@@ -22,7 +22,7 @@ import { cloudinaryVideoUrls, VIDEO_FORMATS, VIDEO_TRANSFORMATION } from '../lib
 import { publishDraft } from './social.js';
 import { productPatchSchema, productSchema } from '../services/productSchema.js';
 import { getCustomer, listCustomers, updateCustomer, within24hWindow } from '../services/customers.js';
-import { activateHandover, listHandovers, resolveHandover } from '../services/handover.js';
+import { activateHandover, countPaused, listHandovers, resolveAllHandovers, resolveHandover } from '../services/handover.js';
 import { sendBusinessInitiated, sendToCustomer } from '../services/messaging.js';
 import { countUnread, listNotifications, markNotificationsRead, notifyAdmin } from '../services/notifications.js';
 import {
@@ -381,6 +381,12 @@ adminRouter.get('/conversations/assignees', requirePermission('customers'), asyn
   const rows = await many('select id, name, role, permissions, account_ids from admin_users where active order by name');
   res.json(rows.map((m) => ({ ...m, permissions: effectivePermissions(m), account_ids: m.role === 'owner' ? null : m.account_ids }))
     .filter((m) => hasPermission(m, 'customers') && canUseAccount(m, accountId)).map((m) => ({ id: m.id, name: m.name, role: m.role })));
+}));
+adminRouter.get('/conversations/paused', requirePermission('customers'), asyncHandler(async (req, res) => {
+  res.json(await countPaused({ accounts: requestAccounts(req) }));
+}));
+adminRouter.post('/conversations/resume-all', requirePermission('customers'), asyncHandler(async (req, res) => {
+  res.json({ resumed: await resolveAllHandovers(req.admin.id, { accounts: requestAccounts(req) }) });
 }));
 adminRouter.get('/conversations/:id', requirePermission('customers'), asyncHandler(async (req, res) => {
   const convId = id(req.params.id);
