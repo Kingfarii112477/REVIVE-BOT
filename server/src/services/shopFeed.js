@@ -84,7 +84,7 @@ async function insertVideo({ publicId, width, height, duration, caption, product
   const row = await one(
     `insert into shop_videos (public_id, url, poster, width, height, duration_sec, caption, product_id, source, file_hash, added_by)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict do nothing returning id`,
-    [publicId, `${base}/${SHOP_VIDEO.section}/${publicId}.mp4`, `${base}/so_0,c_limit,w_720,h_1280,q_auto/${publicId}.jpg`,
+    [publicId, `${base}/${SHOP_VIDEO.section}/${publicId}.mp4`, `${base}/so_0,c_limit,w_720,h_1280,q_auto,f_jpg/${publicId}.jpg`,
       width || null, height || null, duration || null, caption, productId || null, source, hash || null, by]);
   clearShopCache();
   return row && getFeedVideo(row.id);

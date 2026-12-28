@@ -1,7 +1,7 @@
 import { current as clipNow, start as startFeed, step as clipStep, toggle as clipToggle, toggleSound as clipSound } from './feed.js';
 import {
   allBrands, allSizes, bagTotals, esc, filterProducts, img, normSize, orderMessage, phone, pkr, priceText, productMessage, sectionParams, sectionProducts,
-  sizeLabel, sizeText, videoMessage, waLink, wholesaleMessage,
+  sizeLabel, sizeText, still, videoMessage, waLink, wholesaleMessage,
 } from './lib.js';
 import { closeViewer, flyToBag, openViewer, photoOf, pop, spot, turn } from './motion.js';
 import { keepSpin, openSpin } from './spin.js';
@@ -68,7 +68,7 @@ const skeleton = (n = 4) => `<div class="grid" aria-busy="true" aria-label="Load
 const channelUrl = () => (/^https:\/\/(www\.)?whatsapp\.com\/channel\//.test(S.channel || '') ? S.channel : '');
 const channelCard = () => (channelUrl() ? `<a class="channel" href="${esc(channelUrl())}" target="_blank" rel="noopener"><span class="mark"><img src="/shop/img/mark.webp" alt=""></span>
       <span class="grow"><b>REVIVE.PK channel</b><small>New arrivals and videos on WhatsApp</small></span><i class="pill on">Follow</i></a>` : '');
-const poster = (v, w) => v.poster || img(find(v.sku)?.images[0], w);
+const poster = (v, w) => img(v.poster || find(v.sku)?.images[0], w);
 const link = (params) => `#/shop?${new URLSearchParams(params)}`;
 const wa = (text, label, cls) => {
   const url = waLink(S.terms?.whatsapp, text);
@@ -123,7 +123,7 @@ function hero3d() {
 /** Hero video: silent loop. With "reduce motion" or data saver on, the customer starts it. */
 const heroMedia = (m) => {
   if (!m) return STAGE;
-  if (m.type === 'video') return `<video class="own" src="${esc(m.url)}" ${m.poster ? `poster="${esc(m.poster)}"` : ''} ${dims(m)} muted loop playsinline ${calm ? 'controls preload="none"' : 'autoplay preload="auto"'} aria-label="REVIVE PK video"></video>`;
+  if (m.type === 'video') return `<video class="own" src="${esc(m.url)}" ${m.poster ? `poster="${esc(still(m.poster))}"` : ''} ${dims(m)} muted loop playsinline ${calm ? 'controls preload="none"' : 'autoplay preload="auto"'} aria-label="REVIVE PK video"></video>`;
   return `<img class="own" src="${esc(img(m.url, 1200))}" ${dims(m)} alt="" fetchpriority="high">`;
 };
 
@@ -159,7 +159,7 @@ const sections = {
     const words = s.title || s.text || (s.button && s.link);
     if (!m && !words) return '';
     return `<section class="promo ${m && words ? '' : 'one'}">${!m ? '' : m.type === 'video'
-      ? `<video src="${esc(m.url)}" ${m.poster ? `poster="${esc(m.poster)}"` : ''} ${dims(m)} controls playsinline preload="none"></video>`
+      ? `<video src="${esc(m.url)}" ${m.poster ? `poster="${esc(still(m.poster))}"` : ''} ${dims(m)} controls playsinline preload="none"></video>`
       : `<img src="${esc(img(m.url, 1200))}" ${dims(m)} alt="${esc(words ? '' : 'REVIVE PK')}" loading="lazy">`}
       ${words ? `<div>${s.title ? `<h2>${esc(s.title)}</h2>` : ''}${s.text ? `<p class="muted">${lines(s.text)}</p>` : ''}${cta(s.button, s.link, 'solid wide')}</div>` : ''}</section>`;
   },
@@ -219,7 +219,7 @@ const pages = {
     const inBag = S.bag.some((b) => b.sku === sku);
     return { bar: 'Product', heart: p, foot: true, html: `<div class="product">
     <div class="gallery" data-sku="${esc(sku)}"><div class="screen"><div class="slides" tabindex="0" aria-label="Photos of ${esc(p.name)}">${p.images.map((u, i) => photo(u, 1000, `${p.name}, photo ${i + 1}`, `data-act="zoom" data-i="${i}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}`)).join('')}
-      ${clip ? `<video src="${esc(clip.url)}" controls playsinline preload="none" ${clip.poster ? `poster="${esc(clip.poster)}"` : ''}></video>` : ''}</div>
+      ${clip ? `<video src="${esc(clip.url)}" controls playsinline preload="none" ${clip.poster ? `poster="${esc(still(clip.poster))}"` : ''}></video>` : ''}</div>
       ${slides > 1 ? `<span class="at" aria-hidden="true"><b>1</b> / ${slides}</span>` : ''}<button class="icon full" data-act="zoom" aria-label="Photos in full screen">${icon('zoom')}</button>
       ${p.spin ? `<button class="turns" data-act="spin" aria-label="Turn this pair around, 360 degree view">${icon('spin')}360° view</button>` : ''}</div>
       ${slides > 1 ? `<div class="thumbs">${p.images.map((u, i) => `<button data-act="slide" data-i="${i}" class="${i ? '' : 'on'}" aria-label="Photo ${i + 1}">${photo(u, 160, '', 'loading="lazy"')}</button>`).join('')}
@@ -413,16 +413,17 @@ function toast(t) {
   toastTimer = setTimeout(() => { $('#toast').className = ''; }, 2400);
 }
 
-async function load() {
+async function load(opts) {
   S.failed = false;
   try {
-    const r = await fetch('/api/shop/catalog?v=2');
+    const r = await fetch('/api/shop/catalog?v=2', opts); // the same address as the preload in index.html
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     S.products = d.products;
     S.terms = d.terms;
     S.feed = d.feed || [];
     S.channel = d.channel;
+    S.at = Date.parse(d.at) || Date.now();
     S.clips = S.feed.length > 0;
     store.set('clips', S.clips); // the next visit starts with the right tabs
     if (!PREVIEW && d.home) { S.home = d.home; store.set('home', d.home); } // kept, so the next visit starts with the right hero
@@ -574,18 +575,20 @@ document.addEventListener('keydown', (e) => {
 });
 // The preview follows the dashboard: pressing Preview again updates the tab that is open.
 if (PREVIEW) addEventListener('storage', (e) => { if (e.key === 'revive.preview') { S.home = store.get('preview', null); refresh(); } });
-// Sold pairs disappear when the customer comes back to the app, unless they are typing.
+/** Fetch the shoes again and show them, unless the customer is typing, watching a video or has photos in full screen. */
 let loadedAt = Date.now();
-document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || Date.now() - loadedAt < 60000) return;
+async function renew(opts) {
   loadedAt = Date.now();
-  await load();
-  // A video that is playing, and photos in full screen, are not interrupted.
+  await load(opts);
   if (!/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) && route().name !== 'videos' && !$('.viewer')) refresh();
-});
+}
+// Sold pairs disappear when the customer comes back to the app.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loadedAt >= 60000) renew(); });
 render();
 load().then(() => {
   render();
   $('#main').classList.add('enter');
   window.reviveBoot?.ready();
+  // After a quiet hour the CDN answers at once with the last list it has and makes a new one: that one is ready a moment later.
+  if (Date.now() - S.at > 150000) setTimeout(renew, 9000, { cache: 'no-cache' });
 });

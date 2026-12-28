@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { img } from '../../../../netlify/public/shop/lib.js';
+import { img, still } from '../../../../netlify/public/shop/lib.js';
 import { api } from '../../lib/api.js';
 import { compressImage, uploadShopVideo, VIDEO_STAGES } from '../../lib/media.js';
 import { Progress, useToast } from '../ui.jsx';
@@ -40,7 +40,7 @@ export function MediaPicker({ value, onChange, use, empty, removeLabel = 'Remove
   return (
     <div className="stack">
       <div className="shop-media">
-        {value?.type === 'video' ? <video key={value.url} src={value.url} poster={value.poster || undefined} controls muted playsInline preload="none" />
+        {value?.type === 'video' ? <video key={value.url} src={value.url} poster={still(value.poster) || undefined} controls muted playsInline preload="none" />
           : value ? <img src={img(value.url, 640)} alt="Current" /> : empty}
       </div>
       {progress && <Progress value={progress.value} label={VIDEO_STAGES[progress.stage]} />}

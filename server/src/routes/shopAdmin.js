@@ -60,7 +60,7 @@ shopAdminRouter.post('/videos/:use', asyncHandler(async (req, res) => {
   if (!v.public_id.startsWith(`${shopFolder()}/`) || v.public_id.includes('..')) throw new HttpError(400, 'This video was not uploaded through REVIVE PK');
   const base = `https://res.cloudinary.com/${config.cloudinary.cloudName}/video/upload`;
   res.status(201).json({
-    type: 'video', url: `${base}/${kind}/${v.public_id}.mp4`, poster: `${base}/so_0,c_limit,w_1000,q_auto/${v.public_id}.jpg`,
+    type: 'video', url: `${base}/${kind}/${v.public_id}.mp4`, poster: `${base}/so_0,c_limit,w_1000,q_auto,f_jpg/${v.public_id}.jpg`,
     width: v.width ?? null, height: v.height ?? null,
   });
 }));

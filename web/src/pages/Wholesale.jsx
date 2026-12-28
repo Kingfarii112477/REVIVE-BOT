@@ -7,6 +7,7 @@ import { useCan } from '../lib/admin.js';
 import { compressImage, duration, fileSize, uploadSelectedVideo, uploadWholesaleVideo, VIDEO_STAGES } from '../lib/media.js';
 import { dateTime, phone } from '../lib/format.js';
 import { Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, PageHead, Progress, Spinner, useToast } from '../components/ui.jsx';
+import { still } from '../../../netlify/public/shop/lib.js';
 
 const STATUSES = ['new', 'contacted', 'negotiating', 'won', 'lost'];
 
@@ -209,7 +210,7 @@ function LotVideos() {
         <div className="media-grid">
           {data.map((v, i) => (
             <div key={v.id} className="media-tile">
-              <div className="frame"><video src={v.url} poster={v.thumbnail_url || undefined} controls preload="none" playsInline /></div>
+              <div className="frame"><video src={v.url} poster={still(v.thumbnail_url) || undefined} controls preload="none" playsInline /></div>
               <div className="info spread">
                 <span className="faint">{[duration(v.duration_sec), fileSize(v.bytes), i > 2 && 'not sent'].filter(Boolean).join(' · ') || 'Video'}</span>
                 {canEdit && <button className="btn sm danger" onClick={() => setRemoving(v)}>Delete</button>}

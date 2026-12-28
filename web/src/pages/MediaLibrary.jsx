@@ -4,6 +4,7 @@ import { api, qs } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { duration, fileSize, thumb } from '../lib/media.js';
 import { ConfirmDialog, Empty, ErrorBox, Modal, PageHead, SalesBadge, Segmented, Skeleton, useToast } from '../components/ui.jsx';
+import { still } from '../../../netlify/public/shop/lib.js';
 
 const TYPES = [{ value: 'all', label: 'All' }, { value: 'image', label: 'Photos' }, { value: 'video', label: 'Videos' }];
 const PAGE = 60;
@@ -77,7 +78,7 @@ export default function MediaLibrary() {
             <div key={`${m.kind}-${m.id}`} className="media-tile">
               <div className="frame" onClick={() => setOpen(m)}>
                 {m.kind === 'video'
-                  ? (m.thumbnail_url ? <img src={m.thumbnail_url} alt="" loading="lazy" /> : <video src={m.url} preload="metadata" muted playsInline />)
+                  ? (m.thumbnail_url ? <img src={still(m.thumbnail_url)} alt="" loading="lazy" /> : <video src={m.url} preload="metadata" muted playsInline />)
                   : <img src={thumb(m.url, 300)} alt="" loading="lazy" />}
                 {m.kind === 'video' && <div className="play">▶</div>}
                 {m.kind === 'image' && m.position === 0 && <span className="badge b-blue plain primary-flag">Main</span>}
@@ -100,7 +101,7 @@ export default function MediaLibrary() {
             <Link className="btn primary" to={`/products?edit=${open.product_id}`}>Open product</Link>
           </>}>
           <div className="stack lightbox">
-            {open.kind === 'video' ? <video src={open.url} poster={open.thumbnail_url || undefined} controls autoPlay playsInline /> : <img src={open.url} alt="" />}
+            {open.kind === 'video' ? <video src={open.url} poster={still(open.thumbnail_url) || undefined} controls autoPlay playsInline /> : <img src={open.url} alt="" />}
             <div className="row wrap small"><SalesBadge product={open} />
               <span className="faint">{open.kind === 'video' ? [duration(open.duration_sec), fileSize(open.bytes)].filter(Boolean).join(' · ') : open.position === 0 ? 'Main photo' : `Photo ${open.position + 1}`}</span>
             </div>

@@ -215,3 +215,23 @@ describe('alerts to the team', () => {
     assert.equal(notes[0].account_id, 2);
   });
 });
+
+describe('half-hourly schedule', () => {
+  test('starts the jobs and keeps the list of the shop warm on the CDN', async () => {
+    const { createServer } = await import('node:http');
+    const seen = [];
+    const site = createServer((req, res) => { seen.push(req.url); res.statusCode = req.url.startsWith('/api/shop') ? 500 : 202; res.end(); });
+    await new Promise((r) => site.listen(0, r));
+    const was = { url: process.env.URL, on: process.env.ENABLE_SCHEDULER };
+    process.env.URL = `http://localhost:${site.address().port}`;
+    delete process.env.ENABLE_SCHEDULER;
+    try {
+      const { default: cron } = await import('../../netlify/functions/cron.mjs');
+      await cron(); // a shop that does not answer must not stop the jobs
+      assert.deepEqual(seen.sort(), ['/.netlify/functions/worker', '/api/shop/catalog?v=2']);
+    } finally {
+      for (const [k, v] of [['URL', was.url], ['ENABLE_SCHEDULER', was.on]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      site.close();
+    }
+  });
+});

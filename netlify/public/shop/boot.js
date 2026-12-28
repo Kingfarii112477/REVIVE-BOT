@@ -3,7 +3,7 @@
  * Runs before the page is drawn. Shown once per visit, not again on a refresh, and never longer than MAX.
  */
 (() => {
-  const MIN = 2000; // the logo animation, in ms
+  const MIN = 1500; // the logo animation, in ms
   const MAX = 3600; // slow internet: open the shop anyway, it shows its own loading state
   const HIT = 0.5; // second of the sound where the logo lights up
   const root = document.documentElement;
@@ -72,7 +72,7 @@
   function start() {
     addEventListener('click', tap, true);
     if (!wanted) { go(); return; }
-    setTimeout(go, 500); // slow internet: do not wait for the sound
+    setTimeout(go, 250); // slow internet: do not wait for the sound
     load().play().then(() => {
       if (began && performance.now() - began > 250 && !heard) audio.pause(); // too late to match the logo
       else { heard = true; go(); }

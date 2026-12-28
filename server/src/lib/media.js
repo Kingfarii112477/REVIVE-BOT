@@ -31,6 +31,6 @@ export function cloudinaryVideoUrls(cloudName, publicId, format) {
   return {
     url: `${base}/${VIDEO_TRANSFORMATION}/${publicId}.mp4`,
     original_url: `${base}/${publicId}.${format}`,
-    thumbnail_url: `${base}/so_1,c_fill,w_480,h_480,q_auto/${publicId}.jpg`,
+    thumbnail_url: `${base}/so_1,c_fill,w_480,h_480,q_auto,f_jpg/${publicId}.jpg`,
   };
 }
