@@ -255,7 +255,7 @@ describe('sync', () => {
     meta.insights[100] = [insight('1201', pk(-1), 100), insight('1201', pk(-80), 70)];
     await connectMain();
     assert.equal((await t.pool.query('select count(*) as n, sum(spend) as s from meta_daily_insights')).rows[0].s, 170);
-    assert.equal((await get('/accounts')).accounts[0].history_from, pk(-89));
+    assert.equal((await get('/accounts')).accounts.find((a) => a.id === '100').history_from, pk(-89));
     meta.insights[100] = [insight('1201', pk(-1), 130), insight('1201', pk(0), 20)];
     calls.length = 0;
     assert.deepEqual(await mods.sync.runAdsSync({}), { skipped: 'nothing due' });
