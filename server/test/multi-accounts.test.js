@@ -362,6 +362,21 @@ describe('five WhatsApp accounts', () => {
     assert.equal(JSON.stringify(log).includes(PASSWORD), false);
   });
 
+  test('22b. resuming the AI in all chats stays inside the chosen account and the accounts of the member', async () => {
+    for (const slot of [1, 2, 3]) await t.sendWebhook(from(slot, `92300111000${slot}`, 'mujhe kisi insaan se baat karni hai'));
+    const paused = async () => (await rows(`select account_id from conversations where mode = 'human' order by 1`)).map((r) => r.account_id);
+    assert.deepEqual(await paused(), [1, 2, 3]);
+    await api('POST', '/api/team', { email: 'sara@test.pk', name: 'Sara', role: 'agent', permissions: ['customers'], account_ids: [2], password: PASSWORD });
+    const sara = await t.login({ email: 'sara@test.pk', password: PASSWORD });
+    assert.equal((await sara('POST', '/api/conversations/resume-all?account=3', {})).status, 403);
+    assert.equal((await sara('GET', '/api/conversations/paused')).data.paused, 1);
+    assert.deepEqual((await sara('POST', '/api/conversations/resume-all', {})).data, { resumed: 1 });
+    assert.deepEqual(await paused(), [1, 3]);
+    assert.deepEqual((await api('POST', '/api/conversations/resume-all?account=3', {})).data, { resumed: 1 });
+    assert.deepEqual(await paused(), [1]);
+    assert.equal((await rows(`select 1 from human_handover where status = 'active'`)).length, 1);
+  });
+
   test('switching an account off keeps incoming messages but sends nothing; its customers stay', async () => {
     await aiOnly();
     await api('PATCH', '/api/accounts/2', { enabled: false, name: 'Lahore' });

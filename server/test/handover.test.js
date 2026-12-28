@@ -103,4 +103,33 @@ describe('human handover', () => {
     const n = await api('GET', '/api/notifications');
     assert.ok(n.data.items.some((x) => x.type === 'human_message'));
   });
+
+  test('one tap gives every paused chat back to the AI, without writing to the customers', async () => {
+    await t.sendWebhook(t.text(C, 'mujhe kisi insaan se baat karni hai'));
+    await t.sendWebhook(t.text('923001112233', 'Please DELETE MY DATA'));
+    await t.sendWebhook(t.text('923001112244', 'salam'));
+    const api = await t.login();
+    await t.sendWebhook(t.text(C, 'hello? koi hai?'));
+    assert.deepEqual((await api('GET', '/api/conversations/paused')).data, { paused: 2, unanswered: 1 });
+    const [messages, ai] = [t.mocks.graph.sent.length, t.mocks.gemini.requests.length];
+
+    const r = await api('POST', '/api/conversations/resume-all', {});
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data, { resumed: 2 });
+    assert.equal((await t.pool.query(`select count(*)::int n from conversations where mode = 'human' or needs_attention`)).rows[0].n, 0);
+    const { rows } = await t.pool.query('select status, resolved_by, resolved_at from human_handover');
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((h) => h.status === 'resolved' && h.resolved_by && h.resolved_at));
+    assert.equal(t.mocks.graph.sent.length, messages, 'nothing is sent by the button');
+    assert.equal(t.mocks.gemini.requests.length, ai, 'the AI waits for the next message');
+    assert.deepEqual((await api('POST', '/api/conversations/resume-all', {})).data, { resumed: 0 });
+  });
+
+  test('a member without access to customer chats cannot resume them', async () => {
+    const api = await t.login();
+    await api('POST', '/api/team', { email: 'stock@test.pk', name: 'Stock', role: 'agent', permissions: ['inventory'], account_ids: null, password: 'correct-horse-battery' });
+    const stock = await t.login({ email: 'stock@test.pk' });
+    assert.equal((await stock('POST', '/api/conversations/resume-all', {})).status, 403);
+    assert.equal((await stock('GET', '/api/conversations/paused')).status, 403);
+  });
 });

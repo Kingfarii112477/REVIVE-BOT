@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Bot } from 'lucide-react';
 import { api, qs } from '../lib/api.js';
 import { useAdmin } from '../lib/admin.js';
 import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { customerName, dateTime, LANGUAGE_NAMES, phone, pkr, timeAgo } from '../lib/format.js';
-import { Badge, Empty, ErrorBox, ModeBadge, OrderStatus, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
+import { Badge, ConfirmDialog, Empty, ErrorBox, ModeBadge, OrderStatus, PageHead, Segmented, Spinner, useToast } from '../components/ui.jsx';
 
 const STATUS_ICON = { queued: '🕓', sent: '✓', delivered: '✓✓', read: '✓✓', failed: '⚠', received: '' };
 
@@ -15,11 +16,13 @@ export default function Conversations() {
   const [filter, setFilter] = useState({ mode: '', q: '', unread: '', assigned: '' });
   const [inMessages, setInMessages] = useState(false);
   const words = filter.q.trim();
-  const { data: list, error } = useApi(withAccount(`/conversations${qs(inMessages ? { ...filter, q: '' } : filter)}`), { interval: 6000, deps: [JSON.stringify(filter)] });
+  const { data: list, error, reload } = useApi(withAccount(`/conversations${qs(inMessages ? { ...filter, q: '' } : filter)}`), { interval: 6000, deps: [JSON.stringify(filter)] });
   const { data: found } = useApi(inMessages && words.length >= 2 ? withAccount(`/messages/search${qs({ q: words })}`) : null, { deps: [words] });
   return (
     <>
-      <PageHead title="Live WhatsApp conversations" sub="Every customer chat. The AI answers automatically unless a human takes over." />
+      <PageHead title="Live WhatsApp conversations" sub="Every customer chat. The AI answers automatically unless a human takes over.">
+        <ResumeAll onDone={reload} />
+      </PageHead>
       <ErrorBox error={error} />
       <div className={`card pad0 chat-layout with-side ${id ? 'has-active' : ''}`}>
         <div className="chat-list">
@@ -68,6 +71,46 @@ export default function Conversations() {
         </div>
         {id ? <ChatPane id={id} /> : <div className="chat-pane"><Empty icon="👈">Select a conversation</Empty></div>}
       </div>
+    </>
+  );
+}
+
+const chats = (n) => `${n} ${n === 1 ? 'chat' : 'chats'}`;
+
+/** Gives every paused chat (of the chosen account) back to the AI, after a confirmation with the real numbers. */
+function ResumeAll({ onDone }) {
+  const toast = useToast();
+  const { withAccount, selected, byId } = useAccounts();
+  const { data, reload } = useApi(withAccount('/conversations/paused'), { interval: 6000 });
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const n = data?.paused || 0;
+  const where = selected ? ` of ${byId(selected)?.name || `WhatsApp ${selected}`}` : '';
+  const resume = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post(withAccount('/conversations/resume-all'), {});
+      toast(r.resumed ? `AI resumed in ${chats(r.resumed)}` : 'No chat was paused');
+      setOpen(false);
+      await Promise.all([reload(), onDone()]);
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button className="btn primary" disabled={!n} title={data && !n ? 'The AI is already on in every chat' : undefined} onClick={() => setOpen(true)}>
+        <Bot size={18} aria-hidden="true" /> Resume AI in all chats{n > 0 && ` (${n})`}
+      </button>
+      {open && (
+        <ConfirmDialog title="Resume AI in all chats?" confirmLabel={`Resume AI in ${chats(n)}`} busy={busy} onConfirm={resume} onCancel={() => setOpen(false)}>
+          <p>The AI takes over {chats(n)}{where} that your team is handling now, including complaints and payment questions.</p>
+          <p>Nothing is sent right away. The AI answers when a customer writes again, and automatic follow-ups (if switched on) can reach these customers too.</p>
+          {data.unanswered > 0 && <div className="alert warn">In {chats(data.unanswered)} the customer wrote last and has no answer yet. Reply there yourself, or the customer waits until they write again.</div>}
+        </ConfirmDialog>
+      )}
     </>
   );
 }
