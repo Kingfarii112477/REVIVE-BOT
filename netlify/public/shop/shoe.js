@@ -253,8 +253,11 @@ function renderer(canvas, files) {
 }
 
 // ---------------------------------------------------------------- the experience
-/** flat() shows the photo instead, when the phone gives up on 3D later on. */
-export async function start(stage, flat) {
+/**
+ * flat() shows the photo instead, when the phone gives up on 3D later on.
+ * fit: how much of the scene fits in the stage, across and up. nap: seconds without a touch after which the shoe stands still (the dashboard stays open all day).
+ */
+export async function start(stage, flat, { fit = [4.6, 5.5], nap = Infinity } = {}) {
   const [mesh, trace, logo] = await Promise.all([import('./shoe-mesh.js').then(unpack), picture('/shop/img/shoe-trace.webp'), picture('/shop/img/logo-3d.webp')]);
   const files = { mesh, trace, logo };
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -290,7 +293,7 @@ export async function start(stage, flat) {
     clock += dt;
     if (!a.held) {
       a.still += dt; const drag = Math.exp(-dt * 1.7); a.vYaw *= drag; a.vPitch *= Math.exp(-dt * 4);
-      const want = !calm && a.still > REST.wait ? 1 : 0; a.auto += (want - a.auto) * (1 - Math.exp(-dt / (want ? 1.1 : .12)));
+      const want = !calm && a.still > REST.wait && a.still < nap ? 1 : 0; a.auto += (want - a.auto) * (1 - Math.exp(-dt / (want ? 1.1 : .12)));
       a.yaw += (a.vYaw + REST.turn * a.auto) * dt; a.pitch = clamp(a.pitch + a.vPitch * dt, ...LIMIT);
       a.pitch += (REST.pitch - a.pitch) * (1 - Math.exp(-dt * .9 * a.auto));
     }
@@ -301,7 +304,7 @@ export async function start(stage, flat) {
   }
   function paint() {
     const aspect = size(); const t = clock; const on = ease((t - .15) / 1.3); const fade = ease((t - .35) / 1.2); const yaw = a.yaw + a.tiltX * .42; const pitch = a.pitch + a.tiltY * .2;
-    const fov = .42; const wide = 4.6; const tall = 5.5; const d = Math.max(wide / aspect, tall) / 2 / Math.tan(fov / 2);
+    const fov = .42; const d = Math.max(fit[0] / aspect, fit[1]) / 2 / Math.tan(fov / 2);
     const cy = Math.cos(yaw); const sy = Math.sin(yaw); const cp = Math.cos(pitch); const sp = Math.sin(pitch); const cam = [a.tiltX * .35, 1.75 - a.tiltY * .15, d];
     const key = [.10 + Math.sin(yaw) * .10, 1, .42 + Math.cos(yaw) * .06]; const l = Math.hypot(...key);
     view.draw({ cam, down: Math.atan2(1.55, d), fov, yaw, key: key.map((x) => x / l), light: .25 + .95 * fade, on, fade: fade > .002 ? fade : 0, reflect: level < 2,
@@ -312,7 +315,7 @@ export async function start(stage, flat) {
     frame = 0; if (!view || !seen || document.hidden) return;
     const idle = a.still > 60; if (now - last < (idle ? 30 : 9)) { frame = requestAnimationFrame(loop); return; } // half speed when nobody touches it for a minute
     const dt = Math.min(.05, (now - last) / 1000 || .016); const real = now - last; last = now;
-    const busy = !calm || a.held || dirty || Math.abs(a.vYaw) > .01 || Math.abs(a.vPitch) > .01 || Math.abs(a.toX - a.tiltX) + Math.abs(a.toY - a.tiltY) > .004;
+    const busy = (!calm && a.still < nap + 4) || a.held || dirty || Math.abs(a.vYaw) > .01 || Math.abs(a.vPitch) > .01 || Math.abs(a.toX - a.tiltX) + Math.abs(a.toY - a.tiltY) > .004;
     if (busy) { step(dt); paint(); dirty = false; }
     // A phone that cannot keep up gets fewer pixels, not a jerky shoe. When that does not help (battery saver runs at 30), the pixels come back.
     if (busy && !idle && !settled && times.push(real) === 40) {
@@ -324,6 +327,7 @@ export async function start(stage, flat) {
   function wake() {
     if (!begun || !seen || document.hidden || frame || over) return;
     clearTimeout(parked); if (!view) { try { open(); } catch { over = true; flat(); return; } }
+    if (a.still > nap) a.still = REST.wait + 1;
     last = performance.now(); times.length = 0; dirty = true; frame = requestAnimationFrame(loop);
   }
 
@@ -383,5 +387,5 @@ export async function start(stage, flat) {
   open();
   try { size(); paint(); } catch (err) { close(); throw err; }
   if (/[?&]soft3d/.test(location.search)) window.__shoe = { a, paint, step, set: (o) => Object.assign(a, o), at: (t) => { clock = t; }, sweep: (v) => { sweep = v; }, level: () => level, view: () => view };
-  return { begin() { begun = true; if (!calm) clock = 0; stage.classList.add('live'); wake(); } };
+  return { look(x, y) { a.toX = x; a.toY = y; if (a.still > nap) a.still = REST.wait + 1; }, begin() { begun = true; if (!calm) clock = 0; stage.classList.add('live'); wake(); } };
 }

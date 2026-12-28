@@ -89,6 +89,7 @@ export function TimeChart({ rows, series, f = fmt.num, title, x = (r) => niceDay
       <div className="ads-plot" ref={plot} style={{ height: H }}>
         <svg ref={box} viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={id} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
           <title id={id}>{title}</title>
+          <defs><linearGradient id={`${id}s`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity="0.32" /><stop offset="0.45" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity="0.34" /></linearGradient></defs>
           {marks.map((m) => <g key={m}><line className={m === 0 ? 'base' : 'grid'} x1={L} x2={W - R} y1={y(m)} y2={y(m)} /><text className="tick" x={L - 7} y={y(m) + 3.5} textAnchor="end">{short(m)}</text></g>)}
           {rows.map((r, i) => (i % every === 0 ? <text key={i} className="tick" x={cx(i)} y={H - 6} textAnchor="middle">{x(r)}</text> : null))}
           {tip && <line className="cross" x1={cx(at)} x2={cx(at)} y1={T} y2={H - B} />}
@@ -103,7 +104,7 @@ export function TimeChart({ rows, series, f = fmt.num, title, x = (r) => niceDay
               return (
                 <g key={`${i}${s.key}`} className="ads-bar" style={{ fill: s.color, transformOrigin: `0 ${y(0)}px`, opacity: at === null || at === i ? 1 : 0.45 }}>
                   <path d={side} /><path d={side} className="dark" /><path d={lid} /><path d={lid} className="lit" />
-                  <rect x={left} y={top} width={bar} height={end - top} />
+                  <rect x={left} y={top} width={bar} height={end - top} /><rect x={left} y={top} width={bar} height={end - top} style={{ fill: `url(#${id}s)` }} />
                 </g>
               );
             }))

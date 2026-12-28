@@ -68,6 +68,7 @@ export function Layout({ admin, onLogout }) {
   const linked = (to) => visible.find((n) => n.to === to);
   const tabs = TABS.filter(([to]) => linked(to));
   const inTab = (to) => (to === '/' ? loc.pathname === '/' : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  const tabOn = tabs.findIndex(([to]) => inTab(to));
   const waiting = data ? WAITING.filter((w) => linked(w.to)).map((w) => ({ ...w, count: Number(counts[w.key]) || 0 })) : [];
   useEffect(() => {
     if (!open) return undefined;
@@ -125,12 +126,13 @@ export function Layout({ admin, onLogout }) {
           <Fragment key={perAccount ? selected || 'all' : 'shared'}><Outlet /></Fragment>
         </main>
       </div>
-      <nav className="tabbar" aria-label="Main pages">
+      <nav className="tabbar" aria-label="Main pages" style={{ '--tabs': tabs.length + 1, '--tab': tabOn < 0 ? tabs.length : tabOn }}>
         {tabs.map(([to, label]) => {
           const Icon = linked(to).icon;
           return <Link key={to} to={to} className={inTab(to) ? 'active' : ''} aria-current={inTab(to) ? 'page' : undefined}><Icon aria-hidden="true" /><span>{label}</span></Link>;
         })}
-        <button type="button" className={tabs.some(([to]) => inTab(to)) ? '' : 'active'} onClick={() => setOpen(true)} aria-controls="menu" aria-expanded={open}><LayoutGrid aria-hidden="true" /><span>More</span></button>
+        <button type="button" className={tabOn < 0 ? 'active' : ''} onClick={() => setOpen(true)} aria-controls="menu" aria-expanded={open}><LayoutGrid aria-hidden="true" /><span>More</span></button>
+        <i className="tab-pill" aria-hidden="true" />
       </nav>
     </div>
   );

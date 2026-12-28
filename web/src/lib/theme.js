@@ -19,16 +19,25 @@ export const currentTheme = () => stored() || (media?.matches ? 'light' : 'dark'
 export function applyTheme() {
   const theme = currentTheme();
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#000000');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#e6e9ee' : '#0d1014');
   listeners.forEach((fn) => fn(theme));
   return theme;
 }
 
-export function setTheme(theme) {
+/** from: the button that was pressed. The new mode opens as a circle around it, in browsers that can do that. */
+export function setTheme(theme, from) {
   try {
     localStorage.setItem(KEY, theme);
   } catch { /* private mode: still switch for this visit */ }
-  applyTheme();
+  if (!from || !document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    applyTheme();
+    return;
+  }
+  const box = from.getBoundingClientRect();
+  const root = document.documentElement;
+  root.style.setProperty('--from-x', `${box.left + box.width / 2}px`);
+  root.style.setProperty('--from-y', `${box.top + box.height / 2}px`);
+  document.startViewTransition(() => { applyTheme(); });
 }
 
 media?.addEventListener?.('change', () => { if (!stored()) applyTheme(); });

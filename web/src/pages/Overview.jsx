@@ -51,7 +51,7 @@ export default function Overview() {
       {seeAnalytics && <div className="grid two" style={{ marginTop: 14 }}>
         <div className="card">
           <div className="card-head"><h2>Orders per day</h2><span className="muted small">Last {days} days</span></div>
-          {an ? <ColumnChart data={an.daily.map((d) => ({ ...d, label: d.day.slice(5) }))} valueKey="orders" labelKey="label" ariaLabel="Orders per day" /> : <Spinner />}
+          {an ? <ColumnChart data={an.daily.map((d) => ({ ...d, label: d.day.slice(5) }))} valueKey="orders" labelKey="label" ariaLabel="Orders per day" tone="violet" /> : <Spinner />}
         </div>
         <div className="card">
           <div className="card-head"><h2>Customer messages per day</h2><span className="muted small">Last {days} days</span></div>
