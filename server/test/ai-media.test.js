@@ -290,6 +290,34 @@ describe('TEST_D WhatsApp product matching', () => {
     assert.equal(t.mocks.gemini.requests.length, 2);
   });
 
+  test('"sports 44" shows the pairs in size 44 and never asks for a UK size; without one the size goes last', async () => {
+    await t.pool.query(`insert into products (sku, name, brand, category, shoe_type, sizes, price, quantity, is_retail) values
+      ('EU-1', 'New Balance 880', 'New Balance', 'running', 'Running Shoe', '{44}', 9499, 1, true),
+      ('EU-2', 'New Balance 997H', 'New Balance', 'sneakers', 'Lifestyle Sneaker', '{44}', 7999, 1, true),
+      ('UK-1', 'Gripper', 'Adidas', 'sports', 'Cricket gripper', '{UK 8.5}', 7000, 1, true)`);
+    await t.sendWebhook(t.text(CUSTOMER, 'salam'));
+    const search = async (args) => {
+      let res;
+      t.mocks.gemini.script.push(call('search_products', args), (body) => { res = body.contents.at(-1).parts[0].functionResponse.response; return say('Ji.'); });
+      await t.sendWebhook(t.text(CUSTOMER, `${JSON.stringify(args)}`));
+      return res;
+    };
+    const ids = (l) => l.map((x) => x.product_id).sort();
+    for (const args of [{ category: 'sports', size: '44' }, { shoe_type: 'sports', size: 'EUR 44' }, { query: 'sports shoes', size: '44' }]) {
+      assert.deepEqual(ids((await search(args)).results), ['EU-1'], JSON.stringify(args));
+    }
+    assert.deepEqual(ids((await search({ query: 'casual', size: '44' })).results), ['EU-2']);
+    // A type or colour we do not have in 44: other pairs in 44, not pairs in another size.
+    let r = await search({ category: 'formal', color: 'red', size: '44' });
+    assert.deepEqual(ids(r.alternatives), ['EU-1', 'EU-2']);
+    assert.match(r.note, /in the customer's size 44: show them/);
+    assert.doesNotMatch(r.note, /UK/);
+    // Only when no pair at all has the size.
+    r = await search({ category: 'sports', size: 'UK 9' });
+    assert.equal(r.alternatives_ignore, 'size');
+    assert.match(r.note, /ask for their EUR size/);
+  });
+
   test('a product ID from an ad, and wholesale buyers see wholesale prices', async () => {
     await t.sendWebhook(t.text(CUSTOMER, 'salam'));
     await t.pool.query(`update customers set customer_type = 'wholesale'`);

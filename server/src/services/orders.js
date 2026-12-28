@@ -59,7 +59,7 @@ export class OrderError extends HttpError {
 }
 
 function normSize(s) {
-  return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eu|uk|us)/, '');
+  return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/^(eur?|uk|us)/, '');
 }
 
 async function history(c, orderId, from, to, by, note) {

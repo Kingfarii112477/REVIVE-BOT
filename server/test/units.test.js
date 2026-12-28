@@ -11,7 +11,7 @@ import { orderedPhotos, sellingPoints, spotlightCaption } from '../src/services/
 import { toneWav } from './helpers.js';
 import { buildSystemPrompt, lastQuestionOf } from '../src/agent/prompt.js';
 import { DEFAULT_SETTINGS } from '../src/services/settings.js';
-import { sizeSystemHint } from '../src/agent/tools.js';
+import { otherSizeSystem, shoeKinds, sizeSystemHint } from '../src/agent/tools.js';
 import { bundleOffer } from '../src/services/bundles.js';
 
 describe('language detection', () => {
@@ -141,15 +141,21 @@ describe('product spotlight', () => {
 test('a size without UK/EU/US is never called unavailable when our pairs use another system', () => {
   const items = [{ sizes: ['UK 7'] }, { sizes: ['UK7', 'UK 9'] }];
   const hint = sizeSystemHint('41', items);
-  assert.match(hint, /size 41 without saying UK, EU or US/);
   assert.match(hint, /listed in UK sizes \(for example UK 7\)/);
-  assert.match(hint, /Do not say the size is unavailable and never convert/);
-  assert.match(sizeSystemHint('8', [{ sizes: ['EU 42'] }]), /listed in EU sizes/);
+  assert.match(hint, /Never convert sizes yourself and never say that all our shoes are in one size system/);
+  assert.match(sizeSystemHint('8', [{ sizes: ['EU 42'] }]), /listed in EUR sizes \(for example EUR 42\)/);
+  assert.match(sizeSystemHint('UK 9', [{ sizes: ['44'] }]), /listed in EUR sizes \(for example EUR 44\)/, 'most of our pairs only say "44"');
   assert.equal(sizeSystemHint('UK 8', items), null, 'the customer named the system');
   assert.equal(sizeSystemHint('42', [{ sizes: ['EU 41'] }]), null, 'same system: the size is really not there');
   assert.equal(sizeSystemHint('10', items), null, 'a UK-looking size against UK stock');
   assert.equal(sizeSystemHint('41', [{ sizes: ['41', '42'] }]), null, 'stock without a size system');
+  assert.equal(sizeSystemHint('49', items), null, 'no UK 7 to 9 can be a 49');
+  assert.deepEqual(otherSizeSystem('UK 9', [{ sku: 'a', sizes: ['UK 7'] }, { sku: 'b', sizes: ['43'] }, { sku: 'c', sizes: ['38'] }]).items.map((x) => x.sku), ['b']);
+  assert.equal(sizeSystemHint('EUR 44', [{ sizes: ['43'] }]), null);
   assert.equal(sizeSystemHint('large', items), null);
+  assert.ok(shoeKinds('Sports shoes').includes('running'));
+  assert.ok(shoeKinds('casual').includes('lifestyle'));
+  for (const real of ['running', 'Nike sports', 'formal', '', undefined]) assert.equal(shoeKinds(real), null, String(real));
 });
 
 test("bundle discount: the owner's percentage, capped by the minimum profit margin", () => {
