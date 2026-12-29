@@ -44,7 +44,7 @@ import {
   compareVersion, currentVersion, DEFAULT_SETTINGS, getSettings, listSettingsAudit, listVersions, PAYMENT_KEYS, settingPermission, updateSettings, validateSettingsPatch, VOICE_NAMES,
 } from '../services/settings.js';
 import { languageTests, READY_LANGUAGES, speechModels, TEST_SAMPLES, testLanguage, ttsModels } from '../services/voice.js';
-import { shareContent, shareImageUrl } from '../services/share.js';
+import { shareContent, shareImageUrl, shareSeveral } from '../services/share.js';
 import { isUpliftConfigured, UPLIFT_VOICES } from '../services/upliftVoice.js';
 import { LANGUAGES, VOICE_LANGUAGES } from '../lib/language.js';
 import { opusStatus } from '../lib/audio.js';
@@ -133,6 +133,14 @@ adminRouter.get('/products/:id/share', asyncHandler(async (req, res) => {
   const p = await getProduct(id(req.params.id));
   if (!p) throw new HttpError(404, 'Product not found');
   res.json(shareContent(p, config.publicUrl || config.appBaseUrl));
+}));
+adminRouter.get('/inventory/share', asyncHandler(async (req, res) => {
+  const ids = z.string().transform((s) => [...new Set(s.split(','))]).pipe(z.array(z.coerce.number().int().positive()).min(1).max(30, 'Share at most 30 pairs at a time')).parse(req.query.ids);
+  const { items } = await searchProducts({ ids, includeInactive: true, limit: ids.length });
+  const products = ids.map((x) => items.find((p) => Number(p.id) === x)).filter(Boolean);
+  const result = shareSeveral(products, config.publicUrl || config.appBaseUrl);
+  if (!result.groups.length) throw new HttpError(400, 'None of these pairs can be shared: they are sold out or not published');
+  res.json(result);
 }));
 /** One photo through our own address: the browser may not read files from the photo hosts directly. */
 adminRouter.get('/products/:id/images/:imageId/file', asyncHandler(async (req, res) => {

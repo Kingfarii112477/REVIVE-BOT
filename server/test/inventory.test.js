@@ -296,4 +296,43 @@ describe('sharing a product', () => {
     assert.ok(!/Price|Order:/.test(sold.text));
     assert.equal(sold.notes.length, 2);
   });
+
+  test('several pairs at once: one text and the photos in the same order, ten pairs per message', async () => {
+    const make = async (sku, set = {}) => {
+      const v = { price: 6000, quantity: 1, active: true, photos: 3, ...set };
+      const { rows: [p] } = await t.pool.query(`insert into products (sku, name, brand, model, gender, sizes, price, wholesale_price, purchase_price, is_wholesale, quantity, active)
+        values ($1, 'Nike ' || $1, 'Nike', $1, 'men', '{44}', $2, 4321, 1234, true, $3, $4) returning id::int`, [sku, v.price, v.quantity, v.active]);
+      for (let i = 0; i < v.photos; i++) await t.pool.query('insert into product_images (product_id, url, position) values ($1, $2, $3)', [p.id, `https://img.example/${sku}-${i}.jpg`, i]);
+      return p.id;
+    };
+    const share = (ids) => api('GET', `/api/inventory/share?ids=${ids.join(',')}`);
+    const [a, b, c] = [await make('MS-A'), await make('MS-B', { price: 7500 }), await make('MS-C', { photos: 0, price: null })];
+    const { status, data } = await share([b, a, c]);
+    assert.equal(status, 200, JSON.stringify(data));
+    assert.equal(data.groups.length, 1);
+    const [g] = data.groups;
+    assert.match(g.text, /1\) Nike MS-B\n📏 Size: EUR 44 = UK 9\.5 = US 10 = 28 cm\n💰 PKR 7,500 \| 🆔 MS-B\n\n2\) Nike MS-A\n[^\n]+\n💰 PKR 6,000 \| 🆔 MS-A\n\n3\) Nike MS-C\n[^\n]+\n🆔 MS-C\n\n🛒 Order: http\S+\/shop\/$/);
+    assert.ok(!/4,?321|1,?234/.test(JSON.stringify(data)), 'no wholesale or purchase price');
+    assert.deepEqual(g.photos.map((x) => x.product_id), [b, b, b, a, a, a], 'in the order of the text');
+    assert.ok(g.photos.every((x) => x.id && x.url && x.sku));
+    assert.match(data.notes.join(' '), /MS-C/);
+
+    // Sold and hidden pairs are never offered, and the owner sees which ones were left out.
+    const [sold, hidden] = [await make('MS-SOLD', { quantity: 0 }), await make('MS-HID', { active: false })];
+    const some = (await share([sold, a, hidden])).data;
+    assert.ok(!/SOLD|HID/.test(JSON.stringify(some.groups)));
+    assert.match(some.notes.join(' '), /MS-SOLD, MS-HID/);
+    assert.equal((await share([sold])).status, 400);
+
+    // A phone takes at most ten photos at a time.
+    const many = [];
+    for (let i = 0; i < 12; i++) many.push(await make(`MS-${i}`));
+    const { groups } = (await share(many)).data;
+    assert.deepEqual(groups.map((x) => new Set(x.photos.map((y) => y.product_id)).size), [10, 2]);
+    assert.ok(groups.every((x) => x.photos.length <= 10));
+    assert.match(groups[1].text, /11\) Nike MS-10\n/, 'the numbers go on in the second message');
+    assert.equal((await share(Array.from({ length: 31 }, (_, i) => i + 1))).status, 400);
+    assert.equal((await share(['x'])).status, 400);
+    assert.equal((await fetch(`${t.base}/api/inventory/share?ids=${a}`)).status, 401);
+  });
 });
