@@ -26,6 +26,12 @@ In ke liye na code chahiye, na deploy:
 | Team member jorna ya band karna | Team & permissions |
 | Backup download | WhatsApp accounts → Backup |
 
+### Dashboard ko phone par app banana
+
+1. Dashboard ko **Chrome** mein kholein (WhatsApp ya kisi aur app ke andar nahi).
+2. Upar teen nuqte → **Add to Home screen** → **Install**.
+3. Phone par **REVIVE Admin** ka icon aa jayega. Yeh aap ke liye hai; customers ki app `/app/` par hai.
+
 ### Studio photos ka tareeqa
 
 1. Dono joote sath rakhein, kaale kapre par, haath nazar na aaye, poora joota photo mein ho.
