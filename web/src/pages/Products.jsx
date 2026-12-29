@@ -5,7 +5,7 @@ import { useApi } from '../lib/hooks.js';
 import { pkr } from '../lib/format.js';
 import { thumb } from '../lib/media.js';
 import { BLANK_PRODUCT, ProductEditor } from '../components/ProductEditor.jsx';
-import { ShareProduct } from '../components/ShareProduct.jsx';
+import { ShareProducts } from '../components/ShareProduct.jsx';
 import {
   Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, PageHead, SalesBadge, Segmented, Skeleton, StockBadge, Switch, useToast,
 } from '../components/ui.jsx';
@@ -24,6 +24,7 @@ const SORTS = [
   ['name', 'Name: A to Z'], ['name_desc', 'Name: Z to A'], ['brand', 'Brand: A to Z'], ['brand_desc', 'Brand: Z to A'],
 ];
 const PAGE = 50;
+const MAX_SHARE = 30;
 
 export default function Products({ view = 'all' }) {
   const toast = useToast();
@@ -32,7 +33,8 @@ export default function Products({ view = 'all' }) {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(new Set());
   const [editing, setEditing] = useState(null);
-  const [sharing, setSharing] = useState(null);
+  const [sharing, setSharing] = useState(null); // the products of the share window
+  const [picking, setPicking] = useState(false); // choosing pairs to share: a tap selects, and a new search keeps the choice
   const [bulkEdit, setBulkEdit] = useState(false);
   const [bulkDelete, setBulkDelete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,15 +48,22 @@ export default function Products({ view = 'all' }) {
   const { data: stats, reload: reloadStats } = useApi('/inventory/stats');
   const { data: cats } = useApi('/products/categories');
 
-  useEffect(() => { setSelected(new Set()); setPage(0); }, [view]);
+  useEffect(() => { setSelected(new Set()); setPage(0); setPicking(false); }, [view]);
   useEffect(() => {
     const id = params.get('edit');
     if (id) api.get(`/products/${id}`).then(setEditing).catch(() => {});
   }, [params]);
 
-  const upd = (k, v) => { setPage(0); setSelected(new Set()); setF({ ...f, [k]: v }); };
+  const upd = (k, v) => { setPage(0); if (!picking) setSelected(new Set()); setF({ ...f, [k]: v }); };
   const refresh = () => { reload(); reloadStats(); };
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const tap = (p) => (picking ? toggle(Number(p.id)) : setEditing({ ...p }));
+  const shareSelected = () => {
+    if (selected.size > MAX_SHARE) return toast(`Choose at most ${MAX_SHARE} pairs at a time`, 'err');
+    const ids = [...selected];
+    return setSharing(ids.length === 1 ? [data?.items.find((p) => Number(p.id) === ids[0]) || { id: ids[0], sku: 'photo', name: '1 pair' }] : ids.map((x) => ({ id: x })));
+  };
+  const stopPicking = () => { setPicking(false); setSelected(new Set()); };
   const pageIds = (data?.items || []).map((p) => Number(p.id));
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const selectAllMatching = async () => {
@@ -99,13 +108,14 @@ export default function Products({ view = 'all' }) {
   );
 
   const shareButton = (p) => (
-    <button className="btn sm" aria-label={`Share ${p.name}`} onClick={(e) => { e.stopPropagation(); setSharing(p); }}>↗ Share</button>
+    <button className="btn sm" aria-label={`Share ${p.name}`} onClick={(e) => { e.stopPropagation(); setSharing([p]); }}>↗ Share</button>
   );
 
   return (
     <>
       <PageHead title={v.title} sub={v.sub}>
         <button className="btn primary" onClick={newProduct}>+ Add product</button>
+        {view !== 'drafts' && view !== 'archived' && <button className="btn" aria-pressed={picking} onClick={() => (picking ? stopPicking() : setPicking(true))}>{picking ? 'Stop selecting' : '☑ Select & share'}</button>}
         <Link className="btn" to="/ai/analyzer">📸 Add from photos</Link>
         <Link className="btn" to="/studio">🖤 Studio photos</Link>
         <Link className="btn" to="/inventory/import">⬆ Bulk CSV</Link>
@@ -163,7 +173,7 @@ export default function Products({ view = 'all' }) {
               </tr></thead>
               <tbody>
                 {data.items.map((p) => (
-                  <tr key={p.id} className="click" onClick={() => setEditing({ ...p })}>
+                  <tr key={p.id} className={`click ${selected.has(Number(p.id)) ? 'picked' : ''}`} onClick={() => tap(p)}>
                     <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="check" aria-label={`Select ${p.sku}`} checked={selected.has(Number(p.id))} onChange={() => toggle(Number(p.id))} /></td>
                     <td>{p.images[0] ? <img className="thumb" src={thumb(p.images[0].url, 84)} alt="" loading="lazy" /> : <div className="thumb" />}</td>
                     <td><strong>{p.name}</strong>
@@ -186,7 +196,7 @@ export default function Products({ view = 'all' }) {
             </table></div>
             <div className="product-cards">
               {data.items.map((p) => (
-                <div key={p.id} className="p-card" onClick={() => setEditing({ ...p })}>
+                <div key={p.id} className={`p-card ${selected.has(Number(p.id)) ? 'picked' : ''}`} onClick={() => tap(p)}>
                   <input type="checkbox" className="check" aria-label={`Select ${p.sku}`} checked={selected.has(Number(p.id))}
                     onClick={(e) => e.stopPropagation()} onChange={() => toggle(Number(p.id))} />
                   {p.images[0] ? <img src={thumb(p.images[0].url, 128)} alt="" loading="lazy" /> : <div className="ph">👟</div>}
@@ -212,17 +222,20 @@ export default function Products({ view = 'all' }) {
         </div>
       )}
 
-      {sharing && <ShareProduct product={sharing} onClose={() => setSharing(null)} />}
+      {sharing && <ShareProducts products={sharing} onClose={() => setSharing(null)} />}
 
-      {selected.size > 0 && (
+      {(picking || selected.size > 0) && (
         <div className="bulk-bar">
-          <strong>{selected.size} selected</strong>
-          {data && data.total > selected.size && <button className="btn ghost sm" onClick={selectAllMatching}>Select all {data.total}</button>}
+          <strong>{selected.size ? `${selected.size} selected` : 'Tap the pairs you want to share'}</strong>
+          {!picking && data && data.total > selected.size && <button className="btn ghost sm" onClick={selectAllMatching}>Select all {data.total}</button>}
           <span className="grow" />
-          {view === 'archived' ? <button className="btn sm" onClick={restore}>Restore</button>
-            : view === 'drafts' ? null : <button className="btn sm" onClick={() => setBulkEdit(true)}>✎ Edit</button>}
-          <button className="btn sm danger" onClick={() => setBulkDelete(true)}>Delete</button>
-          <button className="btn ghost sm" onClick={() => setSelected(new Set())}>Clear</button>
+          {view !== 'drafts' && view !== 'archived' && <button className="btn sm primary" disabled={!selected.size} onClick={shareSelected}>↗ Share{selected.size ? ` ${selected.size}` : ''}</button>}
+          {!picking && <>
+            {view === 'archived' ? <button className="btn sm" onClick={restore}>Restore</button>
+              : view === 'drafts' ? null : <button className="btn sm" onClick={() => setBulkEdit(true)}>✎ Edit</button>}
+            <button className="btn sm danger" onClick={() => setBulkDelete(true)}>Delete</button>
+          </>}
+          <button className="btn ghost sm" onClick={() => (picking ? stopPicking() : setSelected(new Set()))}>{picking ? 'Cancel' : 'Clear'}</button>
         </div>
       )}
 

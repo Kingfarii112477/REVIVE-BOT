@@ -40,6 +40,10 @@ In ke liye na code chahiye, na deploy:
 4. Jis photo par **Check** likha ho, us ko zaroor dekhein. **Replace** se nayi photo dein.
 5. AI photos ko jodon mein baant kar **draft** banata hai. Draft kabhi khud live nahi hota: size aur price aap likhte hain, phir publish.
 
+### Kai joote ek sath share karna
+
+**Inventory → ☑ Select & share** dabayein, jooton par tap karein (search badalne se chune hue joote nahi hat-te), phir **↗ Share**. Phone ek dafa mein 10 tasveerein leta hai, is liye 10 se zyada joote do ya teen messages mein jate hain. Ek dafa mein zyada se zyada 30 joote. Bike hue joote khud nikal jate hain.
+
 ### Social autopilot (Facebook aur Instagram)
 
 1. **Social autopilot → Settings → Connect Facebook and Instagram** dabayein aur sab ijazatein dein. Agar "Invalid Scopes" aaye to pehle Meta app mein ijazatein add karni hongi ([tafseel](SOCIAL_AUTOPILOT.md#setting-it-up)).

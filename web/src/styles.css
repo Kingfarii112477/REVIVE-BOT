@@ -324,6 +324,7 @@ tbody tr:last-child td { border-bottom: 0; }
 
 .product-cards { display: none; }
 .p-card { display: grid; grid-template-columns: auto 64px 1fr auto; gap: 12px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
+.p-card.picked, tr.picked td { background: rgb(var(--tint) / 0.12); }
 .share-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; }
 .share-photos button { padding: 0; border: 2px solid var(--blue); border-radius: 10px; overflow: hidden; aspect-ratio: 1; background: var(--panel-2); cursor: pointer; }
 .share-photos button.off { border-color: var(--line-2); opacity: 0.35; }

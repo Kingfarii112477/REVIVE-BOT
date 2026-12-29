@@ -1,5 +1,5 @@
 /**
- * Sharing one product from the dashboard to WhatsApp, Instagram, Facebook or any other app: the text and the photos.
+ * Sharing products from the dashboard to WhatsApp, Instagram, Facebook or any other app: the text and the photos.
  * Only what customers may see: never the wholesale or purchase price.
  */
 import { formatPKRCode } from '../lib/format.js';
@@ -39,6 +39,37 @@ export function shareContent(p, origin) {
     !photos.length && 'This product has no photos.',
   ].filter(Boolean);
   return { text, notes, photos: photos.map((i) => ({ id: Number(i.id), url: i.url })) };
+}
+
+const PER_MESSAGE = 10; // a phone's share menu takes at most ten files at a time
+
+/** Several pairs: { groups: [{ text, photos }], notes }, one group per message. Only pairs a customer can buy now. */
+export function shareSeveral(products, origin) {
+  const [good, out] = [[], []];
+  for (const p of products) (p.active && !p.is_draft && p.quantity > 0 ? good : out).push(p);
+  const groups = [];
+  const bare = [];
+  for (let start = 0; start < good.length; start += PER_MESSAGE) {
+    const group = good.slice(start, start + PER_MESSAGE);
+    const each = Math.floor(MAX_PHOTOS / group.length);
+    const photos = [];
+    const lines = group.map((p, i) => {
+      const seen = publicProduct(p);
+      const own = orderedPhotos(p.images, each).photos;
+      if (!own.length) bare.push(p.sku);
+      photos.push(...own.map((x) => ({ id: Number(x.id), product_id: Number(p.id), sku: p.sku, url: x.url })));
+      const price = p.is_retail && seen.price != null ? `💰 ${formatPKRCode(seen.price)} | ` : '';
+      return [`${start + i + 1}) ${seen.name}`, sizeLine(p), `${price}🆔 ${seen.sku}`].filter(Boolean).join('\n');
+    });
+    const inShop = group.some((p) => p.is_retail);
+    groups.push({ text: ['👟 REVIVE PK', ...lines, inShop && `🛒 Order: ${origin}/shop/`].filter(Boolean).join('\n\n'), photos });
+  }
+  const priceless = good.filter((p) => !p.is_retail || p.price == null).map((p) => p.sku);
+  return { groups, notes: [
+    out.length && `Left out, because sold out or not published: ${out.map((p) => p.sku).join(', ')}`,
+    bare.length && `No photo: ${bare.join(', ')}`,
+    priceless.length && `No retail price, so the text has none: ${priceless.join(', ')}`,
+  ].filter(Boolean) };
 }
 
 /** Cloudinary and Google Drive photos in a size that every app accepts; other addresses as they are. */
