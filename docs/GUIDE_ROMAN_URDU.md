@@ -17,7 +17,7 @@ In ke liye na code chahiye, na deploy:
 | Kaam | Dashboard ka page |
 |---|---|
 | Product, size, price, stock, photo, video | Inventory |
-| Mobile ki photos se black studio photos, aur un se draft products | Studio photos |
+| Mobile ki photos se spotlight wali studio photos, aur un se draft products | Studio photos |
 | Dukaan ki photo, video, sections | Online shop |
 | AI ko nayi hidayat dena | AI settings |
 | Welcome message, follow-ups | Automation |

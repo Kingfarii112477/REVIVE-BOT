@@ -202,7 +202,7 @@ export default function Studio() {
 
   return (
     <>
-      <PageHead title="Studio photos" sub="Your phone photos on a black studio background. The shoe itself is never changed: marks, creases and colour stay as they are.">
+      <PageHead title="Studio photos" sub="Your phone photos in a dark studio, under a spotlight. The shoe itself is never changed: marks, creases and colour stay as they are.">
         {done.length > 0 && <button className="btn primary" disabled={working} onClick={download}><Download size={16} /> Download {done.length} photo{done.length > 1 ? 's' : ''}</button>}
         {photos.length > 0 && <button className="btn" disabled={busy} onClick={clear}>Start again</button>}
       </PageHead>

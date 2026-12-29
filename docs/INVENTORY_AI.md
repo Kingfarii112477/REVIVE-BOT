@@ -62,7 +62,7 @@ Common header names (`Product Name`, `Price`, `Qty`, `Images` …) are recognise
 
 ## Studio photos
 
-Dashboard → **Studio photos** (`web/src/pages/Studio.jsx`): up to 100 phone photos become 1536 × 2048 pictures on a black studio background.
+Dashboard → **Studio photos** (`web/src/pages/Studio.jsx`): up to 100 phone photos become 1536 × 2048 pictures in a dark studio: one spotlight on the shoes, which stand on a floor and throw a shadow made from their own outline.
 
 - **The shoe is never redrawn.** A cut-out model finds the shoe; its pixels are only resized and placed on a drawn background with a shadow. No picture-making AI is used.
 - **In the browser.** The model (`netlify/public/cutout/`, 47 MB, IS-Net, Apache 2.0) is loaded once and kept in the browser. The photos are not uploaded for this step, and it costs nothing. The page must stay open.
