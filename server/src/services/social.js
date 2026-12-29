@@ -21,6 +21,8 @@ import { addProductImage, addProductVideo, createProduct } from './products.js';
 import { getSettings } from './settings.js';
 
 export const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_read_user_content', 'instagram_basic', 'business_management'];
+/** The autopilot also posts and answers comments. Asked for only when the owner connects for that. */
+export const POSTING_SCOPES = [...SCOPES, 'pages_manage_posts', 'pages_manage_engagement', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights'];
 export const BACKFILL_DAYS = 30;
 const MAX_ATTEMPTS = 4;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -31,34 +33,40 @@ export function isSocialConfigured() {
   return Boolean(config.meta.appId && config.whatsapp.appSecret && config.jwtSecret);
 }
 
-async function graphGet(path, params = {}, token = null) {
+/** One call to the Graph API. A failure carries Meta's own error code in `details`. */
+export async function graphCall(method, path, params = {}, token = null, { timeoutMs = 20000 } = {}) {
   const url = new URL(/^https?:/.test(path) ? path : graphUrl(path));
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+  const send = method === 'GET' ? url.searchParams : new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) send.set(k, String(v));
   if (token) {
-    url.searchParams.set('access_token', token);
+    send.set('access_token', token);
     // Proves the call comes from our app server (needed when "Require app secret" is on).
-    url.searchParams.set('appsecret_proof', crypto.createHmac('sha256', config.whatsapp.appSecret).update(token).digest('hex'));
+    send.set('appsecret_proof', crypto.createHmac('sha256', config.whatsapp.appSecret).update(token).digest('hex'));
   }
-  const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  const res = await fetch(url, { method, ...(method !== 'GET' && { body: send }), signal: AbortSignal.timeout(timeoutMs) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) throw new ExternalApiError('Meta', res.status, data?.error?.message || res.statusText);
+  if (!res.ok || data.error) {
+    const e = data?.error;
+    throw new ExternalApiError('Meta', res.status, e?.error_user_msg || e?.message || res.statusText, { code: e?.code, subcode: e?.error_subcode, transient: e?.is_transient });
+  }
   return data;
 }
+const graphGet = (path, params, token) => graphCall('GET', path, params, token);
 
 export function redirectUri(baseUrl) {
   return `${config.publicUrl || baseUrl}/api/social/callback`;
 }
 
-/** The Facebook Login link (state is signed and tied to the signed-in owner; valid 15 minutes). */
-export function connectUrl(admin, baseUrl) {
+/** The Facebook Login link (state is signed and tied to the signed-in owner; valid 15 minutes). posting: also for the autopilot. */
+export function connectUrl(admin, baseUrl, { posting = false } = {}) {
   if (!isSocialConfigured()) throw new HttpError(400, 'META_APP_ID is not set. Add it in Netlify → Environment variables.');
-  const state = jwt.sign({ sub: String(admin.id), purpose: 'social-connect' }, config.jwtSecret, { expiresIn: '15m', issuer: 'revive-pk' });
+  const state = jwt.sign({ sub: String(admin.id), purpose: 'social-connect', posting }, config.jwtSecret, { expiresIn: '15m', issuer: 'revive-pk' });
   const url = new URL(`${config.meta.dialogBase}/${config.whatsapp.apiVersion}/dialog/oauth`);
   url.searchParams.set('client_id', config.meta.appId);
   url.searchParams.set('redirect_uri', redirectUri(baseUrl));
   url.searchParams.set('state', state);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', SCOPES.join(','));
+  url.searchParams.set('scope', (posting ? POSTING_SCOPES : SCOPES).join(','));
   return url.toString();
 }
 
@@ -83,8 +91,13 @@ export async function completeConnect({ admin, code, state, baseUrl }) {
   const list = (pages.data || []).filter((p) => p.access_token);
   if (!list.length) throw new HttpError(400, 'No Facebook Page was shared. Connect again and allow access to your Page.');
 
+  // The owner can untick a permission in the Facebook window, so what was really granted is asked. null = could not be read.
+  const scopes = await graphGet('me/permissions', {}, long.access_token)
+    .then((r) => (r.data || []).filter((x) => x.status === 'granted').map((x) => x.permission)).catch(() => null);
+
   const since = new Date(Date.now() - BACKFILL_DAYS * 86400000);
-  const enabled = list.length === 1; // with several Pages the owner chooses which ones to import
+  // With several Pages the owner chooses which ones to import. Connecting for the autopilot starts no import.
+  const enabled = list.length === 1 && !payload.posting;
   const connected = [];
   for (const p of list) {
     const token = seal(p.access_token);
@@ -95,12 +108,12 @@ export async function completeConnect({ admin, code, state, baseUrl }) {
     }
     for (const [platform, id, name, username] of rows) {
       await query(
-        `insert into social_accounts (platform, external_id, name, username, page_id, token_encrypted, enabled, import_since, connected_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `insert into social_accounts (platform, external_id, name, username, page_id, token_encrypted, enabled, import_since, connected_by, scopes)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          on conflict (platform, external_id) do update set name = excluded.name, username = excluded.username,
-           page_id = excluded.page_id, token_encrypted = excluded.token_encrypted, connected_by = excluded.connected_by,
+           page_id = excluded.page_id, token_encrypted = excluded.token_encrypted, connected_by = excluded.connected_by, scopes = excluded.scopes,
            connected_at = now(), last_error = null`,
-        [platform, id, name, username, p.id, token, enabled, since, admin.id],
+        [platform, id, name, username, p.id, token, enabled, since, admin.id, scopes],
       );
       connected.push({ platform, name: username ? `@${username}` : name });
     }
@@ -277,6 +290,10 @@ async function finish(postId, status, set = {}) {
 /** Turn one stored post into a draft product (or mark it merged/skipped). */
 export async function processPost(post) {
   await query('update social_posts set attempts = attempts + 1 where id = $1', [post.id]);
+  // Posts of our own autopilot are about pairs that are already in the inventory.
+  if (post.caption && await one(`select 1 from autopilot_posts where final->$1->>'caption' = $2 limit 1`, [post.platform, post.caption.trim()])) {
+    return finish(post.id, 'skipped', { error: 'Posted by the autopilot' });
+  }
   const cross = await findCrossPost(post);
   if (cross) return finish(post.id, 'merged', { productId: cross.product_id });
 

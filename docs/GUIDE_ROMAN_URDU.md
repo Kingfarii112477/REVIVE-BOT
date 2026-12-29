@@ -40,6 +40,15 @@ In ke liye na code chahiye, na deploy:
 4. Jis photo par **Check** likha ho, us ko zaroor dekhein. **Replace** se nayi photo dein.
 5. AI photos ko jodon mein baant kar **draft** banata hai. Draft kabhi khud live nahi hota: size aur price aap likhte hain, phir publish.
 
+### Social autopilot (Facebook aur Instagram)
+
+1. **Social autopilot → Settings → Connect Facebook and Instagram** dabayein aur sab ijazatein dein. Agar "Invalid Scopes" aaye to pehle Meta app mein ijazatein add karni hongi ([tafseel](SOCIAL_AUTOPILOT.md#setting-it-up)).
+2. **AI studio** tab mein ek post khud bana kar dekh lein ke sahi lagti hai.
+3. **Post automatically** on karein. Ab roz 11, 5 aur 8 baje post khud jayegi. Subah 9 baje **Calendar** mein dekh, badal ya cancel kar sakte hain.
+4. **Answer automatically** on karein to price, size aur stock ke comments ka jawab khud jayega. Shikayat, wapsi aur "original hai?" wale comments aap ke liye rukte hain.
+
+Band karna ho to wohi switch off kar dein.
+
 ## 2. Code badalna
 
 **Chhoti tabdeeli (jaise koi lafz):**

@@ -8,6 +8,7 @@ import { dropStaleConnections } from '../../server/src/db/pool.js';
 import { runScheduledJobs } from '../../server/src/jobs/scheduler.js';
 import { logger } from '../../server/src/lib/logger.js';
 import { runAdsSync } from '../../server/src/services/ads/sync.js';
+import { runAutopilot } from '../../server/src/services/autopilot/index.js';
 import { runCampaigns } from '../../server/src/services/campaigns.js';
 import { scheduleAgent, whenIdle } from '../../server/src/webhook/processor.js';
 import { processDelivery } from '../../server/src/webhook/router.js';
@@ -22,6 +23,7 @@ const JOBS = {
   // ENABLE_SCHEDULER=false keeps follow-ups quiet, e.g. while another installation still uses the same database.
   scheduled: async () => settings.enableScheduler && logger.info('jobs', await runScheduledJobs()),
   ads: runAdsSync,
+  autopilot: () => runAutopilot({ budgetMs: 10 * 60 * 1000 }),
   backup: storeBackup,
 };
 

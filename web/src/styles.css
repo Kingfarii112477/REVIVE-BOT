@@ -786,3 +786,41 @@ button.ads-bar-row { cursor: pointer; } button.ads-bar-row:hover { background: v
 .studio-compare figure { margin: 0; }
 .studio-compare img { width: 100%; border-radius: 12px; }
 .studio-compare figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); }
+
+/* ---------- social autopilot ---------- */
+.ap-switch { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ap-switch .grow { flex: 1 1 260px; }
+.ap-switch h3, .ap-switch p { margin: 0; }
+.ap-list, .ap-comments { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-items: start; }
+.ap-post { display: flex; gap: 14px; }
+.ap-photo { width: 84px; height: 105px; border-radius: 12px; object-fit: cover; background: var(--panel-2); flex: none; }
+.ap-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ap-hook, .ap-said { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ap-target { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; overflow-wrap: anywhere; }
+.ap-target .row { gap: 4px; } .ap-target svg, .ap-bad svg { width: 14px; height: 14px; vertical-align: -2px; }
+.ap-target a { padding: 6px 0; text-decoration: underline; text-underline-offset: 2px; }
+.ap-bad { color: var(--t-bad-2); }
+.ap-gap { margin-top: 12px; }
+.ap-report { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 8px 14px; margin: 0 0 12px; }
+.ap-report dt { color: var(--muted); } .ap-report dd { margin: 0; overflow-wrap: anywhere; } .ap-report a { text-decoration: underline; }
+.ap-pair { display: contents; }
+.ap-day h3 { margin: 10px 0 8px; } .ap-day p { margin: 0; }
+.ap-today { color: var(--t-info); }
+.ap-studio { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
+.ap-pick { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+.ap-pick button, .ap-video { background: var(--panel-2); border: 2px solid transparent; border-radius: 12px; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.ap-pick button { display: flex; gap: 10px; align-items: center; padding: 6px; min-width: 0; }
+.ap-pick button > span:last-child { display: flex; flex-direction: column; min-width: 0; } .ap-pick strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-pick img, .ap-none { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; flex: none; background: var(--line); }
+.ap-pick .on, .ap-video.on { border-color: var(--blue); }
+.ap-videos { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.ap-video { padding: 4px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; min-width: 0; }
+.ap-video img, .ap-video video { width: 100%; aspect-ratio: 9 / 14; object-fit: cover; border-radius: 8px; background: var(--line); }
+.ap-video span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-strip { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; } .ap-strip img { height: 260px; aspect-ratio: 4 / 5; border-radius: 12px; flex: none; scroll-snap-align: start; background: var(--panel-2); }
+.ap-movie { max-height: 360px; max-width: 100%; border-radius: 12px; background: #000; }
+.ap-caption { margin: 0; padding: 12px; border-radius: 12px; background: var(--panel-2); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ap-reply { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); display: flex; flex-direction: column; gap: 4px; }
+.ap-account { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; } .ap-wide { flex-basis: 100%; overflow-wrap: anywhere; }
+.ap-slot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .ap-slot .select { width: auto; flex: 0 1 200px; }
+@media (max-width: 860px) { .ap-studio { grid-template-columns: minmax(0, 1fr); } }

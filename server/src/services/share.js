@@ -10,7 +10,7 @@ import { orderedPhotos } from './spotlight.js';
 
 const MAX_PHOTOS = 10;
 
-function sizeLine(p) {
+export function sizeLine(p) {
   if (!p.sizes?.length) return null;
   const same = p.sizes.length === 1 && sizeEquivalents(p.sizes[0], p.gender, sizeText(p));
   return `📏 Size: ${same ? same.replace(/ \(.*\)$/, '') : p.sizes.join(', ')}`;

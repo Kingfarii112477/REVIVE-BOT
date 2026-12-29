@@ -1,4 +1,5 @@
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { many, one, query } from '../db/pool.js';
@@ -42,12 +43,13 @@ socialRouter.get('/status', asyncHandler(async (req, res) => {
 }));
 
 socialRouter.post('/connect', asyncHandler(async (req, res) => {
-  res.json({ url: connectUrl(req.admin, baseUrl(req)) });
+  const { posting } = z.object({ posting: z.boolean().default(false) }).parse(req.body || {});
+  res.json({ url: connectUrl(req.admin, baseUrl(req), { posting }) });
 }));
 
 // Facebook Login sends the browser back here (a top-level GET, so the session cookie comes along).
 socialRouter.get('/callback', asyncHandler(async (req, res) => {
-  const back = (params) => res.redirect(`/social?${new URLSearchParams(params)}`);
+  const back = (params) => res.redirect(`/${jwt.decode(String(req.query.state || ''))?.posting ? 'autopilot' : 'social'}?${new URLSearchParams(params)}`);
   if (req.query.error) return back({ error: String(req.query.error_description || req.query.error).slice(0, 200) });
   try {
     const connected = await completeConnect({ admin: req.admin, code: req.query.code, state: req.query.state, baseUrl: baseUrl(req) });

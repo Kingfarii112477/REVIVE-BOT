@@ -10,6 +10,7 @@ import { resumeIdlePhoneHandovers } from '../services/handover.js';
 import { cancelAbandonedOrders } from '../services/orders.js';
 import { purgeOldProofs } from '../services/payments.js';
 import { getSettings } from '../services/settings.js';
+import { runAutopilot } from '../services/autopilot/index.js';
 import { runSocialImport } from '../services/social.js';
 import { checkAllAccounts } from '../services/accountHealth.js';
 import { runCampaigns } from '../services/campaigns.js';
@@ -52,6 +53,8 @@ export async function runScheduledJobs() {
     await query(`delete from rate_limits where reset_at < now() - interval '1 day'`);
     // New Facebook / Instagram posts become draft products (a few per run, so the AI limit is respected).
     const social = await runSocialImport().catch((err) => logger.error('social.import', err).then(() => ({ error: err.message })));
+    // On Netlify the autopilot has its own job (netlify/functions/cron.mjs).
+    if (!config.serverless) await step('autopilot', () => runAutopilot({ budgetMs: 5 * 60_000 }));
     // Meta ads: only when a login is connected. Its own job, so a long first download does not hold up the others.
     const ads = (await one('select 1 from meta_connections limit 1')) ? await step('ads.sync', () => inBackground('ads', {}, () => runAdsSync())) : null;
     return { missed, recovered, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social, ...(ads && { ads }) };

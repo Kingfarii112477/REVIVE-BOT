@@ -78,6 +78,7 @@ export const config = {
     apiSecret: env.CLOUDINARY_API_SECRET || '',
     folder: env.CLOUDINARY_FOLDER || 'revive-pk/products',
     apiBase: (env.CLOUDINARY_API_BASE || 'https://api.cloudinary.com/v1_1').replace(/\/$/, ''),
+    deliveryBase: (env.CLOUDINARY_DELIVERY_BASE || 'https://res.cloudinary.com').replace(/\/$/, ''),
   },
 
   // Supabase project keys. The backend talks to Supabase Postgres directly via

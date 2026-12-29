@@ -20,6 +20,7 @@ import { legalRouter } from './routes/legal.js';
 import { accountsRouter, campaignsRouter } from './routes/accounts.js';
 import { shopRouter } from './routes/shop.js';
 import { shopAdminRouter } from './routes/shopAdmin.js';
+import { autopilotRouter } from './routes/autopilot.js';
 import { socialRouter } from './routes/social.js';
 import { audit } from './services/audit.js';
 import { createBackup } from './services/backup.js';
@@ -102,6 +103,8 @@ export function createApp({ webDist = defaultWebDist } = {}) {
   app.use(['/api/ads/ask', '/api/ads/ideas', '/api/ads/reports'], aiLimiter);
   app.use('/api/ads', adsRouter);
   app.use('/api/social', socialRouter);
+  app.use('/api/autopilot/write', aiLimiter);
+  app.use('/api/autopilot', autopilotRouter);
   app.use('/api/accounts', accountsRouter);
   app.use('/api/campaigns', campaignsRouter);
   app.use('/api', adminRouter);
