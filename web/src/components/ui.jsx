@@ -1,4 +1,5 @@
-import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useState } from 'react';
+import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { Bot, CalendarDays, Moon, Sun, UserRound } from 'lucide-react';
 import { useCounting } from '../lib/motion.js';
@@ -46,14 +47,17 @@ export const ModeBadge = ({ mode }) => (mode === 'human' ? <Badge tone="magenta"
 const STOCK = { in_stock: ['good', 'In stock'], low_stock: ['warn', 'Low stock'], out_of_stock: ['bad', 'Out of stock'] };
 export const StockBadge = ({ status }) => <Badge tone={STOCK[status]?.[0]}>{STOCK[status]?.[1] || status}</Badge>;
 
+/** Drawn on the page itself, not where it is written: inside another dialog it would open off-screen. */
 export function Modal({ title, onClose, children, footer, wide }) {
+  const box = useRef(null);
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    // Of two dialogs, Escape closes the one on top.
+    const onKey = (e) => e.key === 'Escape' && [...document.querySelectorAll('.overlay')].at(-1) === box.current && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  return createPortal(
+    <div ref={box} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
@@ -62,7 +66,8 @@ export function Modal({ title, onClose, children, footer, wide }) {
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1,18 +1,24 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { api, qs } from '../lib/api.js';
 import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { useCan } from '../lib/admin.js';
 import { dateTime, ORDER_GROUPS, phone, pkr, STATUS_LABELS } from '../lib/format.js';
 import {
-  AdvanceStatus, Badge, Empty, ErrorBox, Field, Modal, OrderStatus, PageHead, PaymentStatus, Spinner, Switch, useToast,
+  AdvanceStatus, Badge, ConfirmDialog, Empty, ErrorBox, Field, Modal, OrderStatus, PageHead, PaymentStatus, Spinner, Switch, useToast,
 } from '../components/ui.jsx';
+import { NewOrder } from '../components/NewOrder.jsx';
+import { OrderSummary } from '../components/OrderSummary.jsx';
 
 export default function Orders() {
   const [f, setF] = useState({ group: 'open', q: '' });
   const { withAccount } = useAccounts();
   const canPay = useCan('approve_payments');
+  const canOrders = useCan('orders');
+  const [params, setParams] = useSearchParams();
+  const writing = canOrders && params.has('new'); // ?new, or ?new=<customer id> from a chat
   const { data, error, reload } = useApi(withAccount(`/orders${qs(f)}`), { interval: 15000, deps: [f.group, f.q] });
   const { data: counts, reload: reloadCounts } = useApi(withAccount('/orders/counts'), { interval: 15000 });
   const { data: queue } = useApi(canPay ? withAccount('/orders/payment-queue') : null, { interval: 15000 });
@@ -20,7 +26,9 @@ export default function Orders() {
   return (
     <>
       <PageHead title="Orders"
-        sub="Every order: details → PKR advance delivery charge → team verifies the payment → summary → customer taps CONFIRM → dispatch. Stock is reserved only when the customer confirms." />
+        sub="Every order: details → PKR advance delivery charge → team verifies the payment → summary → customer taps CONFIRM → dispatch. Stock is reserved only when the customer confirms.">
+        {canOrders && <button className="btn primary" onClick={() => setParams({ new: '' })}><Plus aria-hidden="true" />New order</button>}
+      </PageHead>
       {canPay && queue?.length > 0 && (
         <div className="alert warn" style={{ marginBottom: 12 }}>
           <strong>{queue.length} payment{queue.length > 1 ? 's' : ''} waiting for verification</strong> — check each transaction in the Easypaisa account, then verify or reject it.{' '}
@@ -82,6 +90,10 @@ export default function Orders() {
           </>
         )}
       </div>
+      {writing && (
+        <NewOrder customerId={params.get('new')} onClose={() => setParams({}, { replace: true })}
+          onSaved={(o) => { setParams({}, { replace: true }); setOpen(o.id); reload(); reloadCounts(); }} />
+      )}
       {open && <OrderModal id={open} onClose={() => { setOpen(null); reload(); reloadCounts(); }} />}
     </>
   );
@@ -99,12 +111,20 @@ const STEPS = [
   ['Delivered', (o) => o.delivered_at],
 ];
 
+/** The team may have settled terms and payment on the phone: steps it passed over are not shown as open. */
+function stepsOf(o) {
+  if (o.created_by !== 'admin') return STEPS;
+  const reached = STEPS.findLastIndex(([, at]) => at(o));
+  return [['Order written', () => o.created_at], ...STEPS.slice(1).filter(([, at], i) => at(o) || i + 1 > reached)];
+}
+
 function Steps({ o }) {
   if (o.payment_method !== 'cod_advance') return null;
-  const firstOpen = STEPS.findIndex(([, at]) => !at(o));
+  const steps = stepsOf(o);
+  const firstOpen = steps.findIndex(([, at]) => !at(o));
   return (
     <ol className="steps" aria-label="Order progress">
-      {STEPS.map(([label, at], i) => {
+      {steps.map(([label, at], i) => {
         const t = at(o);
         const state = t ? 'done' : i === firstOpen && !['cancelled', 'returned'].includes(o.status) ? 'now' : '';
         return (
@@ -123,6 +143,7 @@ function OrderModal({ id, onClose }) {
   const { data: o, error, reload } = useApi(`/orders/${id}`);
   const canOrders = useCan('orders');
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(null);
   if (error) return <Modal title="Order" onClose={onClose}><ErrorBox error={error} /></Modal>;
   if (!o) return <Modal title="Order" onClose={onClose}><Spinner /></Modal>;
 
@@ -139,11 +160,13 @@ function OrderModal({ id, onClose }) {
       setBusy(false);
     }
   };
-  const resendSummary = () => run(async () => {
-    const r = await api.post(`/orders/${id}/summary`);
-    toast(r.sent ? `Summary v${r.version} sent to the customer` : 'Outside the 24-hour window: the summary goes out when the customer writes next');
+  const confirm = () => run(async () => {
+    await api.post(`/orders/${id}/confirm`, { note: agreed });
+    setAgreed(null);
+    toast('Order confirmed. The pairs are out of stock now.');
   });
-  const canResend = canOrders && ['payment_verified', 'summary_sent', 'awaiting_approval'].includes(o.status);
+  const byTeam = o.created_by === 'admin';
+  const canConfirm = canOrders && byTeam && ['payment_verified', 'summary_sent', 'awaiting_approval'].includes(o.status);
 
   return (
     <Modal wide title={`Order ${o.order_number}`} onClose={onClose}>
@@ -152,10 +175,12 @@ function OrderModal({ id, onClose }) {
         <OrderStatus status={o.status} />
         {o.payment ? <AdvanceStatus status={o.payment.status} /> : <PaymentStatus status={o.payment_status} />}
         {o.payment_status === 'refunded' && <Badge tone="bad">Refunded</Badge>}
-        <span className="faint small">Created by {o.created_by} · {dateTime(o.created_at)}</span>
+        <span className="faint small">Created by {byTeam ? 'the team' : o.created_by} · {dateTime(o.created_at)}</span>
         {o.conversation_id && <Link className="btn sm" to={`/conversations/${o.conversation_id}`}>Open chat</Link>}
       </div>
       <Steps o={o} />
+
+      <OrderSummary order={o} onChange={reload} />
 
       <div className="grid two" style={{ marginTop: 12 }}>
         <Delivery o={o} busy={busy} run={run} />
@@ -164,16 +189,15 @@ function OrderModal({ id, onClose }) {
 
       {o.payment_method === 'cod_advance' && <PaymentPanel o={o} busy={busy} run={run} />}
 
-      {(o.summary_version > 0 || o.summary_due || canResend) && (
+      {(o.summary_version > 0 || o.approved_at || canConfirm) && (
         <div className="card" style={{ marginTop: 12, background: 'var(--panel-2)' }}>
-          <div className="spread"><h3>Order summary &amp; customer approval</h3>
-            {canResend && <button className="btn sm" disabled={busy} onClick={resendSummary}>{o.summary_version ? 'Send a fresh summary' : 'Send summary'}</button>}
+          <div className="spread wrap"><h3>Customer approval</h3>
+            {canConfirm && <button className="btn sm" disabled={busy} onClick={() => setAgreed('Agreed on the phone')}>Customer agreed on the phone…</button>}
           </div>
           <dl className="kv" style={{ marginTop: 8 }}>
             <dt>Summary</dt><dd>{o.summary_version ? `version ${o.summary_version}, sent ${dateTime(o.summary_sent_at)}` : 'not sent'}</dd>
-            {o.summary_due && <><dt>Queued</dt><dd>Outside the 24-hour window — sent automatically when the customer writes next.</dd></>}
             {o.changes_requested_at && <><dt>Changes requested</dt><dd>{dateTime(o.changes_requested_at)}</dd></>}
-            <dt>Approval</dt><dd>{o.approved_at ? `${dateTime(o.approved_at)} · ${o.approval_channel === 'button' ? 'CONFIRM ORDER button' : o.approval_channel === 'text' ? 'typed confirmation' : o.approval_channel}` : 'waiting for the customer'}</dd>
+            <dt>Approval</dt><dd>{o.approved_at ? `${dateTime(o.approved_at)} · ${o.approval_channel === 'button' ? 'CONFIRM ORDER button' : o.approval_channel === 'text' ? 'typed confirmation' : o.approval_channel === 'admin' ? 'written down by the team' : o.approval_channel}` : 'waiting for the customer'}</dd>
             <dt>Stock</dt><dd>{o.stock_deducted ? 'Reserved (deducted)' : 'Not reserved yet — reserved when the customer confirms'}</dd>
           </dl>
         </div>
@@ -182,6 +206,12 @@ function OrderModal({ id, onClose }) {
       <StatusPanel o={o} busy={busy} run={run} />
 
       <History o={o} />
+      {agreed !== null && (
+        <ConfirmDialog title={`Confirm order ${o.order_number}?`} confirmLabel="Confirm order" busy={busy || agreed.trim().length < 3} onCancel={() => setAgreed(null)} onConfirm={confirm}>
+          <p>Only when the customer really said yes. The pairs are taken out of stock and the order is ready to dispatch. The customer gets no message until you press “Notify customer”.</p>
+          <Field label="How did the customer agree?"><input className="input" value={agreed} maxLength={300} onChange={(e) => setAgreed(e.target.value)} /></Field>
+        </ConfirmDialog>
+      )}
     </Modal>
   );
 }
@@ -287,9 +317,11 @@ function PaymentPanel({ o, busy, run }) {
   const [form, setForm] = useState(null);
   const [reject, setReject] = useState(null);
   const [zoom, setZoom] = useState(null);
-  const canVerify = canPay && p && ['submitted', 'awaiting_proof', 'rejected'].includes(p.status) && o.payment_details_sent_at
+  const byTeam = o.created_by === 'admin'; // the customer may have paid after a phone call, without the bot asking for it
+  const expected = Number(p?.expected_amount ?? o.advance_amount);
+  const canVerify = canPay && p?.status !== 'verified' && (byTeam || (p && o.payment_details_sent_at))
     && ['payment_pending', 'payment_verification'].includes(o.status);
-  const startVerify = () => setForm({ transaction_ref: p.transaction_ref || '', amount: String(Number(p.expected_amount)), note: '', checked: false });
+  const startVerify = () => setForm({ transaction_ref: p?.transaction_ref || '', amount: String(expected), note: '', checked: false });
   const verify = () => run(async () => {
     const r = await api.post(`/orders/${o.id}/payment/verify`, { transaction_ref: form.transaction_ref, amount: Number(form.amount), note: form.note || undefined });
     setForm(null);
@@ -305,13 +337,13 @@ function PaymentPanel({ o, busy, run }) {
     await api.post(`/orders/${o.id}/payment`, { payment_status: 'refunded' });
     toast('Marked as refunded');
   });
-  const short = form && Number(form.amount) < Number(p.expected_amount);
+  const short = form && Number(form.amount) < expected;
 
   return (
     <div className="card" style={{ marginTop: 12, background: 'var(--panel-2)' }}>
       <div className="spread"><h3>Advance payment</h3>{p && <AdvanceStatus status={p.status} />}</div>
       {!p ? (
-        <p className="faint small">Not requested yet. The bot sends the payment account only after the customer agrees to the advance + cash-on-delivery terms.</p>
+        <p className="faint small">Not requested yet: {pkr(expected)}. The bot sends the payment account only after the customer agrees to the advance + cash-on-delivery terms.{byTeam ? ' If the customer has paid already, verify it here with the transaction ID.' : ''}</p>
       ) : (
         <>
           <dl className="kv" style={{ marginTop: 8 }}>
@@ -355,13 +387,16 @@ function PaymentPanel({ o, busy, run }) {
             </>
           )}
 
-          {canVerify && !form && !reject && (
+        </>
+      )}
+
+          {canVerify && !form && reject === null && (
             <div className="row wrap" style={{ marginTop: 12 }}>
               <button className="btn primary" disabled={busy} onClick={startVerify}>Verify payment…</button>
-              <button className="btn danger" disabled={busy} onClick={() => setReject('')}>Reject…</button>
+              {p && <button className="btn danger" disabled={busy} onClick={() => setReject('')}>Reject…</button>}
             </div>
           )}
-          {!canPay && p.status === 'submitted' && <p className="faint small" style={{ marginTop: 8 }}>A team member with the “approve payments” permission must verify this payment.</p>}
+          {!canPay && p?.status === 'submitted' && <p className="faint small" style={{ marginTop: 8 }}>A team member with the “approve payments” permission must verify this payment.</p>}
 
           {form && (
             <div className="stack" style={{ marginTop: 12 }}>
@@ -397,11 +432,9 @@ function PaymentPanel({ o, busy, run }) {
               </div>
             </div>
           )}
-          {canPay && p.status === 'verified' && ['cancelled', 'returned'].includes(o.status) && o.payment_status !== 'refunded' && (
+          {canPay && p?.status === 'verified' && ['cancelled', 'returned'].includes(o.status) && o.payment_status !== 'refunded' && (
             <button className="btn sm" style={{ marginTop: 10 }} disabled={busy} onClick={refund}>Mark advance refunded</button>
           )}
-        </>
-      )}
       {zoom && (
         <Modal title="Payment screenshot" onClose={() => setZoom(null)}>
           <div className="lightbox"><img src={`/api/orders/${o.id}/proofs/${zoom}/image`} alt="Payment screenshot" /></div>

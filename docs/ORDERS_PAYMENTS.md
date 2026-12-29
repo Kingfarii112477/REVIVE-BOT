@@ -42,6 +42,19 @@ The dashboard only offers the moves the server allows from the current status. S
 - Orders that stay unpaid for *N* days (Settings → *Abandon unpaid orders after*, 1–30, default 3) are cancelled, and no stock is touched.
 - Screenshot images are deleted after the retention period (7–365 days, default 90). Their fingerprints and the verification record stay, so an old screenshot still cannot be reused.
 
+## Orders the team writes, the order summary and "Notify customer"
+
+**Orders & payments → New order** (permission `orders`) writes an order for a customer who called or came by. The form takes the customer, shoes from stock, size, pairs and the price per pair. The stock price is filled in; a price the team changes is final, so no bundle discount comes off it.
+
+- The order starts at `payment_pending` with the usual advance per pair. Stock moves only when the order is confirmed. Retail only.
+- One open order per customer and WhatsApp number, as in the chat.
+- **Saving sends nothing.** Every order (from the chat too) shows its **Order summary** in English, Roman Urdu or Urdu, with Copy and **Notify customer**.
+- **Notify customer** sends the summary as it stands now through the order's own WhatsApp number. Before the advance it has the buttons I AGREE and CHANGE ORDER, and I AGREE leads to the payment account. After the advance is verified it is the usual summary with CONFIRM ORDER.
+- WhatsApp takes no free message 24 hours after the customer's last one. The dashboard then says "Not sent yet", sends the approved template if one is set in the settings, and sends the summary once the customer writes. "Open WhatsApp" opens the text in your own WhatsApp for sending by hand.
+- An advance paid after a phone call can be verified without the bot having asked for it; the transaction ID is still required.
+- **Customer agreed on the phone** confirms an order the team wrote, once its advance is verified, and takes the pairs out of stock. Orders from the chat are confirmed only by the customer.
+- The housekeeping job does not cancel orders the team wrote. Cancel them by hand.
+
 ## Bundle offer
 
 Customers who buy several pairs in one order can get a discount on the shoes' price. Set it in **AI configuration → Bundle offer**:

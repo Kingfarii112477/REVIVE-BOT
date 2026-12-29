@@ -80,7 +80,7 @@
 .switch .track::after { width: 22px; height: 22px; left: 3px; background: linear-gradient(145deg, #ffffff, #aeb7c3); box-shadow: 0 3px 6px rgb(0 0 0 / 0.45), inset 1px 1px 2px #ffffff, inset -2px -2px 3px rgb(74 84 98 / 0.45); transition: transform var(--move) var(--spring); }
 .switch input:checked + .track { background: linear-gradient(145deg, #1f9d4d, #28c463); }
 .switch input:checked + .track::after { left: 3px; background: linear-gradient(145deg, #ffffff, #d5dae1); transform: translateX(20px); }
-.ai-fact, .copy-block, .code, .proof, .perm-grid .check-row { border-color: transparent; border-radius: 14px; background: var(--well); box-shadow: var(--hollow); }
+.ai-fact, .copy-block, .summary-text, .code, .proof, .perm-grid .check-row { border-color: transparent; border-radius: 14px; background: var(--well); box-shadow: var(--hollow); }
 th { background: rgb(var(--tint) / 0.06); }
 
 /* ---------- colour of bars and charts ---------- */

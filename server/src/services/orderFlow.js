@@ -3,6 +3,7 @@
  * (orderMessages.js) and sent by the system, not written by the AI.
  */
 import { many, one, query } from '../db/pool.js';
+import { HttpError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { normalizePhone } from '../lib/phone.js';
 import { logActivity } from './activity.js';
@@ -12,7 +13,7 @@ import { sendBusinessInitiated, sendToCustomer } from './messaging.js';
 import { notifyAdmin, sendToTeam } from './notifications.js';
 import * as M from './orderMessages.js';
 import {
-  approveOrder, getOrder, getOrderByNumber, markPaymentDetailsSent, markSummarySent, markTermsAccepted, markTermsSent,
+  approveOrder, CLOSED_STATUSES, getOrder, getOrderByNumber, markPaymentDetailsSent, markSummarySent, markTermsAccepted, markTermsSent,
   OrderError, requestChanges, SUMMARY_STATUSES, summaryBlocker,
 } from './orders.js';
 import { ensurePayment, getPaymentByOrder, normalizeReference, recordProof, submitReference } from './payments.js';
@@ -204,11 +205,39 @@ export async function submitCustomerReference(ctx, order, reference) {
   }
 }
 
+const speaking = (ctx, language) => (language ? { ...ctx, customer: { ...ctx.customer, language } } : ctx);
+
+/** A text that ends with a question and buttons. WhatsApp takes 1024 characters with buttons, so a long text goes ahead of them. */
+async function sendWithButtons(ctx, text, ask, buttons, metadata) {
+  const whole = `${text}\n${ask}`;
+  if (whole.length <= 1024) return sendToCustomer({ ...ctx, sender: 'system', kind: 'buttons', text: whole, buttons, metadata });
+  const first = await send(ctx, text, { order_number: metadata.order_number });
+  if (!first.ok) return first;
+  return sendToCustomer({ ...ctx, sender: 'system', kind: 'buttons', text: ask, buttons, metadata });
+}
+
+/** WhatsApp takes no free text 24 hours after the customer's last message: the summary waits for their next one. */
+async function waitForCustomer(ctx, order, state) {
+  await query('update orders set summary_due = true where id = $1', [order.id]);
+  let nudged = null;
+  if (ctx.settings.order_update_template_name) {
+    nudged = await sendBusinessInitiated({
+      ...ctx, sender: 'system', text: '', templateName: ctx.settings.order_update_template_name,
+      templateLanguage: ctx.settings.order_update_template_language, templateParams: [order.order_number, state],
+      metadata: { order_number: order.order_number },
+    });
+  }
+  return {
+    sent: false, queued: true, code: 'window_closed', nudged: nudged?.ok || false,
+    reason: 'The customer has not messaged in 24 hours: the summary is sent when they reply',
+  };
+}
+
 /**
  * Step 7: send the order summary with CONFIRM / CHANGE buttons. Refused unless the advance payment
  * is verified and every detail is complete. Outside the 24-hour window it is sent on the customer's next message.
  */
-export async function sendOrderSummary(orderId, { by = 'system' } = {}) {
+export async function sendOrderSummary(orderId, { by = 'system', language } = {}) {
   const { order, reason, code } = await summaryBlocker(orderId);
   if (reason) {
     if (code === 'out_of_stock' && order) {
@@ -217,47 +246,103 @@ export async function sendOrderSummary(orderId, { by = 'system' } = {}) {
     }
     return { sent: false, reason, code };
   }
-  const ctx = await contextForOrder(order);
-  if (!within24hWindow(ctx.customer)) {
-    await query('update orders set summary_due = true where id = $1', [order.id]);
-    let nudged = null;
-    if (ctx.settings.order_update_template_name) {
-      nudged = await sendBusinessInitiated({
-        ...ctx, sender: 'system', text: '', templateName: ctx.settings.order_update_template_name,
-        templateLanguage: ctx.settings.order_update_template_language, templateParams: [order.order_number, 'Payment verified'],
-        metadata: { order_number: order.order_number },
-      });
-    }
-    return { sent: false, queued: true, reason: 'The customer has not messaged in 24 hours: the summary is sent when they reply', nudged: nudged?.ok || false };
-  }
+  const ctx = speaking(await contextForOrder(order), language);
+  if (!within24hWindow(ctx.customer)) return waitForCustomer(ctx, order, 'Payment verified');
   const version = Number(order.summary_version || 0) + 1;
-  const text = M.summaryText(order, lang(ctx));
-  const buttons = M.SUMMARY_BUTTONS(order, version);
-  const meta = { order_number: order.order_number, kind: 'order_summary', version };
-  let r;
-  if (text.length <= 1024) {
-    r = await sendToCustomer({ ...ctx, sender: 'system', kind: 'buttons', text, buttons, metadata: meta });
-  } else {
-    await send(ctx, text, { order_number: order.order_number });
-    r = await sendToCustomer({ ...ctx, sender: 'system', kind: 'buttons', text: L(ctx).summaryAsk, buttons, metadata: meta });
-  }
+  const meta = { order_number: order.order_number, kind: 'order_summary', version, by };
+  const r = await sendWithButtons(ctx, M.orderText(order, lang(ctx)), L(ctx).summaryAsk, M.SUMMARY_BUTTONS(order, version), meta);
   await logActivity({ type: 'summary_sent', conversationId: ctx.conversation.id, customerId: ctx.customer.id, orderId: order.id, ok: r.ok, value: version });
   if (!r.ok) return { sent: false, reason: r.error || 'WhatsApp send failed' };
   await markSummarySent(order.id, { waMessageId: r.wa_message_id, version, by });
   return { sent: true, version };
 }
 
+const APPROVAL_STATUSES = ['payment_verified', ...SUMMARY_STATUSES];
+
 /** Summaries that waited for the customer to reopen the 24-hour window. */
 export async function sendDueSummaries(customerId) {
-  const rows = await many(`select id from orders where customer_id = $1 and summary_due and status = 'payment_verified'`, [customerId]);
-  for (const r of rows) await sendOrderSummary(r.id);
+  // Taken off the waiting list first: two messages arriving together must not bring it twice.
+  const rows = await many(
+    `update orders set summary_due = false where customer_id = $1 and summary_due and status <> all($2) returning id, status`, [customerId, CLOSED_STATUSES],
+  );
+  for (const r of rows) {
+    const done = APPROVAL_STATUSES.includes(r.status) ? await sendOrderSummary(r.id) : await sendNotice(await getOrder(r.id));
+    if (!done.sent) await query('update orders set summary_due = true where id = $1', [r.id]);
+  }
   return rows.length;
+}
+
+/** The order in words, as it stands now. Before the advance it carries the I AGREE button that leads to the payment details. */
+async function sendNotice(order, { by = 'system', language } = {}) {
+  const ctx = speaking(await contextForOrder(order), language);
+  if (!within24hWindow(ctx.customer)) return waitForCustomer(ctx, order, order.status.replace(/_/g, ' '));
+  const text = M.orderText(order, lang(ctx));
+  const metadata = { order_number: order.order_number, kind: 'order_notice', by };
+  const asks = order.status === 'payment_pending' && !order.terms_accepted_at;
+  const payable = asks && Boolean(paymentAccount(ctx.settings));
+  const r = payable ? await sendWithButtons(ctx, text, L(ctx).agreeAsk, M.TERMS_BUTTONS(order), metadata) : await send(ctx, text, metadata);
+  if (r.ok) {
+    await query('update orders set summary_due = false where id = $1', [order.id]);
+    if (payable) await markTermsSent(order.id);
+  }
+  await logActivity({ type: 'order_notice', conversationId: ctx.conversation.id, customerId: ctx.customer.id, orderId: order.id, ok: r.ok });
+  return {
+    sent: r.ok, ...(!r.ok && { reason: r.error || 'WhatsApp send failed' }),
+    ...(asks && !payable && { note: 'Sent without the I AGREE button: the account is missing in Payment settings.' }),
+  };
+}
+
+const NOTICE_PAUSE = 10; // seconds
+
+/**
+ * The team's "Notify customer" button: the summary of the order as it stands now, through the order's own WhatsApp number.
+ * Never says "sent" unless WhatsApp took the message.
+ */
+export async function notifyOrder(orderId, { by, language }) {
+  const order = await getOrder(orderId);
+  if (!order) throw new HttpError(404, 'Order not found');
+  if (!order.items.length) throw new OrderError('This order has no product yet', 'no_items');
+  if (!(await contextForOrder(order)).conversation) throw new OrderError('This order has no chat to write to', 'no_chat');
+  // Two taps, or two people at once: one message.
+  const name = `notify:${order.id}`;
+  await query(`delete from job_locks where name like 'notify:%' and locked_until < now()`);
+  const mine = await one(
+    `insert into job_locks (name, locked_until) values ($1, now() + make_interval(secs => $2)) on conflict (name) do nothing returning name`, [name, NOTICE_PAUSE],
+  );
+  if (!mine) throw new OrderError('This was sent a moment ago. Wait a few seconds before sending it again.', 'just_sent', 409);
+  let r;
+  try {
+    r = APPROVAL_STATUSES.includes(order.status)
+      ? await sendOrderSummary(order.id, { by, language })
+      : await sendNotice(order, { by, language });
+    return r;
+  } finally {
+    if (!r?.sent && !r?.queued) await query('delete from job_locks where name = $1', [name]);
+  }
+}
+
+/** What "Notify customer" would send now, and what became of the last one. */
+export async function orderMessage(orderId, { language } = {}) {
+  const order = await getOrder(orderId);
+  if (!order) throw new HttpError(404, 'Order not found');
+  const ctx = speaking(await contextForOrder(order), language);
+  const last = ctx.conversation && await one(
+    `select status, error, created_at, metadata->>'by' as by from messages
+      where conversation_id = $1 and metadata->>'order_number' = $2 and metadata->>'kind' = any($3) order by id desc limit 1`,
+    [ctx.conversation.id, order.order_number, ['order_notice', 'order_summary', 'payment_terms']],
+  );
+  const asks = APPROVAL_STATUSES.includes(order.status) ? M.SUMMARY_BUTTONS(order, 0)
+    : order.status === 'payment_pending' && !order.terms_accepted_at && paymentAccount(ctx.settings) ? M.TERMS_BUTTONS(order) : [];
+  return {
+    text: M.orderText(order, lang(ctx)), language: lang(ctx), buttons: asks.map((b) => b.title), to: ctx.customer.wa_id,
+    window_open: within24hWindow(ctx.customer), template: Boolean(ctx.settings.order_update_template_name), waiting: order.summary_due, last: last || null,
+  };
 }
 
 async function notifyDispatch(ctx, order) {
   const payment = await getPaymentByOrder(order.id);
   const slip = M.dispatchSlipText(order, payment);
-  await notifyAdmin({ type: 'order_confirmed', title: `Order ${order.order_number} confirmed – ready for dispatch`, body: slip, conversationId: ctx.conversation.id });
+  await notifyAdmin({ type: 'order_confirmed', title: `Order ${order.order_number} confirmed – ready for dispatch`, body: slip, conversationId: ctx.conversation?.id });
   const to = normalizePhone(ctx.settings.dispatch_whatsapp_number);
   if (to) {
     try {
@@ -268,16 +353,27 @@ async function notifyDispatch(ctx, order) {
   }
 }
 
+async function afterConfirmed(ctx, confirmed, channel) {
+  await addCustomerTags(ctx.customer.id, ['customer']);
+  await notifyDispatch(ctx, confirmed);
+  await logActivity({ type: 'order_confirmed', conversationId: ctx.conversation?.id, customerId: ctx.customer.id, orderId: confirmed.id, value: Number(confirmed.subtotal) - Number(confirmed.bundle_discount || 0), detail: { channel, order_type: confirmed.order_type } });
+  await Promise.all([alertLowStock(), tagVipCustomers()]).catch((err) => logger.error('order.after_confirm', err, { order: confirmed.order_number }));
+}
+
+/** An order the team wrote: the customer said yes on the phone. The customer is told only by the Notify button. */
+export async function confirmByTeam(orderId, { by, note }) {
+  const confirmed = await approveOrder(orderId, { channel: 'admin', by, note });
+  await afterConfirmed(await contextForOrder(confirmed), confirmed, 'admin');
+  return getOrder(orderId);
+}
+
 /** Step 8: the customer approved the summary. Reserves stock, confirms, tells the team to dispatch. */
 export async function confirmOrderApproval(ctx, order, { version, channel }) {
   const T = L(ctx);
   try {
     const confirmed = await approveOrder(order.id, { version, channel, by: 'customer' });
-    await addCustomerTags(ctx.customer.id, ['customer']);
     await send(ctx, T.confirmed(confirmed.order_number, confirmed.advance_amount, confirmed.cod_amount), { order_number: confirmed.order_number, kind: 'order_confirmed' });
-    await notifyDispatch(ctx, confirmed);
-    await logActivity({ type: 'order_confirmed', conversationId: ctx.conversation.id, customerId: ctx.customer.id, orderId: order.id, value: Number(confirmed.subtotal) - Number(confirmed.bundle_discount || 0), detail: { channel, order_type: confirmed.order_type } });
-    await Promise.all([alertLowStock(), tagVipCustomers()]).catch((err) => logger.error('order.after_confirm', err, { order: order.order_number }));
+    await afterConfirmed(ctx, confirmed, channel);
     return { ok: true, order: confirmed };
   } catch (err) {
     if (!(err instanceof OrderError)) throw err;

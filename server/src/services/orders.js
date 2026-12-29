@@ -94,10 +94,14 @@ function draftStatus(order, items) {
   return missingDetails({ ...order, items }).length ? 'details_pending' : 'payment_pending';
 }
 
-/** Check requested items against live inventory. Returns { lines, problems }. */
-async function checkItems(c, items, orderType) {
+/**
+ * Check requested items against live inventory. Returns { lines, problems }.
+ * teamPrices: an item's unit_price is the price the team agreed. Never for the AI, whose prices come from the inventory.
+ */
+export async function checkItems(c, items, orderType, { teamPrices = false } = {}) {
   const lines = [];
   const problems = [];
+  const asked = new Map(); // product → pairs in the lines before this one
   for (const item of items) {
     const qty = Number.parseInt(item.quantity ?? 1, 10);
     const sku = String(item.product_id || item.sku || '').trim();
@@ -119,7 +123,9 @@ async function checkItems(c, items, orderType) {
       problems.push({ code: 'not_wholesale', message: `${prod.sku} is not available for wholesale` });
       continue;
     }
-    if (prod.quantity < qty) {
+    const pairs = qty + (asked.get(prod.id) || 0);
+    asked.set(prod.id, pairs);
+    if (prod.quantity < pairs) {
       problems.push({
         code: prod.quantity === 0 ? 'out_of_stock' : 'insufficient_stock',
         message: prod.quantity === 0 ? `${prod.sku} is out of stock` : `Only ${prod.quantity} of ${prod.sku} in stock`,
@@ -139,7 +145,7 @@ async function checkItems(c, items, orderType) {
       }
       size = match;
     }
-    const unit = orderType === 'wholesale' ? prod.wholesale_price : prod.price;
+    const unit = (teamPrices ? item.unit_price : null) ?? (orderType === 'wholesale' ? prod.wholesale_price : prod.price);
     if (unit == null) {
       problems.push({ code: 'price_missing', message: `Price for ${prod.sku} is not set; the team must confirm it` });
       continue;
@@ -151,6 +157,13 @@ async function checkItems(c, items, orderType) {
     lines.push({ prod, qty, size, unit, total: Math.round(unit * qty * 100) / 100 });
   }
   return { lines, problems };
+}
+
+/** The bundle offer at stock prices. A price the team agreed is final: nothing more comes off. */
+export function bundleFor(lines, settings) {
+  if (lines.some((l) => l.stockPrice === null || Number(l.unit_price) !== Number(l.stockPrice))) return { discount: 0, percent: null };
+  const offer = bundleOffer(lines, settings);
+  return { discount: offer.discount, percent: offer.discount ? offer.percent : null };
 }
 
 const DETAIL_VALIDATORS = {
@@ -236,7 +249,7 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
     }
 
     const before = { ...order };
-    const oldItems = (await c.query('select sku, size, quantity from order_items where order_id = $1 order by id', [order.id])).rows;
+    const oldItems = (await c.query('select sku, size, quantity, unit_price from order_items where order_id = $1 order by id', [order.id])).rows;
     // The customer has paid already: this order can't grow beyond what was paid for. Another pair is another order.
     const paid = !DRAFT_STATUSES.includes(order.status);
     const wanted = lines ? lines.reduce((n, l) => n + l.qty, 0) : 0;
@@ -250,6 +263,14 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
     }
     const signature = (list) => list.map((i) => `${String(i.sku).toUpperCase()}|${i.size || ''}|${i.quantity}`).sort().join(',');
     const itemsChanged = Boolean(lines) && signature(oldItems) !== signature(lines.map((l) => ({ sku: l.prod.sku, size: l.size, quantity: l.qty })));
+    // An order the team wrote: the price it agreed with the customer stays when the chat changes size or quantity.
+    const byTeam = order.created_by === 'admin';
+    if (itemsChanged && byTeam) {
+      for (const l of lines) {
+        const agreed = oldItems.find((i) => i.sku === l.prod.sku);
+        if (agreed) Object.assign(l, { unit: Number(agreed.unit_price), total: Math.round(agreed.unit_price * l.qty * 100) / 100 });
+      }
+    }
     if (itemsChanged) {
       await c.query('delete from order_items where order_id = $1', [order.id]);
       for (const l of lines) {
@@ -276,14 +297,18 @@ export async function saveOrderDraft({ customer, conversation, input, settings, 
     const advance = keepTerms || paid ? Number(order.advance_amount) : deliveryCharge(settings, countPairs(items), orderType);
     // Bundle offer: fixed once the payment terms went out, recalculated whenever the items change.
     let bundle = { discount: Number(order.bundle_discount) || 0, percent: order.bundle_percent === null ? null : Number(order.bundle_percent) };
-    if (!keepTerms) {
+    if (!keepTerms && !(byTeam && !itemsChanged)) {
       const priced = (await c.query(
-        `select oi.unit_price, oi.quantity, p.purchase_price, o.order_type from order_items oi
+        `select oi.unit_price, oi.quantity, p.purchase_price, p.price as "stockPrice", o.order_type from order_items oi
            join orders o on o.id = oi.order_id left join products p on p.id = oi.product_id where oi.order_id = $1`,
         [order.id],
       )).rows;
-      const offer = bundleOffer(priced.some((r) => r.order_type === 'wholesale') ? [] : priced, settings);
-      bundle = { discount: offer.discount, percent: offer.discount ? offer.percent : null };
+      const retail = priced.some((r) => r.order_type === 'wholesale') ? [] : priced;
+      if (byTeam) bundle = bundleFor(retail, settings);
+      else {
+        const offer = bundleOffer(retail, settings);
+        bundle = { discount: offer.discount, percent: offer.discount ? offer.percent : null };
+      }
     }
     await c.query(
       `update orders set subtotal = $2::numeric, bundle_discount = $4::numeric, bundle_percent = $5,
@@ -451,8 +476,9 @@ export async function onSummaryDelivered(waMessageId) {
 /**
  * The customer approved the order summary (button tap or typed confirmation).
  * Reserves stock atomically and confirms. version: the summary version the approval refers to.
+ * channel 'admin': the team writes down what the customer said on the phone. Only for an order the team wrote itself.
  */
-export async function approveOrder(orderId, { version, channel, by = 'customer' }) {
+export async function approveOrder(orderId, { version, channel, by = 'customer', note }) {
   await tx(async (c) => {
     const { rows } = await c.query('select * from orders where id = $1 for update', [orderId]);
     const order = rows[0];
@@ -460,7 +486,14 @@ export async function approveOrder(orderId, { version, channel, by = 'customer' 
     if (order.status === 'confirmed' || DISPATCH_STATUSES.includes(order.status)) {
       throw new OrderError(`Order ${order.order_number} is already confirmed`, 'already_confirmed');
     }
-    if (!SUMMARY_STATUSES.includes(order.status)) {
+    const byTeam = channel === 'admin';
+    if (byTeam && order.created_by !== 'admin') {
+      throw new OrderError('This order came from the chat: only the customer can confirm it, with the button on the summary', 'customer_only');
+    }
+    if (byTeam && order.status !== 'payment_verified' && !SUMMARY_STATUSES.includes(order.status)) {
+      throw new OrderError('Verify the advance payment first', 'payment_not_verified');
+    }
+    if (!byTeam && !SUMMARY_STATUSES.includes(order.status)) {
       throw new OrderError(`Order ${order.order_number} has no order summary waiting for approval`, 'no_summary');
     }
     if (version != null && Number(version) !== Number(order.summary_version)) {
@@ -472,7 +505,7 @@ export async function approveOrder(orderId, { version, channel, by = 'customer' 
     }
     const gone = await takeStock(c, order, by);
     if (gone) throw new OrderError(`${gone.sku} (${gone.product_name}) is no longer in stock`, 'out_of_stock');
-    await setStatus(c, order, 'confirmed', by, `Approved by the customer (${channel})`,
+    await setStatus(c, order, 'confirmed', by, byTeam ? `Customer agreed, written down by the team: ${note}` : `Approved by the customer (${channel})`,
       ', stock_deducted = true, approved_at = now(), approval_channel = $3', [channel]);
   });
   return getOrder(orderId);
@@ -647,11 +680,11 @@ export async function orderCounts({ accounts = null } = {}) {
   return Object.fromEntries(rows.map((r) => [r.status, r.count]));
 }
 
-/** Cancel orders that never got paid and went quiet (no customer message for `days`). */
+/** Cancel chat orders that never got paid and went quiet (no customer message for `days`). The team ends its own orders. */
 export async function cancelAbandonedOrders(days) {
   const rows = await many(
     `select o.id from orders o join conversations cv on cv.id = o.conversation_id
-      where o.status = any($1) and o.payment_status = 'unpaid' and o.status_changed_at < now() - make_interval(days => $2)
+      where o.status = any($1) and o.payment_status = 'unpaid' and o.created_by <> 'admin' and o.status_changed_at < now() - make_interval(days => $2)
         and coalesce(cv.last_inbound_at, o.created_at) < now() - make_interval(days => $2)
         and not exists (select 1 from payments p where p.order_id = o.id and p.status in ('submitted', 'verified'))`,
     [DRAFT_STATUSES, Math.max(1, Number(days) || 3)],

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Bot } from 'lucide-react';
 import { api, qs } from '../lib/api.js';
-import { useAdmin } from '../lib/admin.js';
+import { useAdmin, useCan } from '../lib/admin.js';
 import { AccountBadge, useAccounts } from '../lib/accounts.jsx';
 import { useApi } from '../lib/hooks.js';
 import { customerName, dateTime, LANGUAGE_NAMES, phone, pkr, timeAgo } from '../lib/format.js';
@@ -116,6 +116,7 @@ function ResumeAll({ onDone }) {
 }
 
 function ChatPane({ id }) {
+  const canOrders = useCan('orders');
   const toast = useToast();
   const nav = useNavigate();
   const { data, error, reload } = useApi(`/conversations/${id}`, { interval: 4000 });
@@ -215,7 +216,9 @@ function ChatPane({ id }) {
           <p className="muted small" style={{ whiteSpace: 'pre-wrap' }}>{conv.summary || 'No summary yet.'}</p>
         </div>
         <div>
-          <h3>Orders</h3>
+          <div className="spread"><h3>Orders</h3>
+            {canOrders && <Link className="btn sm" to={`/orders?new=${customer.id}`}>New order</Link>}
+          </div>
           {orders.length ? orders.map((o) => (
             <div key={o.id} className="spread" style={{ padding: '6px 0' }}>
               <span className="mono">{o.order_number}</span><span className="small">{pkr(o.total)}</span><OrderStatus status={o.status} />

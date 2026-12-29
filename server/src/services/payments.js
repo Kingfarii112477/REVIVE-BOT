@@ -238,9 +238,16 @@ export async function verifyPayment({ orderId, adminId, adminName, transactionRe
       if (!['payment_pending', 'payment_verification'].includes(order.status)) {
         throw new OrderError(`Payment can only be verified while the order is waiting for payment (now: ${order.status})`, 'bad_state');
       }
-      if (!order.payment_details_sent_at) throw new OrderError('The payment details were never sent to the customer for this order', 'no_payment_request');
+      // An order the team wrote: the customer may have paid after a phone call, without ever getting the account here.
+      const byTeam = order.created_by === 'admin';
+      if (!order.payment_details_sent_at && !byTeam) throw new OrderError('The payment details were never sent to the customer for this order', 'no_payment_request');
       let { rows: pr } = await c.query('select * from payments where order_id = $1 for update', [orderId]);
       let payment = pr[0];
+      if (!payment && byTeam) {
+        ({ rows: [payment] } = await c.query(
+          'insert into payments (order_id, customer_id, expected_amount) values ($1, $2, $3) returning *', [orderId, order.customer_id, order.advance_amount],
+        ));
+      }
       if (!payment) throw new OrderError('No payment record for this order', 'no_payment');
       if (payment.status === 'verified') throw new OrderError('Payment is already verified', 'already_verified');
       let norm = payment.transaction_ref_norm;
