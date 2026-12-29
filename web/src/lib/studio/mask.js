@@ -130,15 +130,3 @@ export function place(box, { width, height }) {
   const floor = Math.max(height * 0.72, height * 0.5 + h * 0.5 + height * 0.02);
   return { x: Math.round((width - w) / 2), y: Math.round(floor - h), w, h };
 }
-
-/** For every column the lowest shoe point, if it is near the floor; -1 otherwise. */
-export function contactLine(alpha, n, box) {
-  const line = new Int32Array(n).fill(-1);
-  const bottom = box.y + box.h - 1;
-  for (let x = box.x; x < box.x + box.w; x++) {
-    for (let y = bottom; y >= bottom - box.h * 0.2; y--) {
-      if (alpha[y * n + x] > 128) { line[x] = y; break; }
-    }
-  }
-  return line;
-}

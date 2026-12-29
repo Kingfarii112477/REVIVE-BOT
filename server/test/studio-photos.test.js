@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanMask, contactLine, place, twoLooks } from '../../web/src/lib/studio/mask.js';
+import { shadow, stagePixels } from '../../web/src/lib/studio/stage.js';
+import { cleanMask, place, twoLooks } from '../../web/src/lib/studio/mask.js';
 import { zip } from '../../web/src/lib/studio/zip.js';
 import { movePhoto, photoKey } from '../../web/src/lib/studio/groups.js';
 
@@ -69,11 +70,34 @@ test('the shoe is centred on the floor, keeps its shape and fits the picture', (
   }
 });
 
-test('the shadow follows the lowest points that touch the floor, not a sole in the air', () => {
-  const { alpha, box } = cleanMask(mask([10, 40, 30, 40], [55, 30, 30, 20]), grey(120), S);
-  const line = contactLine(alpha, S, box);
-  assert.equal(line[15], 79);
-  assert.equal(line[70], -1);
+test('the light falls on the floor around the shoes, and no part of the picture is fully black', () => {
+  const [w, h] = [150, 200];
+  const px = stagePixels({ x: 20, y: 90, w: 110, h: 54 }, { width: w, height: h });
+  const at = (x, y) => px[(y * w + x) * 4];
+  assert.ok(at(75, 150) > 120, 'bright under the shoes');
+  assert.ok(at(75, 150) > at(75, 20) * 2.5, 'the wall stays dark');
+  assert.ok(at(75, 150) > at(2, 197) * 3, 'the light ends before the corner');
+  assert.ok(px.every((v) => v >= 14));
+});
+
+test('the shadow touches the shoe, falls to the right and in front, and fades out', () => {
+  const [w, h] = [120, 120];
+  const shoe = new Uint8Array(w * h);
+  for (let y = 40; y < 70; y++) for (let x = 30; x < 70; x++) shoe[y * w + x] = 255;
+  const s = shadow(shoe, w, h);
+  const at = (x, y) => s[y * w + x];
+  assert.ok(at(50, 70) > 0.6, 'dark right under the shoe');
+  assert.ok(at(80, 74) > at(19, 74) * 1.5, 'reaches further on the right than on the left');
+  assert.ok(at(50, 70) > at(50, 80) && at(50, 80) > at(50, 100));
+  assert.ok(at(5, 5) < 0.01 && Math.max(...s) <= 1);
+});
+
+test('a shoe lying further back gets its own shadow instead of floating', () => {
+  const [w, h] = [160, 120];
+  const shoes = new Uint8Array(w * h);
+  for (let y = 40; y < 90; y++) for (let x = 20; x < 60; x++) shoes[y * w + x] = 255;
+  for (let y = 30; y < 55; y++) for (let x = 90; x < 130; x++) shoes[y * w + x] = 255;
+  assert.ok(shadow(shoes, w, h)[56 * w + 110] > 0.5);
 });
 
 test('the download is a real zip: same names, same bytes', async () => {

@@ -1,8 +1,8 @@
-/** Runs beside the page: finds the shoes in a photo and puts exactly those pixels on the black studio. Nothing leaves the browser. */
+/** Runs beside the page: finds the shoes in a photo and puts exactly those pixels in the studio. Nothing leaves the browser. */
 import * as ort from 'onnxruntime-web/wasm';
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import mjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
-import { cleanMask, contactLine, place, twoLooks } from './mask.js';
+import { cleanMask, place, twoLooks } from './mask.js';
 import { PICTURE, shadow, stagePixels } from './stage.js';
 
 const MODEL = '/cutout/shoe-cutout-1.onnx';
@@ -41,14 +41,6 @@ async function start() {
   return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
 }
 
-let empty;
-function studio() {
-  if (!empty) {
-    empty = new OffscreenCanvas(PICTURE.width, PICTURE.height);
-    empty.getContext('2d').putImageData(new ImageData(stagePixels(), PICTURE.width, PICTURE.height), 0, 0);
-  }
-  return empty;
-}
 const canvas = (w, h) => {
   const c = new OffscreenCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: w === N });
@@ -102,15 +94,12 @@ async function make(file) {
   c.drawImage(shape, box.x, box.y, box.w, box.h, 0, 0, at.w, at.h);
 
   const [out, o] = canvas(PICTURE.width, PICTURE.height);
-  o.drawImage(studio(), 0, 0);
+  o.putImageData(new ImageData(stagePixels(at), PICTURE.width, PICTURE.height), 0, 0);
   const [gw, gh] = [PICTURE.width / GRID, PICTURE.height / GRID];
-  const line = contactLine(alpha, N, box);
-  const points = [];
-  for (let gx = Math.floor(at.x / GRID); gx < (at.x + at.w) / GRID; gx++) {
-    const y = line[Math.min(N - 1, Math.round(box.x + ((gx * GRID - at.x) / at.w) * box.w))];
-    if (y >= 0) points.push([gx, Math.round((at.y + ((y + 1 - box.y) / box.h) * at.h) / GRID)]);
-  }
-  const dark = shadow(points, gw, gh);
+  const [, g] = canvas(gw, gh);
+  g.drawImage(shape, box.x, box.y, box.w, box.h, at.x / GRID, at.y / GRID, at.w / GRID, at.h / GRID);
+  const solid = g.getImageData(0, 0, gw, gh).data;
+  const dark = shadow(Uint8Array.from({ length: gw * gh }, (_, i) => solid[i * 4 + 3]), gw, gh);
   const [below, b] = canvas(gw, gh);
   const darkPx = new ImageData(gw, gh);
   for (let i = 0; i < gw * gh; i++) darkPx.data[i * 4 + 3] = dark[i] * 255;
