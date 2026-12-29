@@ -831,3 +831,25 @@ button.ads-bar-row { cursor: pointer; } button.ads-bar-row:hover { background: v
 .ap-account { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; } .ap-wide { flex-basis: 100%; overflow-wrap: anywhere; }
 .ap-slot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .ap-slot .select { width: auto; flex: 0 1 200px; }
 @media (max-width: 860px) { .ap-studio { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- orders the team writes, and the order summary ---------- */
+.order-summary { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.summary-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel-2); font-size: 14px; line-height: 1.55; max-height: 420px; overflow-y: auto; }
+.bad-text { color: var(--t-bad-2); }
+.new-order { gap: 20px; }
+.pick-list { display: flex; flex-direction: column; margin-top: 8px; max-height: 340px; overflow-y: auto; }
+.pick-list button { display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pick-list button:last-child { border-bottom: 0; }
+.pick-list button:hover, .pick-list button:focus-visible { background: var(--hover-bg, var(--panel-2)); }
+.pick-list .name, .order-line .name { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+.pick-list .name .faint { display: block; }
+.order-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.order-line .select { width: auto; }
+.order-line .qty { display: flex; align-items: center; gap: 10px; }
+.order-line .qty b { min-width: 1.5ch; text-align: center; font-variant-numeric: tabular-nums; }
+.order-line .price { display: flex; flex-direction: column; gap: 4px; flex: 0 1 140px; min-width: 0; }
+@media (max-width: 760px) { .order-line .price { flex: 1 1 90px; } .order-line .name { flex-basis: 110px; } }
+.order-total { margin: 0; display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
+.order-total > div { display: flex; justify-content: space-between; gap: 16px; }
+.order-total dt { color: var(--muted); } .order-total dd { margin: 0; }
+.order-total .sum { padding-top: 8px; border-top: 1px solid var(--line); font-size: 17px; font-weight: 700; } .order-total .sum dt { color: var(--text); }

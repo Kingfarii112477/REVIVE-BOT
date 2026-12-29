@@ -27,8 +27,9 @@ import { activateHandover, countPaused, listHandovers, resolveAllHandovers, reso
 import { sendBusinessInitiated, sendToCustomer } from '../services/messaging.js';
 import { countUnread, listNotifications, markNotificationsRead, notifyAdmin } from '../services/notifications.js';
 import {
-  afterPaymentRejected, afterPaymentVerified, notifyStatusChange, sendOrderSummary,
+  afterPaymentRejected, afterPaymentVerified, confirmByTeam, notifyOrder, notifyStatusChange, orderMessage, sendOrderSummary,
 } from '../services/orderFlow.js';
+import { createManualOrder, findOrderCustomers, quoteOrder } from '../services/manualOrders.js';
 import {
   ADMIN_TRANSITIONS, changeOrderStatus, DISPATCH_STATUSES, getOrder, listOrders, orderCounts, PRE_CONFIRM_STATUSES,
   setPaymentStatus, updateOrderDetails,
@@ -550,6 +551,45 @@ adminRouter.get('/orders/counts', canSeeOrders, asyncHandler(async (req, res) =>
   res.json({ counts, groups });
 }));
 adminRouter.get('/orders/payment-queue', requirePermission('approve_payments'), asyncHandler(async (req, res) => res.json(await paymentQueue({ accounts: requestAccounts(req) }))));
+const orderItems = z.array(z.object({
+  sku: z.string().trim().min(1).max(60), size: z.string().trim().max(20).nullish(), quantity: z.number().int().min(1).max(100),
+  unit_price: z.number().min(1).max(10_000_000).nullish(),
+})).min(1).max(30);
+const summaryLanguage = z.enum(['en', 'roman_urdu', 'ur']).optional();
+/** Known customers with this number, to fill in a new order. */
+adminRouter.get('/orders/customer', requirePermission('orders'), asyncHandler(async (req, res) => {
+  const customerId = req.query.customer_id ? id(req.query.customer_id) : null;
+  res.json({ items: await findOrderCustomers({ phone: String(req.query.phone || ''), customerId, accounts: requestAccounts(req) }) });
+}));
+/** Amounts and problems of an order before it is saved. */
+adminRouter.post('/orders/quote', requirePermission('orders'), asyncHandler(async (req, res) => {
+  res.json(await quoteOrder(z.object({ items: orderItems }).parse(req.body).items, await getSettings()));
+}));
+/** An order the team writes itself. Nothing is sent to the customer. */
+adminRouter.post('/orders', requirePermission('orders'), asyncHandler(async (req, res) => {
+  const body = z.object({
+    account_id: z.number().int().min(1).max(5), items: orderItems, whatsapp_number: z.string().max(30), phone: z.string().max(30).nullish(),
+    customer_name: z.string().max(200), address: z.string().max(500), city: z.string().max(100), province: z.string().max(60).nullish(),
+    postal_code: z.string().max(10).nullish(), notes: z.string().max(1000).nullish(), language: summaryLanguage,
+  }).strict().parse(req.body);
+  if (!canUseAccount(req.admin, body.account_id)) throw new HttpError(403, 'You do not have access to this WhatsApp account. Ask the owner.');
+  const order = await createManualOrder({ accountId: body.account_id, input: body, settings: await getSettings({ fresh: true }), by: req.admin.email });
+  await audit(req.admin, 'order_created', { accountId: body.account_id, target: order.order_number, detail: { total: order.total } });
+  res.status(201).json(order);
+}));
+adminRouter.get('/orders/:id/message', canSeeOrders, asyncHandler(async (req, res) => {
+  res.json(await orderMessage(id(req.params.id), { language: summaryLanguage.parse(req.query.lang || undefined) }));
+}));
+/** "Notify customer": the summary as it stands now, on WhatsApp. */
+adminRouter.post('/orders/:id/notify', requirePermission('orders'), asyncHandler(async (req, res) => {
+  const { lang } = z.object({ lang: summaryLanguage }).parse(req.body || {});
+  res.json(await notifyOrder(id(req.params.id), { by: req.admin.email, language: lang }));
+}));
+/** The customer agreed on the phone to an order the team wrote. */
+adminRouter.post('/orders/:id/confirm', requirePermission('orders'), asyncHandler(async (req, res) => {
+  const { note } = z.object({ note: z.string().trim().min(3).max(300) }).parse(req.body);
+  res.json(await confirmByTeam(id(req.params.id), { by: req.admin.email, note }));
+}));
 adminRouter.get('/orders/:id', canSeeOrders, asyncHandler(async (req, res) => {
   const o = await getOrder(id(req.params.id));
   if (!o) throw new HttpError(404, 'Order not found');

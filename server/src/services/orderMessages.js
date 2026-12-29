@@ -40,6 +40,11 @@ const T = {
     summaryTitle: (n) => `🧾 *ORDER SUMMARY*\n🆔 Order ID: *${n}*`,
     productPrice: 'Product price', sku: 'SKU',
     shippingPaid: (a) => `🚚 Shipping (paid in advance): ${pkr(a)} ✅`,
+    shippingDue: (a) => `🚚 Delivery charge (to be paid in advance): *${pkr(a)}*`,
+    shipping: (a) => `🚚 Delivery charge: ${pkr(a)}`, total: (a) => `💰 Total: *${pkr(a)}*`,
+    advanceOpen: (a) => `⏳ The order is placed once the advance of ${pkr(a)} is received.`,
+    advanceChecked: '⏳ Our team is checking your advance payment.',
+    agreeAsk: 'Is everything correct? Tap *✅ I AGREE* to get the payment details for the advance, or *✏️ CHANGE ORDER* to edit.',
     codPayable: (c) => `💵 Payable on delivery (COD): *${pkr(c)}*`,
     name: 'Name', phone: 'Phone', address: 'Address',
     verified: '✅ Payment verification: *VERIFIED* by REVIVE PK',
@@ -84,6 +89,11 @@ const T = {
     summaryTitle: (n) => `🧾 *ORDER SUMMARY*\n🆔 Order ID: *${n}*`,
     productPrice: 'Qeemat', sku: 'SKU',
     shippingPaid: (a) => `🚚 Delivery charges (advance ada): ${pkr(a)} ✅`,
+    shippingDue: (a) => `🚚 Delivery charges (advance dene hain): *${pkr(a)}*`,
+    shipping: (a) => `🚚 Delivery charges: ${pkr(a)}`, total: (a) => `💰 Total: *${pkr(a)}*`,
+    advanceOpen: (a) => `⏳ ${pkr(a)} advance milne ke baad order lag jayega.`,
+    advanceChecked: '⏳ Hamari team aap ki advance payment check kar rahi hai.',
+    agreeAsk: 'Kya sab theek hai? *✅ I AGREE* dabayein, advance ki payment details bhej di jayengi, ya tabdeeli ke liye *✏️ CHANGE ORDER*.',
     codPayable: (c) => `💵 Delivery par cash (COD): *${pkr(c)}*`,
     name: 'Naam', phone: 'Phone', address: 'Address',
     verified: '✅ Payment verification: *VERIFIED* (REVIVE PK team)',
@@ -128,6 +138,11 @@ const T = {
     summaryTitle: (n) => `🧾 *آرڈر سمری*\n🆔 آرڈر نمبر: *${n}*`,
     productPrice: 'قیمت', sku: 'SKU',
     shippingPaid: (a) => `🚚 ڈیلیوری چارجز (ایڈوانس ادا): ${pkr(a)} ✅`,
+    shippingDue: (a) => `🚚 ڈیلیوری چارجز (ایڈوانس دینے ہیں): *${pkr(a)}*`,
+    shipping: (a) => `🚚 ڈیلیوری چارجز: ${pkr(a)}`, total: (a) => `💰 کل رقم: *${pkr(a)}*`,
+    advanceOpen: (a) => `⏳ ${pkr(a)} ایڈوانس ملنے کے بعد آرڈر لگ جائے گا۔`,
+    advanceChecked: '⏳ ہماری ٹیم آپ کی ایڈوانس پیمنٹ چیک کر رہی ہے۔',
+    agreeAsk: 'کیا سب ٹھیک ہے؟ *✅ I AGREE* دبائیں، ایڈوانس کی پیمنٹ تفصیلات بھیج دی جائیں گی، یا تبدیلی کے لیے *✏️ CHANGE ORDER*۔',
     codPayable: (c) => `💵 ڈیلیوری پر کیش (COD): *${pkr(c)}*`,
     name: 'نام', phone: 'فون', address: 'پتہ',
     verified: '✅ پیمنٹ کی تصدیق: *VERIFIED* (REVIVE PK ٹیم)',
@@ -198,7 +213,11 @@ export function paymentDetailsText(order, account, lang) {
   ].filter((x) => x !== null).join('\n');
 }
 
-export function summaryText(order, lang) {
+/**
+ * The order in words, at any stage: what is not known yet is left out, and the advance is only called paid when the team
+ * has verified it. Names no buttons and no account, so the team can copy it anywhere.
+ */
+export function orderText(order, lang) {
   const L = t(lang);
   const items = order.items.flatMap((i) => [
     `👟 ${i.product_name}`,
@@ -212,16 +231,39 @@ export function summaryText(order, lang) {
   return [
     L.summaryTitle(order.order_number), '',
     ...items,
-    ...(bundleLine(order, L) ? [bundleLine(order, L)] : []),
-    L.shippingPaid(order.advance_amount),
-    L.codPayable(order.cod_amount), '',
-    `👤 ${L.name}: ${order.customer_name}`,
-    `📞 ${L.phone}: ${formatPhone(order.phone)}`,
-    `📍 ${L.address}: ${address}`, '',
-    L.verified,
-    L.summaryAsk,
-  ].join('\n');
+    bundleLine(order, L),
+    ...amountLines(order, L), '',
+    order.customer_name ? `👤 ${L.name}: ${order.customer_name}` : null,
+    // Urdu runs from right to left and would turn the groups of the number around: the mark in front keeps them in order.
+    order.phone ? `📞 ${L.phone}: ${lang === 'ur' ? '\u200E' : ''}${formatPhone(order.phone)}` : null,
+    address ? `📍 ${L.address}: ${address}` : null, '',
+    stageLine(order, L),
+  ].filter((x) => x !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+function amountLines(order, L) {
+  if (order.payment_method !== 'cod_advance') {
+    return [order.delivery_charge === null ? null : L.shipping(order.delivery_charge), L.total(order.total)];
+  }
+  if (order.payment_status === 'refunded') return [L.codPayable(order.cod_amount)];
+  const pairs = pairCount(order);
+  const each = pairs > 1 && order.order_type !== 'wholesale' ? ` (${pairs} × ${pkr(order.advance_amount / pairs)})` : '';
+  return [
+    order.payment_status === 'paid' ? L.shippingPaid(order.advance_amount) : L.shippingDue(order.advance_amount) + each,
+    L.codPayable(order.cod_amount),
+  ];
+}
+
+const BEFORE_PAYMENT = ['new_inquiry', 'product_selected', 'details_pending', 'payment_pending'];
+function stageLine(order, L) {
+  if (L.status[order.status]) return L.status[order.status](order);
+  if (order.payment_method !== 'cod_advance') return null;
+  if (BEFORE_PAYMENT.includes(order.status)) return L.advanceOpen(order.advance_amount);
+  return order.status === 'payment_verification' ? L.advanceChecked : L.verified;
+}
+
+/** The summary the customer approves with its buttons (sent once the advance is verified). */
+export const summaryText = (order, lang) => `${orderText(order, lang)}\n${t(lang).summaryAsk}`;
 
 export const SUMMARY_BUTTONS = (order, version) => [
   { id: `order_confirm:${order.order_number}:v${version}`, title: '✅ CONFIRM ORDER' },

@@ -47,6 +47,17 @@ In ke liye na code chahiye, na deploy:
 
 **Inventory → ☑ Select & share** dabayein, jooton par tap karein (search badalne se chune hue joote nahi hat-te), phir **↗ Share**. Phone ek dafa mein 10 tasveerein leta hai, is liye 10 se zyada joote do ya teen messages mein jate hain. Ek dafa mein zyada se zyada 30 joote. Bike hue joote khud nikal jate hain.
 
+### Khud order likhna aur customer ko batana
+
+1. **Orders & payments → New order**: WhatsApp number, naam, address, phir stock se joota, size, ginti aur price.
+2. **Save order**: order ban jata hai. Customer ko abhi kuch nahi jata, stock bhi abhi kam nahi hota.
+3. Order khul kar **Order summary** dikhata hai (English, Roman Urdu, Urdu). **Copy** se text copy hota hai.
+4. **Notify customer** summary WhatsApp par bhejta hai. Neeche likha hota hai: sent, delivered, read ya NOT delivered.
+5. Customer ne 24 ghante se message nahi kiya to WhatsApp system ka message nahi leta. Tab **Open WhatsApp** dabayein aur apne WhatsApp se khud bhej dein.
+6. Advance aa jaye to **Verify payment**, phir customer confirm kare, ya phone par haan kahe to **Customer agreed on the phone**. Stock tab kam hota hai.
+
+Chat se aane wale orders mein bhi yehi summary aur button hain.
+
 ### Social autopilot (Facebook aur Instagram)
 
 1. **Social autopilot → Settings → Connect Facebook and Instagram** dabayein aur sab ijazatein dein. Agar "Invalid Scopes" aaye to pehle Meta app mein ijazatein add karni hongi ([tafseel](SOCIAL_AUTOPILOT.md#setting-it-up)).
