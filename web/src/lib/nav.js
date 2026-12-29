@@ -1,5 +1,5 @@
 import {
-  Bot, Box, Brain, ChartColumn, Coins, CreditCard, Globe, Handshake, House, Images, Landmark, Megaphone,
+  Bot, Box, Brain, Camera, ChartColumn, Coins, CreditCard, Globe, Handshake, House, Images, Landmark, Megaphone,
   MessageCircleMore, MessageSquareText, Mic, PenLine, Phone, Repeat, ScanSearch, Settings, ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal,
   Smartphone, Sparkles, Store, Target, TrendingUp, Upload, UserRound, UsersRound,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ export const NAV = [
   { to: '/social', label: 'Social media import', icon: Smartphone, perm: ['inventory'] },
   { to: '/stock', label: 'Stock history', icon: Repeat, perm: ['inventory', 'analytics', 'orders'] },
   { section: 'AI studio', perm: ['inventory', 'marketing'] },
+  { to: '/studio', label: 'Studio photos', icon: Camera, perm: ['inventory'] },
   { to: '/ai/analyzer', label: 'AI image analyzer', icon: ScanSearch, perm: ['inventory'] },
   { to: '/marketing', label: 'Marketing agent', icon: PenLine, perm: ['inventory', 'marketing'] },
   { to: '/campaigns', label: 'WhatsApp campaigns', icon: Megaphone, perm: ['marketing'] },

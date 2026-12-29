@@ -474,7 +474,7 @@ function DraftSource({ source }) {
   return (
     <div className="alert info">
       <div>
-        Made by the AI from a {PLATFORM[source.platform] || 'social media'} post
+        {source.platform === 'studio' ? 'Made by the AI from your studio photos' : `Made by the AI from a ${PLATFORM[source.platform] || 'social media'} post`}
         {source.posted_at ? ` of ${new Date(source.posted_at).toLocaleDateString()}` : ''}
         {source.permalink && <> · <a href={source.permalink} target="_blank" rel="noreferrer">open the post</a></>}.
       </div>
@@ -483,6 +483,7 @@ function DraftSource({ source }) {
         {fc.sizes ? 'The sizes were read from the caption: check them. ' : 'Add the size. '}
         Check the stock quantity and condition, then press Save & publish. Drafts are never shown to customers.
       </div>
+      {source.check?.length > 0 && <div className="small" style={{ marginTop: 4 }}><strong>Look at these photos first:</strong> {source.check.join('. ')}.</div>}
     </div>
   );
 }

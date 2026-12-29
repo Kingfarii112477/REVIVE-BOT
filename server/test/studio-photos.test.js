@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { cleanMask, contactLine, place, twoLooks } from '../../web/src/lib/studio/mask.js';
+import { zip } from '../../web/src/lib/studio/zip.js';
+import { movePhoto, photoKey } from '../../web/src/lib/studio/groups.js';
+
+const S = 100;
+const mask = (...boxes) => {
+  const m = new Float32Array(S * S);
+  for (const [x, y, w, h, v] of boxes) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) m[j * S + i] = v ?? 1;
+  return m;
+};
+const grey = (v) => new Uint8ClampedArray(S * S).fill(v);
+
+test('both shoes of a pair are kept, small bits of the background are dropped', () => {
+  const r = cleanMask(mask([10, 40, 30, 20], [55, 40, 30, 20], [5, 90, 2, 2]), grey(120), S);
+  assert.equal(r.alpha[50 * S + 20], 255);
+  assert.equal(r.alpha[50 * S + 70], 255);
+  assert.equal(r.alpha[91 * S + 6], 0);
+  assert.deepEqual(r.box, { x: 10, y: 40, w: 75, h: 20 });
+  assert.deepEqual(r.problems, []);
+});
+
+test('a dark inside of a shoe the model missed is filled; a gap that shows a bright table is not', () => {
+  const holed = () => mask([20, 30, 50, 40], [40, 45, 6, 6, 0]);
+  assert.equal(cleanMask(holed(), grey(15), S).alpha[47 * S + 42], 255);
+  assert.equal(cleanMask(holed(), grey(200), S).alpha[47 * S + 42], 0);
+});
+
+test('a part of the shoe the model was unsure about stays in the picture', () => {
+  const r = cleanMask(mask([20, 30, 50, 40], [40, 45, 8, 8, 0.3]), grey(150), S);
+  assert.equal(r.alpha[49 * S + 44], 255);
+  assert.deepEqual(r.problems, []);
+});
+
+test('when an unsure part lies at the edge of the shoe, the owner is asked to look', () => {
+  const r = cleanMask(mask([20, 30, 50, 40], [20, 40, 14, 14, 0.3]), grey(150), S);
+  assert.deepEqual(r.problems, ['unclear']);
+});
+
+test('two looks at a dark photo: what one of them missed is kept, and a large difference is shown to the owner', () => {
+  const whole = mask([20, 30, 50, 40]);
+  const toeless = mask([20, 30, 50, 40], [20, 60, 20, 10, 0]);
+  const r = twoLooks(toeless, whole, grey(30), S);
+  assert.equal(r.alpha[65 * S + 25], 255);
+  assert.deepEqual(r.box, { x: 20, y: 30, w: 50, h: 40 });
+  assert.deepEqual(r.problems, ['unclear']);
+  assert.deepEqual(twoLooks(whole, whole, grey(30), S).problems, []);
+  assert.deepEqual(twoLooks(mask(), whole, grey(30), S).problems, ['unclear']);
+  assert.deepEqual(twoLooks(mask(), mask(), grey(30), S).problems, ['none']);
+});
+
+test('a photo without a shoe is refused, a shoe at the edge is marked as cut off, a tiny one as too far', () => {
+  assert.deepEqual(cleanMask(mask([10, 10, 50, 50, 0.2]), grey(9), S).problems, ['none']);
+  assert.deepEqual(cleanMask(mask([0, 30, 60, 30]), grey(9), S).problems, ['cut']);
+  assert.deepEqual(cleanMask(mask([45, 45, 12, 8]), grey(9), S).problems, ['far']);
+});
+
+test('the shoe is centred on the floor, keeps its shape and fits the picture', () => {
+  for (const [w, h] of [[2000, 900], [900, 2000], [400, 380]]) {
+    const p = place({ w, h }, { width: 1536, height: 2048 });
+    assert.ok(Math.abs(p.w / p.h - w / h) < 0.01);
+    assert.ok(p.x >= 100 && p.x + p.w <= 1436 && p.y >= 150 && p.y + p.h <= 1900);
+    assert.ok(Math.abs(p.x * 2 + p.w - 1536) <= 1);
+  }
+});
+
+test('the shadow follows the lowest points that touch the floor, not a sole in the air', () => {
+  const { alpha, box } = cleanMask(mask([10, 40, 30, 40], [55, 30, 30, 20]), grey(120), S);
+  const line = contactLine(alpha, S, box);
+  assert.equal(line[15], 79);
+  assert.equal(line[70], -1);
+});
+
+test('the download is a real zip: same names, same bytes', async () => {
+  const files = [{ name: '001-a.jpg', data: new Uint8Array([1, 2, 3]) }, { name: '002-جوتا.jpg', data: new Uint8Array(5000).fill(7) }];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'));
+  fs.writeFileSync(path.join(dir, 'x.zip'), Buffer.from(await zip(files).arrayBuffer()));
+  const out = execFileSync('python3', ['-c', `import zipfile,json;z=zipfile.ZipFile(${JSON.stringify(path.join(dir, 'x.zip'))});assert z.testzip() is None;print(json.dumps([[i.filename,i.file_size] for i in z.infolist()]))`]);
+  assert.deepEqual(JSON.parse(out), [['001-a.jpg', 3], ['002-جوتا.jpg', 5000]]);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('a photo moved to another product leaves the first one, and an empty product disappears', () => {
+  const g = { products: [{ id: 1, photos: [{ index: 0, angle: 'pair' }] }, { id: 2, photos: [{ index: 1, angle: 'side' }] }], left: [2] };
+  const a = movePhoto(g, 2, 1);
+  assert.deepEqual(a.products[0].photos.map((p) => p.index), [0, 2]);
+  assert.deepEqual(a.left, []);
+  const b = movePhoto(a, 1, 'new');
+  assert.deepEqual(b.products.map((p) => p.photos.map((x) => x.index)), [[0, 2], [1]]);
+  const c = movePhoto(b, 1, null);
+  assert.deepEqual(c.products.map((p) => p.id), [1]);
+  assert.deepEqual(c.left, [1]);
+});
+
+test('the same photos give the same key in any order, other photos another key', async () => {
+  const f = (s) => new Blob([s]);
+  assert.equal(await photoKey([f('a'), f('b')]), await photoKey([f('b'), f('a')]));
+  assert.notEqual(await photoKey([f('a')]), await photoKey([f('a'), f('b')]));
+  assert.match(await photoKey([f('a')]), /^[0-9a-f]{64}$/);
+});

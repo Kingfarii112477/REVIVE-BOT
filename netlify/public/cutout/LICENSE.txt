@@ -1,0 +1,5 @@
+shoe-cutout-1.onnx
+IS-Net "general use" weights by Xuebin Qin and others (Dichotomous Image Segmentation, https://github.com/xuebinqin/DIS),
+in the ONNX form published by the rembg project (https://github.com/danielgatis/rembg).
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Changed for REVIVE PK: the filters are stored as 8-bit numbers and the extra outputs are removed.

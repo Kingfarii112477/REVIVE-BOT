@@ -60,6 +60,21 @@ Common header names (`Product Name`, `Price`, `Qty`, `Images` …) are recognise
   - Uncertain points are listed for you to check.
 - Nothing is saved until you press **Save**. From the analyzer, new products are saved **hidden** unless you switch on "Publish now".
 
+## Studio photos
+
+Dashboard → **Studio photos** (`web/src/pages/Studio.jsx`): up to 100 phone photos become 1536 × 2048 pictures on a black studio background.
+
+- **The shoe is never redrawn.** A cut-out model finds the shoe; its pixels are only resized and placed on a drawn background with a shadow. No picture-making AI is used.
+- **In the browser.** The model (`netlify/public/cutout/`, 47 MB, IS-Net, Apache 2.0) is loaded once and kept in the browser. The photos are not uploaded for this step, and it costs nothing. The page must stay open.
+- **Dark photos are looked at twice**, as they are and brightened, because black soles disappear on a black cloth. Where the two looks differ the photo is marked *Check*, as it is when the shoe touches the edge or is very small.
+- **Speed:** all processor cores are used when the browser allows it (`Cross-Origin-Embedder-Policy` on `/studio` and `/assets`). Safari uses one core and is slower.
+
+Then, when the switch is on:
+
+1. `POST /api/ai/studio/groups` sends small copies of all photos to Gemini in one request; it sorts them into pairs, names the angle and reports a hand, a single shoe or a blurry photo.
+2. For each pair the AI is sure about, `POST /api/ai/studio/draft` writes the listing (one request per pair) and the photos are saved with their angle. Unsure pairs wait for **Make draft**.
+3. The result is a **draft**: not live, no price, no size. The owner fills them in and publishes. The same photos never make a second draft.
+
 ## Marketing agent
 
 **AI studio → Marketing agent**

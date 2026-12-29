@@ -17,6 +17,7 @@ In ke liye na code chahiye, na deploy:
 | Kaam | Dashboard ka page |
 |---|---|
 | Product, size, price, stock, photo, video | Inventory |
+| Mobile ki photos se black studio photos, aur un se draft products | Studio photos |
 | Dukaan ki photo, video, sections | Online shop |
 | AI ko nayi hidayat dena | AI settings |
 | Welcome message, follow-ups | Automation |
@@ -24,6 +25,14 @@ In ke liye na code chahiye, na deploy:
 | WhatsApp number ka token badalna | WhatsApp accounts |
 | Team member jorna ya band karna | Team & permissions |
 | Backup download | WhatsApp accounts → Backup |
+
+### Studio photos ka tareeqa
+
+1. Dono joote sath rakhein, kaale kapre par, haath nazar na aaye, poora joota photo mein ho.
+2. Dashboard → **Studio photos** → ek dafa mein 100 tak photos chunein. Page khula rakhein.
+3. Joota waisa hi rehta hai: daagh, shikan aur rang nahi badalte. Sirf background badalta hai.
+4. Jis photo par **Check** likha ho, us ko zaroor dekhein. **Replace** se nayi photo dein.
+5. AI photos ko jodon mein baant kar **draft** banata hai. Draft kabhi khud live nahi hota: size aur price aap likhte hain, phir publish.
 
 ## 2. Code badalna
 
