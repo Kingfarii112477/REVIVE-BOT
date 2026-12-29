@@ -1,14 +1,17 @@
-/** Runs beside the page: finds the shoes in a photo and puts exactly those pixels in the studio. Nothing leaves the browser. */
+/** Runs beside the page: finds the shoes in a photo and puts exactly those pixels in the studio. This part works without the internet. */
 import * as ort from 'onnxruntime-web/wasm';
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import mjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
+import { gapIn, tilt } from './arrange.js';
 import { cleanMask, place, twoLooks } from './mask.js';
-import { PICTURE, shadow, stagePixels } from './stage.js';
+import { PICTURE, shadow, square, stagePixels } from './stage.js';
 
 const MODEL = '/cutout/shoe-cutout-1.onnx';
 const N = 1024;
 const GRID = 4;
 const DARK_CLOTH = 90;
+const DARK_PHOTO = 80; // even the brightest places are darker than this
+const AS_TAKEN = { turn: 0, level: false, gap: true, scale: 1 };
 
 /** The model is 47 MB: kept in the browser after the first time. */
 async function modelBytes(onProgress) {
@@ -58,13 +61,16 @@ async function look(px, light) {
   return answer[session.outputNames[0]].data;
 }
 
-async function make(file) {
-  let photo;
+async function openPhoto(file) {
   try {
-    photo = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
     throw new Error(/hei[cf]/i.test(file.type + file.name) ? 'This browser cannot open HEIC. Set the camera to JPEG.' : 'This file could not be opened as a photo.');
   }
+}
+
+/** Finds the shoes: { shape: a canvas that is solid where the shoes are, problems }. */
+async function find(photo) {
   const [, small] = canvas(N, N);
   small.drawImage(photo, 0, 0, N, N);
   const px = small.getImageData(0, 0, N, N).data;
@@ -73,53 +79,144 @@ async function make(file) {
   const first = await look(px, (v) => v);
   let around = 0;
   let empties = 0;
-  for (let i = 0; i < N * N; i++) if (first[i] < 0.1) { around += grey[i]; empties++; }
+  let bright = 0;
+  for (let i = 0; i < N * N; i++) {
+    if (first[i] < 0.1) { around += grey[i]; empties++; }
+    if (grey[i] > DARK_PHOTO) bright++;
+  }
   // Brightened only for finding the shoe: the picture itself is made from the untouched photo.
   const { alpha, box, problems } = around / empties < DARK_CLOTH ? twoLooks(first, await look(px, Math.sqrt), grey, N) : cleanMask(first, grey, N);
   if (!box) throw new Error('No shoe found in this photo.');
-
-  const [sx, sy] = [photo.width / N, photo.height / N];
-  const from = { x: box.x * sx, y: box.y * sy, w: box.w * sx, h: box.h * sy };
-  const at = place(from, PICTURE);
-  if (Math.max(from.w, from.h) < 500 && !problems.includes('far')) problems.push('far');
-
-  // The shoe exactly as photographed: only its size changes.
-  const [cut, c] = canvas(at.w, at.h);
-  c.drawImage(photo, from.x, from.y, from.w, from.h, 0, 0, at.w, at.h);
+  if (Math.max((box.w * photo.width) / N, (box.h * photo.height) / N) < 500 && !problems.includes('far')) problems.push('far');
+  if (bright < N * N * 0.01) problems.push('dark');
   const [shape, m] = canvas(N, N);
   const shapePx = new ImageData(N, N);
   for (let i = 0; i < N * N; i++) shapePx.data[i * 4 + 3] = alpha[i];
   m.putImageData(shapePx, 0, 0);
-  c.globalCompositeOperation = 'destination-in';
-  c.drawImage(shape, box.x, box.y, box.w, box.h, 0, 0, at.w, at.h);
+  return { shape, problems };
+}
 
-  const [out, o] = canvas(PICTURE.width, PICTURE.height);
-  o.putImageData(new ImageData(stagePixels(at), PICTURE.width, PICTURE.height), 0, 0);
+/** Puts the shoes in the studio. arrange: { turn: quarter turns in degrees, level: make the soles level, gap: bring two shoes together, scale }. */
+async function stage(photo, shape, { turn, level, gap, scale }) {
+  /** Draws the photo (or its shape, which has the same size) turned by deg, so that the point x, y of the turned photo lands at 0, 0. */
+  const frame = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
+    const [w, h] = [photo.width * c + photo.height * s, photo.width * s + photo.height * c];
+    const draw = (ctx, image, k, x = 0, y = 0) => {
+      ctx.save();
+      ctx.translate((w / 2 - x) * k, (h / 2 - y) * k);
+      ctx.rotate(a);
+      ctx.drawImage(image, (-photo.width * k) / 2, (-photo.height * k) / 2, photo.width * k, photo.height * k);
+      ctx.restore();
+    };
+    return { w, h, draw };
+  };
+  const outline = (f) => {
+    const s = N / Math.max(f.w, f.h);
+    const [w, h] = [Math.ceil(f.w * s), Math.ceil(f.h * s)];
+    const [, ctx] = canvas(w, h);
+    f.draw(ctx, shape, s);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    return { s, w, h, solid: Uint8Array.from({ length: w * h }, (_, i) => px[i * 4 + 3]) };
+  };
+  let f = frame(turn);
+  let o = outline(f);
+  const lean = level ? tilt(o.solid, o.w, o.h) : 0;
+  if (Math.abs(lean) >= 1.5) { f = frame(turn + lean); o = outline(f); }
+
+  let [x0, y0, x1, y1, area] = [o.w, o.h, 0, 0, 0];
+  for (let y = 0; y < o.h; y++) for (let x = 0; x < o.w; x++) {
+    const v = o.solid[y * o.w + x];
+    if (v > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+    if (v > 128) area++;
+  }
+  const space = gap ? gapIn(o.solid, o.w, o.h) : null;
+  const cutOut = (space?.cut || 0) / o.s;
+  const box = { x: x0 / o.s, y: y0 / o.s, w: (x1 - x0) / o.s - cutOut, h: (y1 - y0) / o.s };
+  const at = place(box, PICTURE, scale);
+  const k = at.w / box.w;
+
+  // The shoes exactly as photographed: only their size and place change.
+  const paint = (image) => {
+    const [whole, ctx] = canvas(at.w, at.h);
+    if (!space) { f.draw(ctx, image, k, box.x, box.y); return [whole, ctx]; }
+    const edge = Math.round((space.at / o.s - box.x) * k);
+    for (const [from, width, skip] of [[0, edge, 0], [edge, at.w - edge, cutOut]]) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(from, 0, width, at.h);
+      ctx.clip();
+      f.draw(ctx, image, k, box.x + skip, box.y);
+      ctx.restore();
+    }
+    return [whole, ctx];
+  };
+  const [cut, c] = paint(photo);
+  const [mask] = paint(shape);
+  c.globalCompositeOperation = 'destination-in';
+  c.drawImage(mask, 0, 0);
+
+  const [out, ctx] = canvas(PICTURE.width, PICTURE.height);
+  ctx.putImageData(new ImageData(stagePixels(at), PICTURE.width, PICTURE.height), 0, 0);
   const [gw, gh] = [PICTURE.width / GRID, PICTURE.height / GRID];
   const [, g] = canvas(gw, gh);
-  g.drawImage(shape, box.x, box.y, box.w, box.h, at.x / GRID, at.y / GRID, at.w / GRID, at.h / GRID);
+  g.drawImage(mask, at.x / GRID, at.y / GRID, at.w / GRID, at.h / GRID);
   const solid = g.getImageData(0, 0, gw, gh).data;
   const dark = shadow(Uint8Array.from({ length: gw * gh }, (_, i) => solid[i * 4 + 3]), gw, gh);
   const [below, b] = canvas(gw, gh);
   const darkPx = new ImageData(gw, gh);
   for (let i = 0; i < gw * gh; i++) darkPx.data[i * 4 + 3] = dark[i] * 255;
   b.putImageData(darkPx, 0, 0);
-  o.drawImage(below, 0, 0, PICTURE.width, PICTURE.height);
-  o.drawImage(cut, at.x, at.y);
+  ctx.drawImage(below, 0, 0, PICTURE.width, PICTURE.height);
+  ctx.drawImage(cut, at.x, at.y);
 
-  // A small square around the shoes, for the list on the page and for sorting.
-  const side = Math.min(PICTURE.width, Math.max(at.w, at.h) * 1.06);
+  const r = square(at, PICTURE);
   const [thumb, t] = canvas(448, 448);
-  const left = Math.max(0, Math.min(PICTURE.width - side, at.x + at.w / 2 - side / 2));
-  t.drawImage(out, left, Math.max(0, at.y + at.h / 2 - side / 2), side, side, 0, 0, 448, 448);
-  photo.close();
-  return { picture: await jpeg(out, 0.92), thumb: await jpeg(thumb, 0.8), problems };
+  t.drawImage(out, r.x, r.y, r.side, r.side, 0, 0, 448, 448);
+  return { picture: await jpeg(out, 0.92), thumb: await jpeg(thumb, 0.8), sheet: await jpeg(fourWays(cut, 0), 0.8), again: await jpeg(fourWays(cut, 2), 0.8), at, area: (area * (k / o.s) ** 2) / scale ** 2 };
 }
 
-self.onmessage = async ({ data: { id, file } }) => {
+/** The shoes four times, each turned a quarter further, beginning with first quarter turns: the AI says which one stands. Without floor and shadow, which would give a wrong answer away. */
+function fourWays(cut, first) {
+  const size = 380;
+  const [sheet, ctx] = canvas(size * 2 + 20, size * 2 + 20);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  const k = (size * 0.94) / Math.max(cut.width, cut.height);
+  ['A', 'B', 'C', 'D'].forEach((name, i) => {
+    const [x, y] = [(i % 2) * (size + 20), Math.floor(i / 2) * (size + 20)];
+    ctx.fillStyle = '#1c1c1e';
+    ctx.fillRect(x, y, size, size);
+    ctx.save();
+    ctx.translate(x + size / 2, y + size / 2);
+    ctx.rotate(((i + first) * Math.PI) / 2);
+    ctx.drawImage(cut, (-cut.width * k) / 2, (-cut.height * k) / 2, cut.width * k, cut.height * k);
+    ctx.restore();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x, y, 44, 48);
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 38px sans-serif';
+    ctx.fillText(name, x + 8, y + 38);
+  });
+  return sheet;
+}
+
+/** job: { file } for a new photo; with { shape, arrange } the shoes were found before and are only placed anew. */
+async function make({ file, shape: known, arrange }) {
+  const photo = await openPhoto(file);
   try {
-    session ??= start();
-    session = await session;
+    if (known) return await stage(photo, await createImageBitmap(known), arrange);
+    const { shape, problems } = await find(photo);
+    return { ...(await stage(photo, shape, AS_TAKEN)), problems, shape: await shape.convertToBlob({ type: 'image/png' }) };
+  } finally {
+    photo.close();
+  }
+}
+
+self.onmessage = async ({ data: { id, ...job } }) => {
+  try {
+    if (!job.shape) { session ??= start(); session = await session; }
   } catch (err) {
     session = undefined;
     self.postMessage({ type: 'failed', id, error: err.message, fatal: true });
@@ -127,7 +224,7 @@ self.onmessage = async ({ data: { id, file } }) => {
   }
   try {
     self.postMessage({ type: 'started' });
-    self.postMessage({ type: 'done', id, ...(await make(file)) });
+    self.postMessage({ type: 'done', id, ...(await make(job)) });
   } catch (err) {
     self.postMessage({ type: 'failed', id, error: err.message });
   }

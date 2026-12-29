@@ -64,7 +64,10 @@ Common header names (`Product Name`, `Price`, `Qty`, `Images` …) are recognise
 
 Dashboard → **Studio photos** (`web/src/pages/Studio.jsx`): up to 100 phone photos become 1536 × 2048 pictures in a dark studio: one spotlight on the shoes, which stand on a floor and throw a shadow made from their own outline.
 
-- **The shoe is never redrawn.** A cut-out model finds the shoe; its pixels are only resized and placed on a drawn background with a shadow. No picture-making AI is used.
+- **The shoe is the photo.** A cut-out model finds the shoe; its pixels are only moved, turned and resized on a drawn background with a shadow. A picture-making AI is used only when the owner asks for it on a photo (below).
+- **Put right without AI pictures** (`lib/studio/arrange.js`): sideways and upside-down photos are turned, a crooked shoe is made level (side, front and back views, up to 9°), two shoes far apart come closer, and all photos of a pair show the shoes about equally large. **Turn** and **As I took it** in the comparison change that by hand.
+- **Close look.** `POST /api/ai/studio/check` (8 photos at a time, three Gemini requests) reports loose laces, a folded tongue, loose dirt, a tag, paper, a hand or a fallen shoe, and which way up the photo is. Two models are asked that, and a photo is only turned when both agree; otherwise the owner is asked to look. When the daily limit is used up the photos go on unchecked and the page says so.
+- **Fix with AI** (`services/studioFix.js`, `lib/studio/edit.js`): Google's Nano Banana 2.1 through the shop's Cloudinary account ties laces, pulls up the tongue, or removes a tag, paper or a hand. Only the places that changed are taken from its picture; when more than 15% changed the picture is refused. The owner compares both and says yes. Dirt, stains and wear are never sent to be removed. About 5 Cloudinary image credits per photo; the free plan showed 50 credits per period. When they are used up nothing is charged and the page says so.
 - **In the browser.** The model (`netlify/public/cutout/`, 47 MB, IS-Net, Apache 2.0) is loaded once and kept in the browser. The photos are not uploaded for this step, and it costs nothing. The page must stay open.
 - **Dark photos are looked at twice**, as they are and brightened, because black soles disappear on a black cloth. Where the two looks differ the photo is marked *Check*, as it is when the shoe touches the edge or is very small.
 - **Speed:** all processor cores are used when the browser allows it (`Cross-Origin-Embedder-Policy` on `/studio` and `/assets`). Safari uses one core and is slower.
@@ -72,7 +75,7 @@ Dashboard → **Studio photos** (`web/src/pages/Studio.jsx`): up to 100 phone ph
 Then, when the switch is on:
 
 1. `POST /api/ai/studio/groups` sends small copies of all photos to Gemini in one request; it sorts them into pairs, names the angle and reports a hand, a single shoe or a blurry photo.
-2. For each pair the AI is sure about, `POST /api/ai/studio/draft` writes the listing (one request per pair) and the photos are saved with their angle. Unsure pairs wait for **Make draft**.
+2. For each pair the AI is sure about, `POST /api/ai/studio/draft` writes the listing (one request per pair) and the photos are saved with their angle, the best one first. Unsure pairs, and pairs with something to put right, wait for **Make draft**.
 3. The result is a **draft**: not live, no price, no size. The owner fills them in and publishes. The same photos never make a second draft.
 
 ## Marketing agent

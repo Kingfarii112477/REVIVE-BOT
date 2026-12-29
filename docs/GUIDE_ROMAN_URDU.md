@@ -36,9 +36,12 @@ In ke liye na code chahiye, na deploy:
 
 1. Dono joote sath rakhein, kaale kapre par, haath nazar na aaye, poora joota photo mein ho.
 2. Dashboard → **Studio photos** → ek dafa mein 100 tak photos chunein. Page khula rakhein.
-3. Joota waisa hi rehta hai: daagh, shikan aur rang nahi badalte. Sirf background badalta hai.
-4. Jis photo par **Check** likha ho, us ko zaroor dekhein. **Replace** se nayi photo dein.
-5. AI photos ko jodon mein baant kar **draft** banata hai. Draft kabhi khud live nahi hota: size aur price aap likhte hain, phir publish.
+3. Tirchi, ulti ya leti hui photo khud seedhi hoti hai, aur ek jode ki sab photos mein joota taqreeban barabar size ka hota hai. Pasand na aaye to photo khol kar **Turn** ya **As I took it** dabayein.
+4. AI batata hai agar laces khule hain, tag ya kaghaz laga hai, mitti hai ya haath nazar aa raha hai. AI kabhi chook bhi jata hai, is liye photos par ek nazar zaroor daalein.
+5. **Fix with AI** (Google Nano Banana) laces bandh karta hai, ya tag, kaghaz aur haath hatata hai. Taqreeban aadha minute lagta hai. Pehle dono tasveerein dekhein, phir **Use the AI picture** dabayein. AI ki tasveer se sirf badli hui jagah li jati hai, baqi asal photo rehti hai.
+6. Daagh, shikan aur ghisai AI kabhi nahi chhupata: customer ko asal haalat nazar aani chahiye.
+7. AI ke muft credits thore hain (Cloudinary ke muft plan mein 50, ek photo taqreeban 5). Khatam hon to paise nahi kat-te; laces haath se bandh kar ke **Replace** se nayi photo dein.
+8. AI photos ko jodon mein baant kar **draft** banata hai. Jis jode mein kuch theek karna ho woh ruk jata hai: theek karein, ya **Make draft** daba kar waisa hi rakhein. Draft kabhi khud live nahi hota: size aur price aap likhte hain, phir publish.
 
 ### Kai joote ek sath share karna
 
