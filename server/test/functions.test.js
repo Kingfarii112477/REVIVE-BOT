@@ -228,7 +228,7 @@ describe('half-hourly schedule', () => {
     try {
       const { default: cron } = await import('../../netlify/functions/cron.mjs');
       await cron(); // a shop that does not answer must not stop the jobs
-      assert.deepEqual(seen.sort(), ['/.netlify/functions/worker', '/api/shop/catalog?v=2']);
+      assert.deepEqual(seen.sort(), ['/.netlify/functions/worker', '/.netlify/functions/worker', '/api/shop/catalog?v=2']);
     } finally {
       for (const [k, v] of [['URL', was.url], ['ENABLE_SCHEDULER', was.on]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
       site.close();

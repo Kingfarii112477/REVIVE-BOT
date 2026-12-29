@@ -32,6 +32,7 @@ import { AdminContext } from './lib/admin.js';
 import { AccountsProvider } from './lib/accounts.jsx';
 
 // Loaded only when someone opens it, so the rest of the dashboard stays small.
+const Autopilot = lazy(() => import('./pages/Autopilot.jsx'));
 const Studio = lazy(() => import('./pages/Studio.jsx'));
 const MetaAds = lazy(() => import('./pages/MetaAds.jsx'));
 
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="social" element={<SocialMedia />} />
         <Route path="inventory/import" element={<ImportCsv />} />
         <Route path="ai/analyzer" element={<ImageAnalyzer />} />
+        <Route path="autopilot" element={<Suspense fallback={<Spinner />}><Autopilot admin={admin} /></Suspense>} />
         <Route path="studio" element={<Suspense fallback={<Spinner />}><Studio /></Suspense>} />
         <Route path="marketing" element={<Marketing />} />
         <Route path="media" element={<MediaLibrary />} />
