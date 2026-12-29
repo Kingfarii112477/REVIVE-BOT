@@ -121,9 +121,9 @@ export function twoLooks(first, bright, grey, n) {
   return { alpha: a.alpha.map((v, i) => Math.max(v, b.alpha[i])), box, problems: [...problems], area: Math.max(a.area, b.area) };
 }
 
-/** Where the shoes stand: centred, as large as the picture allows, with their lowest point on the floor line. */
-export function place(box, { width, height }) {
-  const k = Math.min((width * 0.81) / box.w, (height * 0.62) / box.h);
+/** Where the shoes stand: centred, as large as the picture allows (times scale), with their lowest point on the floor line. */
+export function place(box, { width, height }, scale = 1) {
+  const k = scale * Math.min((width * 0.81) / box.w, (height * 0.62) / box.h);
   const w = Math.round(box.w * k);
   const h = Math.round(box.h * k);
   // Low shoes stand on the floor line; tall ones (soles, views from above) move to the middle.

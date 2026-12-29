@@ -2,6 +2,13 @@
 export const PICTURE = { width: 1536, height: 2048 };
 const HORIZON = 0.5;
 
+/** A square around the shoes, inside the picture: for the list on the page, for sorting and for the picture AI. */
+export function square(at, { width, height } = PICTURE) {
+  const side = Math.round(Math.min(width, Math.max(at.w, at.h) * 1.1));
+  const within = (middle, size) => Math.round(Math.max(0, Math.min(size - side, middle - side / 2)));
+  return { x: within(at.x + at.w / 2, width), y: within(at.y + at.h / 2, height), side };
+}
+
 /** RGBA pixels of the empty studio; the light is aimed at `at`, the place of the shoes. */
 export function stagePixels(at, { width, height } = PICTURE) {
   const px = new Uint8ClampedArray(width * height * 4);

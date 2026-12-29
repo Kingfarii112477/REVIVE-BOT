@@ -11,7 +11,8 @@ import {
   updateMarketing,
 } from '../services/marketing.js';
 import { getProduct } from '../services/products.js';
-import { draftFromPhotos, groupPhotos, MAX_STUDIO_PHOTOS } from '../services/studio.js';
+import { checkPhotos, draftFromPhotos, groupPhotos, MAX_CHECK_PHOTOS, MAX_STUDIO_PHOTOS } from '../services/studio.js';
+import { AI_FIXES, fixResult, startFix } from '../services/studioFix.js';
 
 const idParam = (v) => {
   const n = Number.parseInt(v, 10);
@@ -56,6 +57,25 @@ aiRouter.post('/analyze-product/:id', asyncHandler(async (req, res) => {
 // ---------------------------------------------------------------- studio photos → drafts
 const small = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024, files: MAX_STUDIO_PHOTOS } });
 const asImages = (files) => (files || []).map((f) => ({ buffer: f.buffer, mimeType: 'image/jpeg' }));
+
+/** Which way up each photo is, and what to put right first (open laces, a tag, dirt). Nothing is saved. */
+aiRouter.post('/studio/check', small.fields(['files', 'sheets', 'again'].map((name) => ({ name, maxCount: MAX_CHECK_PHOTOS }))), asyncHandler(async (req, res) => {
+  const { files = [], sheets = [], again = [] } = req.files || {};
+  if (!files.length || files.length !== sheets.length || files.length !== again.length) throw new HttpError(400, 'Add photos first');
+  res.json({ photos: await checkPhotos(asImages(files), asImages(sheets), asImages(again)) });
+}));
+
+/** The picture AI puts one photo right. The owner compares both pictures before the new one is used. */
+aiRouter.post('/studio/fix', small.array('files', 1), asyncHandler(async (req, res) => {
+  let what;
+  try { what = JSON.parse(req.body.what); } catch { /* said below */ }
+  if (!req.files?.length || !Array.isArray(what) || !what.length || !what.every((w) => AI_FIXES.includes(w))) throw new HttpError(400, 'Say what to put right');
+  res.status(202).json(await startFix(asImages(req.files)[0], [...new Set(what)]));
+}));
+
+aiRouter.get('/studio/fix/:task', asyncHandler(async (req, res) => {
+  res.json(await fixResult(req.params.task, String(req.query.ref || '')));
+}));
 
 /** Which photos show the same pair, and from which side. Nothing is saved. */
 aiRouter.post('/studio/groups', small.array('files', MAX_STUDIO_PHOTOS), asyncHandler(async (req, res) => {

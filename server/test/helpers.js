@@ -33,7 +33,7 @@ export function toneWav(seconds = 1, rate = 24000) {
 
 export async function startMocks() {
   // media: { [mediaId]: { mimeType, buffer } } served by the media download endpoints.
-  const graph = { sent: [], reads: [], failNext: 0, cloudinary: [], uploads: [], media: {}, failUpload: 0 };
+  const graph = { sent: [], reads: [], failNext: 0, cloudinary: [], generate: [], uploads: [], media: {}, failUpload: 0 };
   let outId = 0;
   let cldId = 0;
   let upId = 0;
@@ -76,12 +76,19 @@ export async function startMocks() {
     }
     // Stand-in for the Cloudinary upload/destroy API (CLOUDINARY_API_BASE=<mock>/cld).
     if (req.url.startsWith('/cld/')) {
-      graph.cloudinary.push({ method: req.method, url: req.url, raw });
+      graph.cloudinary.push({ method: req.method, url: req.url, raw, auth: req.headers.authorization });
+      if (req.url.includes('/generate/')) {
+        const next = graph.generate.shift() || { status: 500, body: {} };
+        res.statusCode = next.status;
+        return res.end(JSON.stringify(next.body));
+      }
+      if (req.method === 'GET') return res.end(Buffer.from('ai-picture'));
       if (req.url.endsWith('/destroy')) return res.end(JSON.stringify({ result: 'ok' }));
       cldId++;
       return res.end(JSON.stringify({
         secure_url: `https://res.cloudinary.com/testcloud/image/upload/v1/revive-pk/products/img${cldId}.jpg`,
         public_id: `revive-pk/products/img${cldId}`,
+        asset_id: `asset${cldId}`,
       }));
     }
     const body = raw ? JSON.parse(raw) : null;
@@ -284,6 +291,7 @@ export async function setupApp({ extraEnv } = {}) {
     mocks.graph.sent.length = 0;
     mocks.graph.reads.length = 0;
     mocks.graph.cloudinary.length = 0;
+    mocks.graph.generate.length = 0;
     mocks.graph.failNext = 0;
     mocks.graph.uploads.length = 0;
     mocks.graph.media = {};

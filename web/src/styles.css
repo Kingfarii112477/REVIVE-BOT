@@ -777,6 +777,12 @@ button.ads-bar-row { cursor: pointer; } button.ads-bar-row:hover { background: v
 .studio-grid .bad > button { box-shadow: 0 0 0 2px var(--bad); }
 .studio-grid .bad figcaption { color: var(--text); }
 .studio-grid figcaption .row { margin-top: 5px; flex-wrap: wrap; gap: 6px; }
+.studio-grid figcaption .err { color: var(--bad); }
+.studio-compare + .row, .studio-compare + p { margin-top: 14px; }
+.studio-ai { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; }
+.studio-ai > div { flex: 1 1 260px; min-width: 0; }
+.studio-ai strong { display: flex; align-items: center; gap: 7px; }
+.studio-ai p { margin: 4px 0 0; }
 .studio-product { padding: 14px 0; border-top: 1px solid var(--line); }
 .studio-product:first-of-type { margin-top: 12px; }
 .studio-strip { display: flex; gap: 10px; margin-top: 10px; overflow-x: auto; padding-bottom: 6px; }

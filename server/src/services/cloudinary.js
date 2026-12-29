@@ -39,7 +39,7 @@ export async function uploadImage(buffer, mimeType, filename = 'product.jpg', fo
   form.append('folder', folder);
   form.append('signature', sign(params));
   const data = await call('/image/upload', form);
-  return { url: data.secure_url, publicId: data.public_id, width: data.width ?? null, height: data.height ?? null };
+  return { url: data.secure_url, publicId: data.public_id, assetId: data.asset_id, width: data.width ?? null, height: data.height ?? null };
 }
 
 export async function deleteImage(publicId) {

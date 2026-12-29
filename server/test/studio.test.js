@@ -4,6 +4,41 @@ import { setupApp } from './helpers.js';
 
 // Loaded after the test settings are in place.
 let normalizeGroups;
+let normalizeChecks;
+
+describe('a close look at each photo', () => {
+  // The second sheet shows the same photo with the half-turned one first, so its letters mean something else.
+  const again = (answer) => ({ photos: answer.photos.map((p) => ({ ...p, standing: { A: 'C', B: 'D', C: 'A', D: 'B' }[p.standing] || p.standing })) });
+
+  test('which way up, and what to put right; unknown advice is dropped and nothing is guessed', () => {
+    const ways = { photos: [{ index: 0, standing: 'B' }, { index: 1, standing: 'A' }, { index: 2, standing: 'C' }, { index: 3, standing: 'D' }, { index: 4, standing: 'C' }, { index: 5, standing: 'none' }] };
+    const c = normalizeChecks({ photos: [
+      { index: 0, angle: 'front', laces: 'loose', fix: [{ what: 'hand', where: 'left' }, { what: 'hand', where: 'right' }, { what: 'repaint', where: 'both' }] },
+      { index: 1, angle: 'side', laces: 'tied', fix: [{ what: 'tag', where: 'somewhere' }, 'laces', null] },
+      { index: 2, angle: 'sole', laces: 'not_visible', fix: 'laces' },
+      { index: 3, angle: 'back' }, { index: 4, angle: 'back' }, { index: 5, angle: 'magic' },
+      { index: 0, angle: 'sole' }, { index: 99, angle: 'side' }, null,
+    ] }, [ways, again(ways)], 7);
+    assert.deepEqual(c.map((x) => x.turn), [90, 0, 0, 270, 180, 0, 0]); // a sole has no right way up
+    assert.deepEqual(c.map((x) => x.fix), [[{ what: 'laces', where: 'both' }, { what: 'hand', where: 'both' }], [{ what: 'tag', where: 'both' }], [], [], [], [], []]);
+    assert.deepEqual(c.map((x) => x.angle), ['front', 'side', 'sole', 'back', 'back', 'other', 'other']);
+    assert.equal(normalizeChecks(null, [], 2).length, 2);
+  });
+
+  test('a photo is turned only when both opinions agree', () => {
+    const photos = [0, 1, 2].map((index) => ({ index, angle: 'side', laces: 'tied', fix: [] }));
+    const says = (...way) => ({ photos: way.map((standing, index) => ({ index, standing })) });
+    assert.deepEqual(normalizeChecks({ photos }, [says('B', 'C', 'D'), again(says('B', 'A', 'none'))], 3).map((x) => x.turn), [90, 0, 0]);
+    assert.deepEqual(normalizeChecks({ photos }, [says('B', 'C', 'D'), null], 3).map((x) => x.turn), [0, 0, 0]);
+    // One of them saw it lying wrong: the owner is asked.
+    const asked = (...o) => normalizeChecks({ photos }, o, 3).map((x) => x.fix.map((f) => f.what).join());
+    assert.deepEqual(asked(says('B', 'C', 'D'), again(says('B', 'A', 'none'))), ['', 'turn', 'turn']);
+    assert.deepEqual(asked(says('A', 'none', 'none'), again(says('none', 'none', 'A'))), ['', '', '']);
+    // A model that always answers the first letter is caught.
+    assert.deepEqual(asked(says('A', 'A', 'A'), says('A', 'A', 'A')), ['turn', 'turn', 'turn']);
+    assert.deepEqual(asked(says('D', 'A', 'none'), null), ['turn', '', '']);
+  });
+});
 
 describe('photos sorted into pairs', () => {
   const p = (index, angle = 'side', problem = 'none') => ({ index, angle, problem });
@@ -31,6 +66,15 @@ describe('photos sorted into pairs', () => {
     assert.deepEqual(g.products[1].photos, [{ index: 2, angle: 'other', problem: 'none' }]);
   });
 
+  test('the best photo comes first, but never a sole or one with something wrong', () => {
+    const order = (cover, over = {}) => normalizeGroups({ products: [{ sure: true, cover, photos: [p(0, 'pair'), p(1, 'side'), { ...p(2, 'pair'), ...over }, p(3, 'sole')] }] }, 4).products[0].photos.map((x) => x.index);
+    assert.deepEqual(order(2), [2, 0, 1, 3]);
+    assert.deepEqual(order(1), [1, 0, 2, 3]);
+    assert.deepEqual(order(3), [0, 2, 1, 3]);
+    assert.deepEqual(order(2, { problem: 'cut_off' }), [0, 2, 1, 3]);
+    assert.deepEqual(order(77), [0, 2, 1, 3]);
+  });
+
   test('an unreadable answer leaves all photos for the owner', () => {
     assert.deepEqual(normalizeGroups(null, 2), { products: [], left: [0, 1] });
   });
@@ -45,7 +89,7 @@ before(async () => {
       CLOUDINARY_API_BASE: `${mocks.graphUrl}/cld`, CLOUDINARY_FOLDER: 'revive-pk/products',
     }),
   });
-  ({ normalizeGroups } = await import('../src/services/studio.js'));
+  ({ normalizeGroups, normalizeChecks } = await import('../src/services/studio.js'));
 });
 after(async () => { await t.close(); });
 beforeEach(async () => {
@@ -60,6 +104,7 @@ beforeEach(async () => {
 
 const json = (obj) => [{ text: JSON.stringify(obj) }];
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+const AGAIN = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9, 9]);
 const form = (n, fields = {}) => {
   const f = new FormData();
   for (let i = 0; i < n; i++) f.append('files', new Blob([JPEG], { type: 'image/jpeg' }), `${i}.jpg`);
@@ -78,6 +123,84 @@ const ANALYSIS = {
 const KEY = 'a'.repeat(64);
 
 describe('studio photos become drafts', () => {
+  const sheets = (f, n) => { for (let i = 0; i < n; i++) for (const kind of ['sheets', 'again']) f.append(kind, new Blob([kind === 'again' ? AGAIN : JPEG], { type: 'image/jpeg' }), `${i}.jpg`); return f; };
+
+  test('the close look takes a few photos at a time and saves nothing', async () => {
+    // The answers depend on the question: three are asked at the same time.
+    t.mocks.gemini.beforeRespond = (body) => {
+      const second = JSON.stringify(body).includes(AGAIN.toString('base64'));
+      t.mocks.gemini.script.push(json({ photos: [{ index: 1, angle: 'pair', laces: 'loose', standing: second ? 'A' : 'C', fix: [] }] }));
+    };
+    const r = await api('POST', '/api/ai/studio/check', sheets(form(2), 2), { form: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.photos, [{ angle: 'other', turn: 0, fix: [] }, { angle: 'pair', turn: 180, fix: [{ what: 'laces', where: 'both' }] }]);
+    assert.equal((await api('POST', '/api/ai/studio/check', form(0), { form: true })).status, 400);
+    assert.equal((await api('POST', '/api/ai/studio/check', sheets(form(2), 1), { form: true })).status, 400);
+    assert.ok((await api('POST', '/api/ai/studio/check', sheets(form(9), 9), { form: true })).status >= 400);
+    assert.equal((await fetch(`${t.base}/api/ai/studio/check`, { method: 'POST', body: form(1) })).status, 401);
+  });
+
+  describe('laces put right by the picture AI', () => {
+    const quota = (remaining) => ({ addons_quota: [{ type: 'image_generation', used_by_request: 5, remaining, limit: 50 }] });
+    const TASK = 'ab12';
+    const start = (what = '["laces"]') => api('POST', '/api/ai/studio/fix', form(1, { what }), { form: true });
+    const calls = (part) => t.mocks.graph.cloudinary.filter((c) => c.url.includes(part));
+
+    test('the photo goes to Google\'s picture AI through Cloudinary, and only what was asked may change', async () => {
+      t.mocks.graph.generate.push({ status: 202, body: { data: { task_id: TASK, status: 'pending' } } });
+      const r = await start('["laces","hand"]');
+      assert.equal(r.status, 202, JSON.stringify(r.body));
+      assert.equal(r.body.task, TASK);
+      const [call] = calls('/generate/testcloud/image_to_image');
+      assert.equal(call.auth, `Basic ${Buffer.from('cld-key:cld-secret').toString('base64')}`);
+      const body = JSON.parse(call.raw);
+      assert.equal(body.model.id, 'nano-banana-2.1-edit');
+      assert.equal(body.async, true);
+      assert.equal(body.target.target_type, 'temporary');
+      assert.match(body.reference_images[0].asset_id, /^asset\d+$/);
+      assert.match(body.prompt, /laces/);
+      assert.match(body.prompt, /hand/);
+      assert.doesNotMatch(body.prompt, /price tag/);
+      assert.match(body.prompt, /stains/);
+    });
+
+    test('the finished picture comes back with the credits left, and the copy at Cloudinary is deleted', async () => {
+      t.mocks.graph.generate.push({ status: 202, body: { data: { task_id: TASK, status: 'pending' } } });
+      const { body } = await start();
+      const url = `/api/ai/studio/fix/${TASK}?ref=${encodeURIComponent(body.ref)}`;
+      t.mocks.graph.generate.push({ status: 200, body: { data: { task_id: TASK, status: 'processing' } } });
+      assert.deepEqual((await api('GET', url)).body, { status: 'working' });
+      assert.equal(calls('/destroy').length, 0);
+      t.mocks.graph.generate.push({ status: 200, body: { data: { task_id: TASK, status: 'completed', limits: quota(35), result: { assets: [{ format: 'jpeg', storage: { secure_url: `${t.mocks.graphUrl}/cld/out.jpg` } }] } } } });
+      const done = await api('GET', url);
+      assert.deepEqual(done.body, { status: 'done', image: `data:image/jpeg;base64,${Buffer.from('ai-picture').toString('base64')}`, credits: { left: 35, of: 50 } });
+      assert.equal(calls('/destroy').length, 1);
+    });
+
+    test('a failed picture is said, and its copy is deleted too', async () => {
+      t.mocks.graph.generate.push({ status: 202, body: { data: { task_id: TASK, status: 'pending' } } });
+      const { body } = await start();
+      t.mocks.graph.generate.push({ status: 200, body: { data: { task_id: TASK, status: 'failed' } } });
+      assert.equal((await api('GET', `/api/ai/studio/fix/${TASK}?ref=${encodeURIComponent(body.ref)}`)).body.status, 'failed');
+      assert.equal(calls('/destroy').length, 1);
+    });
+
+    test('used-up credits are explained; nothing stays at Cloudinary', async () => {
+      t.mocks.graph.generate.push({ status: 429, body: { error: { code: 'MG_00602', message: 'quota' }, limits: quota(0) } });
+      const r = await start();
+      assert.equal(r.status, 429);
+      assert.match(r.body.error, /credits are used up/i);
+      assert.equal(calls('/destroy').length, 1);
+    });
+
+    test('dirt and wear are never painted over, and only studio copies can be deleted', async () => {
+      for (const what of ['["dirt"]', '["position"]', '[]', '{nope', '"laces"']) assert.equal((await start(what)).status, 400, what);
+      assert.equal(t.mocks.graph.cloudinary.length, 0);
+      assert.equal((await api('GET', `/api/ai/studio/fix/${TASK}?ref=revive-pk/products/img1`)).status, 400);
+      assert.equal((await api('GET', '/api/ai/studio/fix/..%2Fx?ref=1')).status, 400);
+    });
+  });
+
   test('all photos go to the AI in one request, numbered in the order they were taken', async () => {
     t.mocks.gemini.script.push(json({ products: [{ sure: true, photos: [{ index: 0, angle: 'pair', problem: 'none' }, { index: 1, angle: 'back', problem: 'hand' }] }] }));
     const r = await api('POST', '/api/ai/studio/groups', form(3), { form: true });

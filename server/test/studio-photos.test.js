@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { shadow, stagePixels } from '../../web/src/lib/studio/stage.js';
+import { shadow, square, stagePixels } from '../../web/src/lib/studio/stage.js';
 import { cleanMask, place, twoLooks } from '../../web/src/lib/studio/mask.js';
 import { zip } from '../../web/src/lib/studio/zip.js';
 import { movePhoto, photoKey } from '../../web/src/lib/studio/groups.js';
@@ -67,6 +67,14 @@ test('the shoe is centred on the floor, keeps its shape and fits the picture', (
     assert.ok(Math.abs(p.w / p.h - w / h) < 0.01);
     assert.ok(p.x >= 100 && p.x + p.w <= 1436 && p.y >= 150 && p.y + p.h <= 1900);
     assert.ok(Math.abs(p.x * 2 + p.w - 1536) <= 1);
+  }
+});
+
+test('the square around the shoes always lies inside the picture', () => {
+  for (const at of [{ x: 146, y: 900, w: 1244, h: 600 }, { x: 400, y: 200, w: 500, h: 1270 }, { x: 0, y: 1500, w: 300, h: 548 }]) {
+    const r = square(at);
+    assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.side <= 1536 && r.y + r.side <= 2048);
+    assert.ok(r.x <= at.x && r.x + r.side >= at.x + at.w && r.y <= at.y && r.y + r.side >= at.y + at.h);
   }
 });
 
