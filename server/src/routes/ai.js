@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { asyncHandler, HttpError } from '../lib/errors.js';
+import { asyncHandler, HttpError, jsonField } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/permissions.js';
@@ -11,6 +11,7 @@ import {
   updateMarketing,
 } from '../services/marketing.js';
 import { getProduct } from '../services/products.js';
+import { draftFromPhotos, groupPhotos, MAX_STUDIO_PHOTOS } from '../services/studio.js';
 
 const idParam = (v) => {
   const n = Number.parseInt(v, 10);
@@ -50,6 +51,27 @@ aiRouter.post('/analyze-product/:id', asyncHandler(async (req, res) => {
   const result = await analyzeFootwearImages(images, { hint: z.string().max(500).optional().parse(req.body?.hint || undefined) });
   logger.info('ai.analyze_product', { admin: req.admin.id, product: product.sku });
   res.json(result);
+}));
+
+// ---------------------------------------------------------------- studio photos → drafts
+const small = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024, files: MAX_STUDIO_PHOTOS } });
+const asImages = (files) => (files || []).map((f) => ({ buffer: f.buffer, mimeType: 'image/jpeg' }));
+
+/** Which photos show the same pair, and from which side. Nothing is saved. */
+aiRouter.post('/studio/groups', small.array('files', MAX_STUDIO_PHOTOS), asyncHandler(async (req, res) => {
+  if (!req.files?.length) throw new HttpError(400, 'Add photos first');
+  const out = await groupPhotos(asImages(req.files));
+  logger.info('ai.studio_groups', { admin: req.admin.id, photos: req.files.length, products: out.products.length });
+  res.json(out);
+}));
+
+/** One pair becomes one draft: never live, without price and size. The photos are added afterwards. */
+aiRouter.post('/studio/draft', photos.array('files', 6), asyncHandler(async (req, res) => {
+  if (!req.files?.length) throw new HttpError(400, 'Add photos first');
+  const key = z.string().regex(/^[0-9a-f]{64}$/).parse(req.body?.key);
+  const check = z.array(z.string().max(200)).max(MAX_STUDIO_PHOTOS).parse(jsonField(req.body?.check) ?? []);
+  const out = await draftFromPhotos(asImages(req.files), { key, check, actor: req.admin.email });
+  res.status(out.existing ? 200 : 201).json(out);
 }));
 
 // ---------------------------------------------------------------- marketing agent

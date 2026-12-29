@@ -45,13 +45,17 @@ export function createApp({ webDist = defaultWebDist } = {}) {
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
           // Direct, signed video uploads to Cloudinary.
           connectSrc: ["'self'", 'https://api.cloudinary.com'],
-          scriptSrc: ["'self'"],
+          // WebAssembly from our own files only: the studio page finds the shoe inside the browser.
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
           frameAncestors: ["'none'"],
         },
       },
       crossOriginEmbedderPolicy: false,
     }),
   );
+
+  // Closed off from other sites, the browser lets the studio page work on all processor cores.
+  app.use(['/studio', '/assets', '/cutout'], (_req, res, next) => { res.set('cross-origin-embedder-policy', 'credentialless'); next(); });
 
   // The webhook needs the raw body for signature verification, so it is mounted before express.json().
   app.use('/webhook', webhookRouter);

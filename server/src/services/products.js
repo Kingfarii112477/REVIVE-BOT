@@ -209,14 +209,14 @@ export async function deleteProduct(id) {
   };
 }
 
-export async function addProductImage(productId, url, publicId) {
+export async function addProductImage(productId, url, publicId, angle = null) {
   return tx(async (c) => {
     const exists = await c.query('select 1 from products where id = $1', [productId]);
     if (!exists.rowCount) throw new HttpError(404, 'Product not found');
     const pos = await c.query('select coalesce(max(position), -1) + 1 as next from product_images where product_id = $1', [productId]);
     const { rows } = await c.query(
-      'insert into product_images (product_id, url, public_id, position) values ($1, $2, $3, $4) returning *',
-      [productId, url, publicId || null, pos.rows[0].next],
+      'insert into product_images (product_id, url, public_id, position, angle) values ($1, $2, $3, $4, $5) returning *',
+      [productId, url, publicId || null, pos.rows[0].next, angle],
     );
     return rows[0];
   });

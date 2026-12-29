@@ -14,7 +14,7 @@ const VIEWS = {
   all: { label: 'All inventory', title: 'Inventory', sub: 'Every product the AI can sell. Keep sizes, prices and stock accurate.' },
   retail: { label: 'Retail', title: 'Retail inventory', sub: 'Single pairs for individual customers (includes products sold both ways).' },
   wholesale: { label: 'Wholesale', title: 'Wholesale inventory', sub: 'Bulk stock for resellers and shops (includes products sold both ways).' },
-  drafts: { label: '📲 Social drafts', title: 'Drafts from Facebook & Instagram', sub: 'The AI made these from your posts. Check price, size and stock, then publish. Customers never see drafts.' },
+  drafts: { label: '📝 Drafts', title: 'Drafts', sub: 'The AI made these from your studio photos and your Facebook and Instagram posts. Check price, size and stock, then publish. Customers never see drafts.' },
   archived: { label: 'Hidden & archived', title: 'Hidden & archived products', sub: 'Not offered by the WhatsApp AI or the marketing agent. Restore them any time.' },
 };
 const SORTS = [
@@ -107,6 +107,7 @@ export default function Products({ view = 'all' }) {
       <PageHead title={v.title} sub={v.sub}>
         <button className="btn primary" onClick={newProduct}>+ Add product</button>
         <Link className="btn" to="/ai/analyzer">📸 Add from photos</Link>
+        <Link className="btn" to="/studio">🖤 Studio photos</Link>
         <Link className="btn" to="/inventory/import">⬆ Bulk CSV</Link>
         <a className="btn" href={exportHref} download>⬇ Export</a>
       </PageHead>
@@ -145,7 +146,7 @@ export default function Products({ view = 'all' }) {
       <div className="card pad0">
         {!data ? <div style={{ padding: 14 }}><Skeleton rows={5} /></div> : data.items.length === 0 ? (
           <Empty icon="👟">
-            {view === 'archived' ? 'No archived products.' : view === 'drafts' ? <>No drafts. <Link to="/social">Connect Facebook & Instagram</Link> and new posts become drafts here.</> : <>No products here yet.<br />
+            {view === 'archived' ? 'No archived products.' : view === 'drafts' ? <>No drafts. Make them from your <Link to="/studio">studio photos</Link>, or <Link to="/social">connect Facebook & Instagram</Link>.</> : <>No products here yet.<br />
               <span className="row wrap" style={{ justifyContent: 'center', marginTop: 10 }}>
                 <button className="btn primary sm" onClick={newProduct}>+ Add product</button>
                 <Link className="btn sm" to="/ai/analyzer">📸 From photos</Link>

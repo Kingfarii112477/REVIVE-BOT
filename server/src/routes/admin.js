@@ -4,7 +4,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { config, integrationStatus } from '../config.js';
 import { many, one, query } from '../db/pool.js';
-import { asyncHandler, HttpError } from '../lib/errors.js';
+import { asyncHandler, HttpError, jsonField } from '../lib/errors.js';
 import { ORDER_STATUS_LABELS } from '../lib/format.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -15,6 +15,7 @@ import { summarizeConversation } from '../agent/agent.js';
 import { inBackground } from '../lib/runtime.js';
 import { scheduleAgent, whenIdle } from '../webhook/processor.js';
 import { compareAccounts, getAnalytics, getOverview } from '../services/analytics.js';
+import { ANGLE_ORDER } from '../services/spotlight.js';
 import {
   deleteImage, deleteMedia, isCloudinaryConfigured, signVideoUpload, spinFolder, uploadImage, videoFolder,
 } from '../services/cloudinary.js';
@@ -186,11 +187,12 @@ const upload = multer({
 adminRouter.post('/products/:id/images', requirePermission('inventory'), upload.array('files', 10), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   const added = [];
+  const angles = z.array(z.enum(ANGLE_ORDER).nullable()).max(10).parse(jsonField(req.body?.angles) ?? []);
   if (req.files?.length) {
     if (!isCloudinaryConfigured()) throw new HttpError(400, 'Cloudinary is not configured. Add an image URL instead, or set CLOUDINARY_* variables.');
-    for (const f of req.files) {
+    for (const [i, f] of req.files.entries()) {
       const up = await uploadImage(f.buffer, f.mimetype, f.originalname);
-      added.push(await addProductImage(productId, up.url, up.publicId));
+      added.push(await addProductImage(productId, up.url, up.publicId, angles[i] ?? null));
     }
   } else if (req.body?.url) {
     const url = z.string().url().startsWith('https://').parse(req.body.url);
@@ -216,7 +218,7 @@ adminRouter.post('/products/:id/images/:imageId/primary', requirePermission('inv
 adminRouter.patch('/products/:id/images/:imageId', requirePermission('inventory'), asyncHandler(async (req, res) => {
   const productId = id(req.params.id);
   const body = z.object({
-    angle: z.enum(['pair', 'side', 'front', 'back', 'top', 'sole', 'inside', 'detail', 'label', 'box', 'other']).nullable().optional(),
+    angle: z.enum(ANGLE_ORDER).nullable().optional(),
     excluded: z.boolean().optional(),
   }).strict().parse(req.body);
   const sets = Object.keys(body);
