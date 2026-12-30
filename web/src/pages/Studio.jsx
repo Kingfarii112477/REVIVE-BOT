@@ -10,12 +10,14 @@ import { FLOW_URL, takeFlowPicture } from '../lib/studio/flow.js';
 import { movePhoto, photoKey } from '../lib/studio/groups.js';
 import { LOGO, withLogo } from '../lib/studio/logo.js';
 import { kindOf, whichJoin } from '../lib/studio/pair.js';
+import { LOST, takeIn } from '../lib/studio/take.js';
 import { fileNames, flowPrompt, sevenViews, setView, viewOf, VIEWS } from '../lib/studio/views.js';
 import { zip } from '../lib/studio/zip.js';
 import { Badge, Modal, PageHead, Switch, useToast } from '../components/ui.jsx';
 
 const MAX = 100;
 const CHECK = 8; // photos in one close look of the AI
+const TAKE = 3; // photos taken in at the same time
 const PROBLEM = {
   cut: 'Shoe cut off at the edge', cut_off: 'Shoe cut off at the edge', far: 'Too far away or too small', unclear: 'Part of the shoe may be missing',
   dark: 'Too dark', hand: 'A hand is visible', one_shoe: 'Only one shoe', blurry: 'Blurry', not_a_shoe: 'Not a shoe',
@@ -44,15 +46,16 @@ const problemsOf = (photo) => [...new Set([
   ...(photo.fix || []).map((f) => (['laces', 'hand'].includes(f.what) || f.where === 'both' ? FIX[f.what] : `${FIX[f.what]} (${f.where} shoe)`)),
   ...(photo.problems || []).map((p) => PROBLEM[p]).filter(Boolean),
 ])];
+const isLost = (photo) => photo.state === 'failed' && photo.error === LOST;
 const madeInFlow = (photo) => !!photo.byAI?.includes('flow');
 const forAI = (photo) => (photo.state === 'done' && !madeInFlow(photo) ? [...new Set([...(photo.fix || []).map((f) => f.what), ...(photo.problems || [])])].filter((w) => AI_FIXES.includes(w)) : []);
 /** What is forgotten when a photo is replaced by a new one. */
-const FRESH = { state: 'waiting', readable: null, error: null, shape: null, arrange: null, of: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
+const FRESH = { state: 'waiting', own: false, before: null, readable: null, error: null, shape: null, arrange: null, of: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
 
 export default function Studio() {
   useFastMode();
   const toast = useToast();
-  const [photos, setPhotos] = useState([]); // { id, file, readable: the same photo as JPEG when the browser cannot open the file, before, state: waiting|working|done|failed, after, thumb, problems, error,
+  const [photos, setPhotos] = useState([]); // { id, file, own: the file is our copy, no longer that of the phone, readable: the same photo as JPEG when the browser cannot open the file, before, state: waiting|working|done|failed, after, thumb, problems, error,
   //   shape, size, at, area: where the shoes are; arrange: how they are placed; of: the two photos a joined one was made from: [{ photo, toes }]; checked, angle, fix: the close look; ai: { state: working|ready|failed, what, picture, url, flow, differences }, byAI: what it put right }
   const [groups, setGroups] = useState(null); // { products: [{ id, photos, sure, state, name, error }], left }
   const [autoDraft, setAutoDraft] = useState(true);
@@ -75,6 +78,7 @@ export default function Studio() {
   sorted.current = groups;
   const nextId = useRef(0);
   const making = useRef(false);
+  const taking = useRef(new Set());
 
   const change = useCallback((id, patch) => setPhotos((all) => all.map((p) => (p.id === id ? { ...p, ...patch } : p))), []);
   const setProduct = (id, patch) => setGroups((g) => ({ ...g, products: g.products.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
@@ -87,10 +91,23 @@ export default function Studio() {
   const fixing = photos.some((p) => p.ai?.state === 'working' && !p.ai.flow);
   const busy = working || running || editing || !!groups?.products.some((p) => p.state === 'working');
 
+  // All chosen photos are taken in at once, long before their turn: the phone lets the page read them only for a while.
+  useEffect(() => {
+    for (const p of photos.filter((x) => x.state === 'waiting' && !x.own && !taking.current.has(x.file)).slice(0, TAKE - taking.current.size)) {
+      const { id, file } = p;
+      taking.current.add(file);
+      const then = (patch) => {
+        taking.current.delete(file);
+        setPhotos((all) => all.map((x) => (x.id === id && x.file === file ? { ...x, ...patch } : x))); // a new list each time, so that the next photo is taken in
+      };
+      takeIn(file).then((own) => then({ file: own, own: true, before: URL.createObjectURL(own) }), (e) => then({ state: 'failed', error: e.message }));
+    }
+  }, [photos]);
+
   // One photo at a time. A photo whose shoes were found before is only placed anew.
   useEffect(() => {
     if (photos.some((p) => p.state === 'working')) return;
-    const next = photos.find((p) => p.state === 'waiting');
+    const next = photos.find((p) => p.state === 'waiting' && p.own);
     if (!next) return;
     engine.current ??= createEngine(setLoading);
     let started = null;
@@ -152,9 +169,15 @@ export default function Studio() {
     const chosen = [...(files || [])];
     const room = MAX - photos.length;
     if (chosen.length > room) toast(`${MAX} photos at a time: the last ${chosen.length - room} were left out. Do them in the next round.`, 'err');
-    setPhotos((all) => [...all, ...chosen.slice(0, room).map((file) => ({ id: nextId.current++, file, before: URL.createObjectURL(file), ...FRESH }))]);
+    setPhotos((all) => [...all, ...chosen.slice(0, room).map((file) => ({ id: nextId.current++, ...FRESH, file }))]);
   };
-  const replace = (id, file) => { if (file) change(id, { ...FRESH, file, before: URL.createObjectURL(file) }); };
+  const replace = (id, file) => { if (file) change(id, { ...FRESH, file }); };
+  /** Photos the phone did not hand over make room for the same ones chosen once more. */
+  const chooseAgain = (files) => {
+    const chosen = [...(files || [])]; // the field is emptied before the list is made
+    if (!chosen.length) return;
+    setPhotos((all) => [...all.filter((p) => !isLost(p)), ...chosen.slice(0, MAX - all.filter((p) => !isLost(p)).length).map((file) => ({ id: nextId.current++, ...FRESH, file }))]);
+  };
   const clear = () => {
     photos.flatMap((p) => [p, ...(p.of || []).map((x) => x.photo)]).forEach((p) => [p.before, p.afterUrl, p.thumbUrl].forEach((u) => u && URL.revokeObjectURL(u)));
     setPhotos([]);
@@ -175,7 +198,7 @@ export default function Studio() {
     const id = nextId.current++;
     const fix = [...new Set([...(a.fix || []), ...(b.fix || [])].map((f) => f.what))].map((what) => ({ what, where: 'both' }));
     const problems = [...new Set([...(a.problems || []), ...(b.problems || [])])].filter((x) => x !== 'one_shoe');
-    const made = { id, file: a.file, before: a.before, ...FRESH, of: [{ photo: a, toes: toes[0] }, { photo: b, toes: toes[1] }], arrange: { swap: false, over: false, sure }, angle, checked: true, fix, problems };
+    const made = { id, ...FRESH, file: a.file, own: true, before: a.before, of: [{ photo: a, toes: toes[0] }, { photo: b, toes: toes[1] }], arrange: { swap: false, over: false, sure }, angle, checked: true, fix, problems };
     updateList((all) => all.flatMap((p) => (p.id === a.id ? [made] : p.id === b.id ? [] : [p])));
     return made;
   };
@@ -369,7 +392,7 @@ export default function Studio() {
     const id = nextId.current++;
     setRunning(true);
     try {
-      setPhotos((all) => [...all, { id, file, before: URL.createObjectURL(file), ...FRESH }]);
+      setPhotos((all) => [...all, { id, ...FRESH, file }]);
       await finished();
       const made = list.current.find((p) => p.id === id);
       if (made.state === 'failed') { setOpen((o) => (o === id ? null : o)); setPhotos((all) => all.filter((p) => p.id !== id)); throw new Error(made.error); }
@@ -430,6 +453,8 @@ export default function Studio() {
   const percent = photos.length ? Math.round(((done.length + failed.length) / photos.length) * 100) : 0;
   const left = photos.filter((p) => p.state === 'waiting' || p.state === 'working').length;
   const minutes = pace && left ? Math.ceil((pace * left) / 60) : null;
+  const lost = photos.filter(isLost).length;
+  const taken = photos.filter((p) => p.own || p.state === 'failed').length;
   const flagged = done.filter((p) => problemsOf(p).length).length;
   const wrong = done.filter((p) => forAI(p).length && !p.ai);
   const answers = photos.filter((p) => p.ai?.state === 'ready');
@@ -463,13 +488,14 @@ export default function Studio() {
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <strong role="status">{done.length} of {photos.length} ready{failed.length ? `, ${failed.length} not made` : ''}</strong>
             <span className="small muted">
-              {loading !== null ? `Loading the studio, only the first time: ${Math.round(loading * 100)}%` : minutes ? `About ${minutes} min left. Keep this page open.` : working ? 'Keep this page open.' : unchecked ? 'The AI is looking at the photos closely…' : flagged ? `${flagged} to check` : ''}
+              {taken < photos.length ? `Taking in the photos: ${taken} of ${photos.length}. Do not leave this page yet.` : loading !== null ? `Loading the studio, only the first time: ${Math.round(loading * 100)}%` : minutes ? `About ${minutes} min left. Keep this page open.` : working ? 'Keep this page open.' : unchecked ? 'The AI is looking at the photos closely…' : flagged ? `${flagged} to check` : ''}
             </span>
           </div>
           <div className="studio-bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="Photos made"><i style={{ transform: `scaleX(${percent / 100})` }} /></div>
           {failed.length > 0 && !working && !groups && (
             <div className="alert err">
               {failed.length} photo{failed.length > 1 ? 's' : ''} could not be made. Take {failed.length > 1 ? 'them' : 'it'} again with “Replace”, or go on without {failed.length > 1 ? 'them' : 'it'}.
+              {lost > 1 && <> <label className="btn sm">Choose these {lost} again<input type="file" accept="image/*" multiple hidden onChange={(e) => { chooseAgain(e.target.files); e.target.value = ''; }} /></label></>}
               {autoDraft && done.length > 0 && <> <button className="btn sm" onClick={() => sort(true)}>Make drafts without {failed.length > 1 ? 'them' : 'it'}</button></>}
             </div>
           )}
