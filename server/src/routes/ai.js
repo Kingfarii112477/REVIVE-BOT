@@ -11,7 +11,7 @@ import {
   updateMarketing,
 } from '../services/marketing.js';
 import { getProduct } from '../services/products.js';
-import { checkPhotos, draftFromPhotos, groupPhotos, MAX_CHECK_PHOTOS, MAX_STUDIO_PHOTOS } from '../services/studio.js';
+import { checkPhotos, comparePhotos, draftFromPhotos, groupPhotos, MAX_CHECK_PHOTOS, MAX_STUDIO_PHOTOS } from '../services/studio.js';
 import { AI_FIXES, fixResult, startFix } from '../services/studioFix.js';
 
 const idParam = (v) => {
@@ -75,6 +75,13 @@ aiRouter.post('/studio/fix', small.array('files', 1), asyncHandler(async (req, r
 
 aiRouter.get('/studio/fix/:task', asyncHandler(async (req, res) => {
   res.json(await fixResult(req.params.task, String(req.query.ref || '')));
+}));
+
+/** A picture the owner made in Google Flow, next to the real photo: what changed on the shoes? Nothing is saved. */
+aiRouter.post('/studio/compare', small.array('files', 2), asyncHandler(async (req, res) => {
+  if (req.files?.length !== 2) throw new HttpError(400, 'Add the real photo and the new picture');
+  const allowed = z.array(z.enum(AI_FIXES)).max(AI_FIXES.length).parse(jsonField(req.body?.allowed) ?? []);
+  res.json(await comparePhotos(asImages(req.files), allowed));
 }));
 
 /** Which photos show the same pair, and from which side. Nothing is saved. */

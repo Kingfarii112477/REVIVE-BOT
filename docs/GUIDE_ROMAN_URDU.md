@@ -42,6 +42,18 @@ In ke liye na code chahiye, na deploy:
 6. Daagh, shikan aur ghisai AI kabhi nahi chhupata: customer ko asal haalat nazar aani chahiye.
 7. AI ke muft credits thore hain (Cloudinary ke muft plan mein 50, ek photo taqreeban 5). Khatam hon to paise nahi kat-te; laces haath se bandh kar ke **Replace** se nayi photo dein.
 8. AI photos ko jodon mein baant kar **draft** banata hai. Jis jode mein kuch theek karna ho woh ruk jata hai: theek karein, ya **Make draft** daba kar waisa hi rakhein. Draft kabhi khud live nahi hota: size aur price aap likhte hain, phir publish.
+9. Har photo 4:5 mein banti hai aur upar right corner mein asli REVIVE logo lagta hai, hamesha ek hi jagah aur size mein. Logo AI nahi banata, hamari apni file lagti hai. Na chahiye to **REVIVE logo** ka switch band karein.
+10. **7 angle set:** har jode ke neeche likha aata hai ke 7 mein se kitne angle mojood hain (sole, low front, heel, left side, right side, upar se, close-up). Jis angle ki asli photo nahi, woh kabhi banayi nahi jati: **Add photo** se khench kar daalein. AI ne angle ghalat samjha ho to photo ke neeche se badal dein (draft banne se pehle).
+
+### Google Flow se photo banana
+
+Google Flow kisi program se nahi jurta, is liye yeh kaam aap khud karte hain, dashboard sirf asaan karta hai.
+
+1. Studio photos mein photo kholein → **Make it in Google Flow** → **Open Flow with this photo**. Photo save ho jati hai, likhai (prompt) copy ho jati hai, aur Flow khul jata hai.
+2. Flow mein apne Google account se login karein, photo daalein, likhai paste karein, Nano Banana aur 4:5 (ya 3:4) chunein, tasveer banayein aur download karein.
+3. Dashboard par wapas aa kar **Bring the picture back** se woh tasveer dein. Studio wala page is dauran khula rakhein.
+4. AI us tasveer ko asli photo se milata hai aur batata hai agar joota badal gaya (rang, logo, daagh). Phir faisla aap ka hai. AI chhoti cheez chook sakta hai, is liye khud bhi dekhein.
+5. Draft pehle se ban chuka ho to us mein bhi photo badal jati hai.
 
 ### Kai joote ek sath share karna
 

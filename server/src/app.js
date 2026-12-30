@@ -91,7 +91,8 @@ export function createApp({ webDist = defaultWebDist } = {}) {
 
   const apiLimiter = rateLimit({ windowMs: 60_000, limit: config.apiRateLimit, standardHeaders: 'draft-7', legacyHeaders: false });
   app.use('/api', apiLimiter);
-  const aiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  const aiLimiter = rateLimit({ windowMs: 60_000, limit: config.aiRateLimit, standardHeaders: 'draft-7', legacyHeaders: false,
+    skip: (req) => req.method === 'GET', // a picture is asked for every few seconds until it is finished
     message: { error: 'Too many AI requests, please wait a minute' } });
   app.use('/api/shop', shopRouter);
   app.use('/api/shop-admin', shopAdminRouter);

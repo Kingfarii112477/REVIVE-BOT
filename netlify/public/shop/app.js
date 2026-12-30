@@ -58,7 +58,7 @@ const heart = (p) => {
 };
 const card = (p) => `<article class="card" data-sku="${esc(p.sku)}">
   <a class="cover" href="#/p/${encodeURIComponent(p.sku)}" aria-label="${esc(p.name)}, ${esc(priceText(p))}">
-    <span class="pic">${photo(p.images[0], 500, '', 'loading="lazy"')}${p.spin ? `<i class="turns">${icon('spin')}360°</i>` : ''}</span>
+    <span class="pic${p.studio ? ' studio' : ''}">${photo(p.images[0], 500, '', 'loading="lazy"')}${p.spin ? `<i class="turns">${icon('spin')}360°</i>` : ''}</span>
     <span class="info"><b>${esc(p.name)}</b><small>${esc(p.condition || 'Pre-Loved')} · Pre-Loved</small><small>${esc(sizeLabel(p.sizes))}</small>
     <span class="row"><strong>${esc(priceText(p))}</strong><i class="go">${icon('arrow')}</i></span></span>
   </a>${heart(p)}</article>`;

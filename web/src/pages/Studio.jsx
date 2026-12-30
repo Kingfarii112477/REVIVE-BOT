@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, ImagePlus, RotateCw, Sparkles } from 'lucide-react';
+import { Download, ExternalLink, ImagePlus, RotateCw, Sparkles } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fitOneUpload } from '../lib/media.js';
 import { AI_FIXES, askForPicture } from '../lib/studio/aiPicture.js';
 import { sameSize } from '../lib/studio/arrange.js';
 import { createEngine } from '../lib/studio/engine.js';
+import { FLOW_URL, takeFlowPicture } from '../lib/studio/flow.js';
 import { movePhoto, photoKey } from '../lib/studio/groups.js';
+import { LOGO, withLogo } from '../lib/studio/logo.js';
+import { fileNames, flowPrompt, sevenViews, setView, viewOf, VIEWS } from '../lib/studio/views.js';
 import { zip } from '../lib/studio/zip.js';
 import { Badge, Modal, PageHead, Switch, useToast } from '../components/ui.jsx';
 
@@ -20,10 +23,11 @@ const FIX = {
   turn: 'May be the wrong way up: tap the photo, then Turn',
   laces: 'Loose laces', tongue: 'Tongue folded in', dirt: 'Loose dirt: wipe it off', tag: 'Take the tag off', paper: 'Take the paper out', hand: 'A hand is visible', position: 'A shoe has fallen over',
 };
-const DONE_BY_AI = { laces: 'laces tied', tongue: 'tongue put right', tag: 'tag removed', paper: 'paper removed', hand: 'hand removed' };
+const DONE_BY_AI = { laces: 'laces tied', tongue: 'tongue put right', tag: 'tag removed', paper: 'paper removed', hand: 'hand removed', flow: 'picture made in Google Flow' };
 const LEVEL = ['side', 'front', 'back']; // seen straight on; a pair at an angle is not crooked
 const ONE_SIZE = ['pair', 'side', 'front', 'back', 'top', 'sole'];
 const ANGLE = { pair: 'Pair', front: 'Front', side: 'Side', back: 'Back', top: 'Top', sole: 'Sole', inside: 'Inside', detail: 'Close-up', label: 'Label', box: 'Box', other: 'Photo' };
+const VIEW_OPTIONS = [...VIEWS.map((v) => [v.key, v.name]), ['pair', 'Pair at an angle'], ['side', 'Side, direction unclear'], ['inside', 'Inside'], ['label', 'Label'], ['box', 'Box'], ['other', 'Other']];
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /** Full loading of this page closes it off from other sites, which lets the browser use all processor cores (about 3 times faster). */
@@ -39,17 +43,20 @@ const problemsOf = (photo) => [...new Set([
   ...(photo.fix || []).map((f) => (['laces', 'hand'].includes(f.what) || f.where === 'both' ? FIX[f.what] : `${FIX[f.what]} (${f.where} shoe)`)),
   ...(photo.problems || []).map((p) => PROBLEM[p]).filter(Boolean),
 ])];
-const forAI = (photo) => (photo.state === 'done' ? [...new Set([...(photo.fix || []).map((f) => f.what), ...(photo.problems || [])])].filter((w) => AI_FIXES.includes(w)) : []);
+const madeInFlow = (photo) => !!photo.byAI?.includes('flow');
+const forAI = (photo) => (photo.state === 'done' && !madeInFlow(photo) ? [...new Set([...(photo.fix || []).map((f) => f.what), ...(photo.problems || [])])].filter((w) => AI_FIXES.includes(w)) : []);
 /** What is forgotten when a photo is replaced by a new one. */
-const FRESH = { state: 'waiting', error: null, shape: null, arrange: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
+const FRESH = { state: 'waiting', error: null, shape: null, arrange: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
 
 export default function Studio() {
   useFastMode();
   const toast = useToast();
   const [photos, setPhotos] = useState([]); // { id, file, before, state: waiting|working|done|failed, after, thumb, problems, error,
-  //   shape, at, area: where the shoes are; arrange: how they are placed; checked, fix: the close look; ai: { state: working|ready|failed, what, picture, url }, byAI: what it put right }
+  //   shape, at, area: where the shoes are; arrange: how they are placed; checked, angle, fix: the close look; ai: { state: working|ready|failed, what, picture, url, flow, differences }, byAI: what it put right }
   const [groups, setGroups] = useState(null); // { products: [{ id, photos, sure, state, name, error }], left }
   const [autoDraft, setAutoDraft] = useState(true);
+  const [logo, setLogo] = useState(() => localStorage.getItem('studio-logo') !== 'off');
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(null);
   const [sorting, setSorting] = useState('');
   const [running, setRunning] = useState(false);
@@ -73,6 +80,7 @@ export default function Studio() {
   const working = photos.some((p) => p.state === 'waiting' || p.state === 'working');
   const unchecked = !noCheck && done.some((p) => !p.checked);
   const editing = photos.some((p) => p.ai?.state === 'working');
+  const fixing = photos.some((p) => p.ai?.state === 'working' && !p.ai.flow);
   const busy = working || running || editing || !!groups?.products.some((p) => p.state === 'working');
 
   // One photo at a time. A photo whose shoes were found before is only placed anew.
@@ -111,7 +119,7 @@ export default function Studio() {
         const { angle, turn, fix } = r.photos[i];
         const arrange = { turn, level: LEVEL.includes(angle), gap: true, scale: 1 };
         // A photo replaced in the meantime has another picture and is looked at again.
-        setPhotos((all) => all.map((x) => (x.id === p.id && x.thumb === p.thumb ? { ...x, checked: true, fix, arrange, ...((turn || arrange.level) && { state: 'waiting' }) } : x)));
+        setPhotos((all) => all.map((x) => (x.id === p.id && x.thumb === p.thumb ? { ...x, checked: true, angle, fix, arrange, ...((turn || arrange.level) && { state: 'waiting' }) } : x)));
       });
     }, (e) => {
       checking.current = false;
@@ -147,15 +155,30 @@ export default function Studio() {
     setNoCheck('');
   };
 
-  const name = (p) => `${String(photos.indexOf(p) + 1).padStart(3, '0')}-${p.file.name.replace(/\.[^.]+$/, '')}.jpg`;
-  const download = async () => {
-    const files = [];
-    for (const p of done) files.push({ name: name(p), data: new Uint8Array(await p.after.arrayBuffer()) });
+  /** The finished photo as it leaves this page. */
+  const final = (picture) => (logo ? withLogo(picture) : picture);
+  const chooseLogo = (on) => { setLogo(on); localStorage.setItem('studio-logo', on ? 'on' : 'off'); };
+
+  const names = groups ? fileNames(groups.products) : new Map();
+  const name = (p) => names.get(p.id) || `${String(photos.indexOf(p) + 1).padStart(3, '0')}-${p.file.name.replace(/\.[^.]+$/, '')}.jpg`;
+  const save = (blob, as) => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(zip(files));
-    a.download = `studio-photos-${files.length}.zip`;
+    a.href = URL.createObjectURL(blob);
+    a.download = as;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  const download = async () => {
+    setSaving(true);
+    try {
+      const files = [];
+      for (const p of done) files.push({ name: name(p), data: new Uint8Array(await (await final(p.after)).arrayBuffer()) });
+      save(zip(files), `studio-photos-${files.length}.zip`);
+    } catch (e) {
+      toast(`The photos could not be saved: ${e.message}`, 'err');
+    } finally {
+      setSaving(false);
+    }
   };
 
   /** The AI writes the listing, then every photo is added with its angle. A second try goes on where the first one stopped. */
@@ -163,7 +186,8 @@ export default function Studio() {
     const of = (id) => list.current.find((p) => p.id === id);
     setProduct(product.id, { state: 'working', error: null, step: 'Writing the listing' });
     try {
-      const files = product.photos.map((x) => new File([of(x.index).after], `${x.angle}.jpg`, { type: 'image/jpeg' }));
+      const files = [];
+      for (const x of product.photos) files.push(new File([await final(of(x.index).after)], `${x.angle}.jpg`, { type: 'image/jpeg' }));
       let saved = product.saved;
       if (!saved) {
         const form = new FormData();
@@ -182,8 +206,9 @@ export default function Studio() {
         const form = new FormData();
         form.append('files', files[i]);
         form.append('angles', JSON.stringify([product.photos[i].angle]));
-        await api.upload(`/products/${saved.id}/images`, form);
+        const { product: now } = await api.upload(`/products/${saved.id}/images`, form);
         saved.photos = i + 1;
+        saved.images = { ...saved.images, [product.photos[i].index]: now.images.at(-1).id };
         setProduct(product.id, { saved: { ...saved } });
       }
       setProduct(product.id, { state: 'done' });
@@ -194,15 +219,17 @@ export default function Studio() {
     }
   };
 
-  const place = (p, patch) => change(p.id, { state: 'waiting', arrange: { ...(p.arrange || { turn: 0, level: false, gap: true, scale: 1 }), ...patch }, ai: null, byAI: null, fix: [...(p.fix || []).filter((f) => f.what !== 'turn' || !('turn' in patch)), ...(p.byAI || []).map((what) => ({ what, where: 'both' }))] });
+  const place = (p, patch) => change(p.id, { state: 'waiting', arrange: { ...(p.arrange || { turn: 0, level: false, gap: true, scale: 1 }), ...patch }, ai: null, byAI: null, fix: [...(p.fix || []).filter((f) => f.what !== 'turn' || !('turn' in patch)), ...(p.byAI || []).filter((w) => w !== 'flow').map((what) => ({ what, where: 'both' }))] });
+
+  const finished = async () => { do await pause(200); while (list.current.some((p) => p.state === 'waiting' || p.state === 'working')); };
 
   /** The photos of one pair show the shoes equally large. */
-  const evenOut = async (products) => {
+  const evenOut = async (products, only) => {
     for (const g of products) {
       const same = g.photos.filter((x) => ONE_SIZE.includes(x.angle)).map((x) => list.current.find((p) => p.id === x.index)).filter((p) => p.area && !p.byAI);
-      sameSize(same.map((p) => p.area)).forEach((scale, i) => { if (scale < 1) place(same[i], { scale }); });
+      sameSize(same.map((p) => p.area)).forEach((scale, i) => { if (scale < 1 && (!only || same[i].id === only)) place(same[i], { scale }); });
     }
-    do await pause(200); while (list.current.some((p) => p.state === 'waiting' || p.state === 'working'));
+    await finished();
   };
 
   /** The AI puts one photo right; its picture waits for the owner's yes. */
@@ -224,12 +251,76 @@ export default function Studio() {
     await Promise.all([0, 1, 2].map(async () => { while (queue.length && !stop) { const e = await fixWithAI(queue.shift()); if (e?.status === 429) stop = e; } }));
     if (stop) toast(stop.message, 'err');
   };
+  /** The picture also takes the place of the photo that is already in the draft. */
+  const accept = async (p) => {
+    const g = inDraft(p.id);
+    if (!g) { acceptAI(p); return; }
+    try {
+      const at = `/products/${g.saved.id}/images`;
+      const old = g.saved.images[p.id];
+      const { angle } = g.photos.find((x) => x.index === p.id);
+      const form = new FormData();
+      form.append('files', new File([await final(p.ai.picture)], `${angle}.jpg`, { type: 'image/jpeg' }));
+      form.append('angles', JSON.stringify([angle]));
+      const { images } = (await api.upload(at, form)).product;
+      const made = images.at(-1).id;
+      setProduct(g.id, { saved: { ...g.saved, images: { ...g.saved.images, [p.id]: made } } });
+      if (images[0].id === old) await api.post(`${at}/${made}/primary`, {});
+      await api.del(`${at}/${old}`);
+      toast('Photo changed in the draft too');
+      acceptAI(p);
+    } catch (e) {
+      toast(`The draft could not be changed completely: ${e.message}. Look at its photos in the inventory.`, 'err');
+    }
+  };
   const acceptAI = (p) => {
     change(p.id, {
       after: p.ai.picture, afterUrl: p.ai.url, thumb: p.ai.thumb, thumbUrl: URL.createObjectURL(p.ai.thumb), byAI: [...new Set([...(p.byAI || []), ...p.ai.what])], ai: null,
       fix: p.fix.filter((f) => !p.ai.what.includes(f.what)), problems: p.problems.filter((x) => !p.ai.what.includes(x)),
     });
     setOpen(photos.find((x) => x.id !== p.id && x.ai?.state === 'ready')?.id ?? null);
+  };
+
+  /** The owner took the photo and the wording to Google Flow; its picture is compared with the real one and waits for a yes. */
+  const openFlow = async (p, view) => {
+    let copied = true;
+    await navigator.clipboard.writeText(flowPrompt(view, forAI(p))).catch(() => { copied = false; });
+    save(p.after, `flow-${name(p)}`);
+    window.open(FLOW_URL, '_blank', 'noopener');
+    toast(copied ? 'Photo saved and wording copied. Add both in Flow.' : 'Photo saved, but the wording could not be copied. Copy it below.', copied ? undefined : 'err');
+  };
+  const backFromFlow = async (p, file) => {
+    if (!file) return;
+    const repairs = forAI(p);
+    change(p.id, { ai: { state: 'working', flow: true } });
+    try {
+      const r = await takeFlowPicture(file, p.after, repairs);
+      change(p.id, { ai: { state: 'ready', flow: true, what: ['flow', ...repairs], ...r, url: URL.createObjectURL(r.picture) } });
+    } catch (e) {
+      change(p.id, { ai: { state: 'failed', flow: true, error: e.message } });
+    }
+  };
+
+  const setPhotoView = (index, view) => setGroups((g) => ({ ...g, products: g.products.map((x) => ({ ...x, photos: x.photos.map((y) => (y.index === index ? setView(y, view) : y)) })) }));
+  /** A view that was still missing: made like the others and put with its pair. */
+  const addView = async (g, view, file) => {
+    if (!file) return;
+    if (list.current.length >= MAX) { toast(`${MAX} photos at a time: do this pair in the next round.`, 'err'); return; }
+    const id = nextId.current++;
+    setRunning(true);
+    try {
+      setPhotos((all) => [...all, { id, file, before: URL.createObjectURL(file), ...FRESH }]);
+      await finished();
+      const made = list.current.find((p) => p.id === id);
+      if (made.state === 'failed') { setOpen((o) => (o === id ? null : o)); setPhotos((all) => all.filter((p) => p.id !== id)); throw new Error(made.error); }
+      const photo = setView({ index: id, problem: 'none' }, view);
+      setProduct(g.id, { state: 'waiting', photos: [...g.photos, photo] });
+      await evenOut([{ photos: [...g.photos, photo] }], id);
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setRunning(false);
+    }
   };
 
   const makeAll = async (products) => {
@@ -279,12 +370,13 @@ export default function Studio() {
   const wrong = done.filter((p) => forAI(p).length && !p.ai);
   const answers = photos.filter((p) => p.ai?.state === 'ready');
   const locked = (id) => !!groups?.products.some((g) => (g.saved || g.state === 'working') && g.photos.some((x) => x.index === id));
+  const inDraft = (id) => groups?.products.find((g) => g.state !== 'working' && g.saved?.images?.[id]);
   const drafts = groups?.products.filter((p) => p.state === 'done').length;
 
   return (
     <>
       <PageHead title="Studio photos" sub="Your phone photos in a dark studio, under a spotlight. Marks, creases and colour of the shoe stay as they are.">
-        {done.length > 0 && <button className="btn primary" disabled={working} onClick={download}><Download size={16} /> Download {done.length} photo{done.length > 1 ? 's' : ''}</button>}
+        {done.length > 0 && <button className="btn primary" disabled={working || saving} onClick={download}>{saving ? <span className="spinner" /> : <Download size={16} />} Download {done.length} photo{done.length > 1 ? 's' : ''}</button>}
         {photos.length > 0 && <button className="btn" disabled={busy} onClick={clear}>Start again</button>}
       </PageHead>
 
@@ -297,6 +389,7 @@ export default function Studio() {
           <input type="file" accept="image/*" multiple disabled={!!groups || photos.length >= MAX} onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
         </label>
         <Switch checked={autoDraft} onChange={setAutoDraft} label="Make products from them, as drafts in the inventory" />
+        <Switch checked={logo} onChange={chooseLogo} label="REVIVE logo in the top right corner of every photo" />
         <p className="small muted">Crooked photos are made straight, and the AI tells you about loose laces, tags or dirt. Then it sorts the photos into pairs and writes the listing. Drafts are never live: you add price and size, then publish.</p>
       </div>
 
@@ -316,10 +409,10 @@ export default function Studio() {
             </div>
           )}
           {noCheck && <div className="alert warn">{noCheck}</div>}
-          {(wrong.length > 0 || editing || answers.length > 0) && !working && (
+          {(wrong.length > 0 || fixing || answers.length > 0) && !working && (
             <div className="studio-ai">
               <div>
-                <strong><Sparkles size={15} aria-hidden="true" /> {answers.length ? `${answers.length} AI picture${answers.length > 1 ? 's' : ''} to look at` : editing ? 'The AI is putting the photos right. About half a minute each.' : `The AI can put ${wrong.length} photo${wrong.length > 1 ? 's' : ''} right`}</strong>
+                <strong><Sparkles size={15} aria-hidden="true" /> {answers.length ? `${answers.length} AI picture${answers.length > 1 ? 's' : ''} to look at` : fixing ? 'The AI is putting the photos right. About half a minute each.' : `The AI can put ${wrong.length} photo${wrong.length > 1 ? 's' : ''} right`}</strong>
                 <p className="small muted">Google’s Nano Banana ties the laces or removes a tag or hand. Only that place is taken from its picture, and you say yes first.{credits && ` ${credits.left} of ${credits.of} free AI credits left, about ${Math.floor(credits.left / 5)} photos.`}</p>
               </div>
               {answers.length > 0 ? <button className="btn primary" onClick={() => setOpen(answers[0].id)}>Look at {answers.length > 1 ? 'them' : 'it'}</button>
@@ -364,7 +457,7 @@ export default function Studio() {
             {drafts > 0 && <Link className="btn sm" to="/products/drafts">Open drafts</Link>}
           </div>
           {groups.products.map((g) => (
-            <Product key={g.id} g={g} photos={photos} groups={groups} busy={busy} onMake={() => makeDraft(g)} onMove={(index, to) => setGroups((all) => movePhoto(all, index, to))} />
+            <Product key={g.id} g={g} photos={photos} groups={groups} busy={busy} onMake={() => makeDraft(g)} onView={setPhotoView} onAdd={(view, file) => addView(g, view, file)} onMove={(index, to) => setGroups((all) => movePhoto(all, index, to))} />
           ))}
           {groups.left.length > 0 && (
             <div className="studio-product">
@@ -377,12 +470,13 @@ export default function Studio() {
       )}
 
       {open !== null && <Compare photo={photos.find((p) => p.id === open)} n={photos.findIndex((p) => p.id === open) + 1} onClose={() => setOpen(null)}
-        onPlace={working || sorting || locked(open) ? null : place} onUse={acceptAI} onFix={(p) => { setOpen(null); fixWithAI(p, [...new Set(['laces', ...forAI(p)])]); }} onRefuse={(p) => change(p.id, { ai: null })} />}
+        onPlace={working || sorting || locked(open) ? null : place} onUse={accept} canFlow={!working && !sorting && (!locked(open) || !!inDraft(open))} logo={logo} view={viewOf(groups?.products.flatMap((g) => g.photos).find((x) => x.index === open) || { angle: photos.find((p) => p.id === open)?.angle })} what={forAI(photos.find((p) => p.id === open))} onOpenFlow={openFlow} onFlow={backFromFlow} onFix={(p) => { setOpen(null); fixWithAI(p, [...new Set(['laces', ...forAI(p)])]); }} onRefuse={(p) => change(p.id, { ai: null })} />}
     </>
   );
 }
 
-function Product({ g, photos, groups, busy, onMake, onMove }) {
+function Product({ g, photos, groups, busy, onMake, onMove, onView, onAdd }) {
+  const { have, missing } = sevenViews(g.photos);
   const locked = !!g.saved || g.state === 'working';
   return (
     <div className="studio-product">
@@ -398,13 +492,27 @@ function Product({ g, photos, groups, busy, onMake, onMove }) {
       {g.error && <div className="alert err">{g.error}</div>}
       {g.state === 'waiting' && !g.saved && !busy && g.photos.some((x) => photos.find((p) => p.id === x.index).fix?.length > 0) && <p className="small">Some photos have something to put right first: let the AI do it, replace them above, or press Make draft to use them as they are.</p>}
       {!g.sure && !g.saved && g.state === 'waiting' && <p className="small">The AI is not sure these belong together. Check the photos, then press Make draft.</p>}
-      <Strip items={g.photos} photos={photos} groups={groups} current={g.id} onMove={locked ? null : onMove} />
+      <Strip items={g.photos} photos={photos} groups={groups} current={g.id} onMove={locked ? null : onMove} onView={locked ? null : onView} />
+      {missing.length > 0 ? (
+        <details className="studio-views">
+          <summary className="small">{have.length} of 7 views. Not photographed: {missing.map((v) => v.name.toLowerCase()).join(', ')}</summary>
+          <p className="small muted">A view without a real photo is never made up. Take it and add it here.</p>
+          <ul>
+            {missing.map((v) => (
+              <li key={v.key}>
+                <span className="small"><strong>{v.name}</strong> {v.take}</span>
+                {!busy && g.state !== 'working' && <label className="btn sm">Add photo<input type="file" accept="image/*" hidden onChange={(e) => onAdd(v.key, e.target.files[0])} /></label>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : <p className="small studio-views">All 7 views are there.</p>}
     </div>
   );
 }
 
 /** The photos of one product; each can be moved to another one until the draft is made. */
-function Strip({ items, photos, groups, current = '', onMove }) {
+function Strip({ items, photos, groups, current = '', onMove, onView }) {
   return (
     <div className="studio-strip">
       {items.map((x) => {
@@ -412,7 +520,11 @@ function Strip({ items, photos, groups, current = '', onMove }) {
         return (
           <div key={x.index}>
             <img src={photos[n - 1].thumbUrl} alt="" loading="lazy" />
-            <span className="small">{n}{x.angle ? ` ${ANGLE[x.angle]}` : ''}</span>
+            {onView ? (
+              <select className="select" aria-label={`View of photo ${n}`} value={viewOf(x)} onChange={(e) => onView(x.index, e.target.value)}>
+                {VIEW_OPTIONS.map(([value, label]) => <option key={value} value={value}>{n} {label}</option>)}
+              </select>
+            ) : <span className="small">{n}{x.angle ? ` ${VIEWS.find((v) => v.key === viewOf(x))?.name || ANGLE[x.angle]}` : ''}</span>}
             {onMove && (
               <select className="select" aria-label={`Product of photo ${n}`} value={current} onChange={(e) => onMove(x.index, e.target.value === '' ? null : e.target.value === 'new' ? 'new' : Number(e.target.value))}>
                 <option value="">No product</option>
@@ -427,16 +539,22 @@ function Strip({ items, photos, groups, current = '', onMove }) {
   );
 }
 
-function Compare({ photo, n, onClose, onPlace, onUse, onFix, onRefuse }) {
+function Compare({ photo, n, logo, canFlow, view, what, onClose, onPlace, onUse, onFix, onRefuse, onOpenFlow, onFlow }) {
+  const [inFlow, setInFlow] = useState(false);
   const ready = photo.ai?.state === 'ready';
+  const flow = !!photo.ai?.flow;
+  const own = madeInFlow(photo);
+  const still = photo.state === 'done' && photo.ai?.state !== 'working';
+  const mark = logo && <img className="studio-logo" src={LOGO.src} style={LOGO.style} alt="" />;
   return (
-    <Modal title={ready ? `Photo ${n}: use the AI picture?` : `Photo ${n}`} onClose={onClose} wide>
+    <Modal title={ready ? `Photo ${n}: use the ${flow ? 'Flow' : 'AI'} picture?` : `Photo ${n}`} onClose={onClose} wide>
       <div className="studio-compare">
         {!ready && <figure><img src={photo.before} alt="Your photo" /><figcaption>Your photo</figcaption></figure>}
-        {photo.afterUrl && <figure><img src={photo.afterUrl} alt="Studio photo" /><figcaption>{ready ? 'Without AI' : 'Studio photo'}</figcaption></figure>}
-        {ready && <figure><img src={photo.ai.url} alt="Picture from the AI" /><figcaption>With AI</figcaption></figure>}
+        {photo.afterUrl && <figure><span className="studio-pic"><img src={photo.afterUrl} alt="Studio photo" />{mark}</span><figcaption>{ready ? (flow ? 'The real shoes' : 'Without AI') : own ? 'From Google Flow' : 'Studio photo'}</figcaption></figure>}
+        {ready && <figure><span className="studio-pic"><img src={photo.ai.url} alt={flow ? 'Picture from Google Flow' : 'Picture from the AI'} />{mark}</span><figcaption>{flow ? 'From Google Flow' : 'With AI'}</figcaption></figure>}
       </div>
-      {ready && (
+      {ready && flow && <FlowAnswer photo={photo} onUse={onUse} onClose={onClose} onRefuse={onRefuse} />}
+      {ready && !flow && (
         <>
           <p className="small">Look at the laces, the logo and the marks. Use it only when it shows the shoe as it really is.</p>
           <div className="row wrap">
@@ -445,14 +563,55 @@ function Compare({ photo, n, onClose, onPlace, onUse, onFix, onRefuse }) {
           </div>
         </>
       )}
-      {!ready && photo.state === 'done' && photo.ai?.state !== 'working' && onPlace && (
+      {!ready && still && onPlace && own && <div className="row wrap"><button className="btn" onClick={() => onPlace(photo, {})}>Back to my own photo</button></div>}
+      {!ready && still && !own && (onPlace || canFlow) && (
         <div className="row wrap">
-          <button className="btn" onClick={() => onPlace(photo, { turn: ((photo.arrange?.turn || 0) + 90) % 360 })}><RotateCw size={16} aria-hidden="true" /> Turn</button>
+          {onPlace && <><button className="btn" onClick={() => onPlace(photo, { turn: ((photo.arrange?.turn || 0) + 90) % 360 })}><RotateCw size={16} aria-hidden="true" /> Turn</button>
           <button className="btn" onClick={() => onPlace(photo, { turn: 0, level: false, gap: false, scale: 1 })}>As I took it</button>
-          <button className="btn" onClick={() => onFix(photo)}><Sparkles size={16} aria-hidden="true" /> Tie the laces with AI</button>
+          <button className="btn" onClick={() => onFix(photo)}><Sparkles size={16} aria-hidden="true" /> Tie the laces with AI</button></>}
+          {canFlow && <button className="btn" aria-expanded={inFlow} onClick={() => setInFlow(!inFlow)}><ExternalLink size={16} aria-hidden="true" /> Make it in Google Flow</button>}
         </div>
       )}
+      {!ready && still && canFlow && !own && (inFlow || flow) && <FlowSteps photo={photo} known={view} what={what} onOpen={onOpenFlow} onBack={onFlow} />}
+      {photo.ai?.state === 'working' && flow && <div className="row small"><span className="spinner" /> Comparing the shoes with your photo…</div>}
       {photo.state === 'working' && <div className="row small"><span className="spinner" /> Placing the shoes anew…</div>}
     </Modal>
+  );
+}
+
+/** Google Flow has no connection for us, so its steps are done by hand; this page prepares them and takes the picture back. */
+function FlowSteps({ photo, known, what, onOpen, onBack }) {
+  const [view, setChosen] = useState(flowPrompt(known, []) ? known : 'pair');
+  const text = flowPrompt(view, what);
+  return (
+    <div className="studio-flow">
+      <label className="small" htmlFor="flow-view">What this photo shows</label>
+      <select id="flow-view" className="select" value={view} onChange={(e) => setChosen(e.target.value)}>
+        {VIEW_OPTIONS.filter(([key]) => flowPrompt(key, [])).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <ol>
+        <li><button className="btn primary" onClick={() => onOpen(photo, view)}><ExternalLink size={16} aria-hidden="true" /> Open Flow with this photo</button><span className="small muted">Saves the photo, copies the wording and opens Flow. You sign in there yourself.</span></li>
+        <li><span className="small">In Flow: add the photo, paste the wording, choose Nano Banana and the shape 4:5 or 3:4. Then download the picture.</span></li>
+        <li><label className="btn">Bring the picture back<input type="file" accept="image/*" hidden onChange={(e) => { onBack(photo, e.target.files[0]); e.target.value = ''; }} /></label><span className="small muted">Keep this page open meanwhile. The logo is added here, never by Flow.</span></li>
+      </ol>
+      {photo.ai?.state === 'failed' && <div className="alert err">{photo.ai.error}</div>}
+      <details><summary className="small">Show the wording</summary><textarea className="textarea" readOnly rows={8} value={text} onFocus={(e) => e.target.select()} aria-label="Wording for Flow" /></details>
+    </div>
+  );
+}
+
+function FlowAnswer({ photo, onUse, onClose, onRefuse }) {
+  const [busy, setBusy] = useState(false);
+  const { differences = [], same_pair: same, unchecked } = photo.ai;
+  const good = !unchecked && same && !differences.length;
+  const use = <button className={`btn ${good ? 'primary' : ''}`} disabled={busy} onClick={async () => { setBusy(true); await onUse(photo); setBusy(false); }}>{good ? 'Use the Flow picture' : 'I compared them: use the Flow picture'}</button>;
+  const keep = <button className={`btn ${good ? '' : 'primary'}`} onClick={() => { onRefuse(photo); onClose(); }}>Keep my photo</button>;
+  return (
+    <>
+      {unchecked ? <div className="alert warn">The AI could not compare the shoes: {unchecked}. Compare every mark, the logos and the soles yourself.</div>
+        : good ? <p className="small">The AI sees no change on the shoes. It can miss small marks, so look at the wear, the logos and the soles yourself.</p>
+          : <div className="alert err">Flow changed the shoes{differences.length ? <>:<ul>{differences.map((d) => <li key={d}>{d}</li>)}</ul></> : ' or shows another pair.'} A customer would get something else than the picture shows.</div>}
+      <div className="row wrap">{good ? <>{use}{keep}</> : <>{keep}{use}</>}</div>
+    </>
   );
 }

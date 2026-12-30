@@ -1,6 +1,13 @@
 /** The studio: a dark wall, a floor, and one spotlight on the shoes. Drawn from numbers, so every picture gets the same light. */
-export const PICTURE = { width: 1536, height: 2048 };
+export const PICTURE = { width: 1536, height: 1920 };
 const HORIZON = 0.5;
+
+/** Where the shop logo goes: top right, the same place and size on every photo, never on the shoes. */
+export function logoBox({ width } = PICTURE) {
+  const size = Math.round(width * 0.11);
+  const y = Math.round(width * 0.04);
+  return { x: width - y - size, y, size };
+}
 
 /** A square around the shoes, inside the picture: for the list on the page, for sorting and for the picture AI. */
 export function square(at, { width, height } = PICTURE) {

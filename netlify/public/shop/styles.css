@@ -132,6 +132,7 @@ input::placeholder { color: #8a8a8a; }
 .cover { display: flex; flex-direction: column; height: 100%; }
 .pic { display: block; aspect-ratio: 1; background: #050505; }
 .pic img { width: 100%; height: 100%; object-fit: cover; }
+.pic.studio img { object-position: 50% 8%; } /* 4:5 photos with the logo at the top: it stays whole in the square */
 .info { display: flex; flex-direction: column; flex: 1; gap: 2px; padding: 12px; }
 .info b { font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 8px; }

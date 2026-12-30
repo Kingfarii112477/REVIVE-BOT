@@ -79,6 +79,7 @@ Rules you must follow:
 - Material is a visual guess: say "appears to be" in text, and use low confidence unless it is obvious (e.g. clearly mesh).
 - Never state a size, price, quantity, discount or delivery time: you cannot know them.
 - Condition: be honest. List every visible defect. Do not hide wear to make the item sound better.
+- A white round REVIVE logo in the top right corner of a photo is our shop's own mark. It is not on the shoe: never use it as brand, model or design feature.
 - Put everything the owner must double-check in uncertain_notes.`;
 
 const AUTH_CLAIM = /\b(100\s*%\s*)?(authentic|genuine|original)\b/i;

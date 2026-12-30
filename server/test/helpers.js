@@ -255,6 +255,7 @@ export async function setupApp({ extraEnv } = {}) {
     LOGIN_RATE_LIMIT: '1000',
     API_RATE_LIMIT: '100000',
     META_CHECK_RATE_LIMIT: '100000',
+    AI_RATE_LIMIT: '100000',
     ...(extraEnv ? extraEnv(mocks) : {}),
   });
   const { pool } = await import('../src/db/pool.js');
