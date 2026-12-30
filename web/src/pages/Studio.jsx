@@ -46,12 +46,12 @@ const problemsOf = (photo) => [...new Set([
 const madeInFlow = (photo) => !!photo.byAI?.includes('flow');
 const forAI = (photo) => (photo.state === 'done' && !madeInFlow(photo) ? [...new Set([...(photo.fix || []).map((f) => f.what), ...(photo.problems || [])])].filter((w) => AI_FIXES.includes(w)) : []);
 /** What is forgotten when a photo is replaced by a new one. */
-const FRESH = { state: 'waiting', error: null, shape: null, arrange: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
+const FRESH = { state: 'waiting', readable: null, error: null, shape: null, arrange: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
 
 export default function Studio() {
   useFastMode();
   const toast = useToast();
-  const [photos, setPhotos] = useState([]); // { id, file, before, state: waiting|working|done|failed, after, thumb, problems, error,
+  const [photos, setPhotos] = useState([]); // { id, file, readable: the same photo as JPEG when the browser cannot open the file, before, state: waiting|working|done|failed, after, thumb, problems, error,
   //   shape, at, area: where the shoes are; arrange: how they are placed; checked, angle, fix: the close look; ai: { state: working|ready|failed, what, picture, url, flow, differences }, byAI: what it put right }
   const [groups, setGroups] = useState(null); // { products: [{ id, photos, sure, state, name, error }], left }
   const [autoDraft, setAutoDraft] = useState(true);
@@ -91,11 +91,12 @@ export default function Studio() {
     engine.current ??= createEngine(setLoading);
     let started = null;
     change(next.id, { state: 'working', error: null });
-    engine.current.run({ id: next.id, file: next.file, shape: next.shape, arrange: next.arrange }, () => { started = performance.now(); }).then((d) => {
+    engine.current.run({ id: next.id, file: next.readable || next.file, shape: next.shape, arrange: next.arrange }, () => { started = performance.now(); }).then((d) => {
       if (started && !next.shape) setPace((v) => { const s = (performance.now() - started) / 1000; return v ? v * 0.7 + s * 0.3 : s; });
       change(next.id, {
         state: 'done', after: d.picture, afterUrl: URL.createObjectURL(d.picture), thumb: d.thumb, thumbUrl: URL.createObjectURL(d.thumb), sheet: d.sheet, again: d.again, at: d.at, area: d.area,
         ...(!next.shape && { shape: d.shape, problems: d.problems }),
+        ...(d.readable && { readable: d.readable, before: URL.createObjectURL(d.readable) }),
       });
     }, (e) => {
       change(next.id, { state: 'failed', error: e.message });
@@ -428,7 +429,8 @@ export default function Studio() {
               return (
                 <figure key={p.id} className={p.state === 'failed' || problems.length ? 'bad' : ''}>
                   <button type="button" onClick={() => setOpen(p.id)} aria-label={`Photo ${i + 1}: compare before and after`}>
-                    <img src={p.thumbUrl || p.before} alt="" className={p.state === 'done' ? '' : 'raw'} loading="lazy" />
+                    <img src={p.thumbUrl || p.before} alt="" className={p.state === 'done' ? '' : 'raw'} loading="lazy"
+                      onError={(e) => { e.target.style.visibility = 'hidden'; }} onLoad={(e) => { e.target.style.visibility = ''; }} />
                     {(p.state === 'working' || p.ai?.state === 'working') && <span className="spinner" />}
                   </button>
                   <figcaption>

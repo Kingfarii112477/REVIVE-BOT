@@ -36,6 +36,7 @@ In ke liye na code chahiye, na deploy:
 
 1. Dono joote sath rakhein, kaale kapre par, haath nazar na aaye, poora joota photo mein ho.
 2. Dashboard → **Studio photos** → ek dafa mein 100 tak photos chunein. Page khula rakhein.
+   iPhone aur naye Android phones ki **HEIC** photos bhi chalti hain, camera ki setting badalne ki zaroorat nahi.
 3. Tirchi, ulti ya leti hui photo khud seedhi hoti hai, aur ek jode ki sab photos mein joota taqreeban barabar size ka hota hai. Pasand na aaye to photo khol kar **Turn** ya **As I took it** dabayein.
 4. AI batata hai agar laces khule hain, tag ya kaghaz laga hai, mitti hai ya haath nazar aa raha hai. AI kabhi chook bhi jata hai, is liye photos par ek nazar zaroor daalein.
 5. **Fix with AI** (Google Nano Banana) laces bandh karta hai, ya tag, kaghaz aur haath hatata hai. Taqreeban aadha minute lagta hai. Pehle dono tasveerein dekhein, phir **Use the AI picture** dabayein. AI ki tasveer se sirf badli hui jagah li jati hai, baqi asal photo rehti hai.
