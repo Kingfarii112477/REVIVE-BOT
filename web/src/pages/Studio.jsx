@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, ExternalLink, ImagePlus, RotateCw, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, Download, ExternalLink, ImagePlus, RotateCw, Sparkles } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fitOneUpload } from '../lib/media.js';
 import { AI_FIXES, askForPicture } from '../lib/studio/aiPicture.js';
@@ -9,6 +9,7 @@ import { createEngine } from '../lib/studio/engine.js';
 import { FLOW_URL, takeFlowPicture } from '../lib/studio/flow.js';
 import { movePhoto, photoKey } from '../lib/studio/groups.js';
 import { LOGO, withLogo } from '../lib/studio/logo.js';
+import { kindOf, whichJoin } from '../lib/studio/pair.js';
 import { fileNames, flowPrompt, sevenViews, setView, viewOf, VIEWS } from '../lib/studio/views.js';
 import { zip } from '../lib/studio/zip.js';
 import { Badge, Modal, PageHead, Switch, useToast } from '../components/ui.jsx';
@@ -27,7 +28,7 @@ const DONE_BY_AI = { laces: 'laces tied', tongue: 'tongue put right', tag: 'tag 
 const LEVEL = ['side', 'front', 'back']; // seen straight on; a pair at an angle is not crooked
 const ONE_SIZE = ['pair', 'side', 'front', 'back', 'top', 'sole'];
 const ANGLE = { pair: 'Pair', front: 'Front', side: 'Side', back: 'Back', top: 'Top', sole: 'Sole', inside: 'Inside', detail: 'Close-up', label: 'Label', box: 'Box', other: 'Photo' };
-const VIEW_OPTIONS = [...VIEWS.map((v) => [v.key, v.name]), ['pair', 'Pair at an angle'], ['side', 'Side, direction unclear'], ['inside', 'Inside'], ['label', 'Label'], ['box', 'Box'], ['other', 'Other']];
+const VIEW_OPTIONS = [...VIEWS.map((v) => [v.key, v.name]), ['sides', 'Left and right side'], ['pair', 'Pair at an angle'], ['side', 'Side, direction unclear'], ['inside', 'Inside'], ['label', 'Label'], ['box', 'Box'], ['other', 'Other']];
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /** Full loading of this page closes it off from other sites, which lets the browser use all processor cores (about 3 times faster). */
@@ -46,15 +47,16 @@ const problemsOf = (photo) => [...new Set([
 const madeInFlow = (photo) => !!photo.byAI?.includes('flow');
 const forAI = (photo) => (photo.state === 'done' && !madeInFlow(photo) ? [...new Set([...(photo.fix || []).map((f) => f.what), ...(photo.problems || [])])].filter((w) => AI_FIXES.includes(w)) : []);
 /** What is forgotten when a photo is replaced by a new one. */
-const FRESH = { state: 'waiting', readable: null, error: null, shape: null, arrange: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
+const FRESH = { state: 'waiting', readable: null, error: null, shape: null, arrange: null, of: null, angle: null, checked: false, fix: [], problems: [], ai: null, byAI: null };
 
 export default function Studio() {
   useFastMode();
   const toast = useToast();
   const [photos, setPhotos] = useState([]); // { id, file, readable: the same photo as JPEG when the browser cannot open the file, before, state: waiting|working|done|failed, after, thumb, problems, error,
-  //   shape, at, area: where the shoes are; arrange: how they are placed; checked, angle, fix: the close look; ai: { state: working|ready|failed, what, picture, url, flow, differences }, byAI: what it put right }
+  //   shape, size, at, area: where the shoes are; arrange: how they are placed; of: the two photos a joined one was made from: [{ photo, toes }]; checked, angle, fix: the close look; ai: { state: working|ready|failed, what, picture, url, flow, differences }, byAI: what it put right }
   const [groups, setGroups] = useState(null); // { products: [{ id, photos, sure, state, name, error }], left }
   const [autoDraft, setAutoDraft] = useState(true);
+  const [joining, setJoining] = useState(() => localStorage.getItem('studio-join') !== 'off');
   const [logo, setLogo] = useState(() => localStorage.getItem('studio-logo') !== 'off');
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(null);
@@ -69,6 +71,8 @@ export default function Studio() {
   const checking = useRef(false);
   const list = useRef(photos);
   list.current = photos;
+  const sorted = useRef(groups);
+  sorted.current = groups;
   const nextId = useRef(0);
   const making = useRef(false);
 
@@ -91,14 +95,17 @@ export default function Studio() {
     engine.current ??= createEngine(setLoading);
     let started = null;
     change(next.id, { state: 'working', error: null });
-    engine.current.run({ id: next.id, file: next.readable || next.file, shape: next.shape, arrange: next.arrange }, () => { started = performance.now(); }).then((d) => {
-      if (started && !next.shape) setPace((v) => { const s = (performance.now() - started) / 1000; return v ? v * 0.7 + s * 0.3 : s; });
+    const job = next.of ? { pair: { kind: kindOf(next.angle), ...next.arrange, two: next.of.map(({ photo: x }) => ({ file: x.readable || x.file, shape: x.shape, size: x.size, turn: x.arrange?.turn || 0 })) } }
+      : { file: next.readable || next.file, shape: next.shape, arrange: next.arrange };
+    engine.current.run({ id: next.id, ...job }, () => { started = performance.now(); }).then((d) => {
+      if (started && !next.shape && !next.of) setPace((v) => { const s = (performance.now() - started) / 1000; return v ? v * 0.7 + s * 0.3 : s; });
       change(next.id, {
         state: 'done', after: d.picture, afterUrl: URL.createObjectURL(d.picture), thumb: d.thumb, thumbUrl: URL.createObjectURL(d.thumb), sheet: d.sheet, again: d.again, at: d.at, area: d.area,
-        ...(!next.shape && { shape: d.shape, problems: d.problems }),
+        ...(!next.shape && !next.of && { shape: d.shape, size: d.size, problems: d.problems }),
         ...(d.readable && { readable: d.readable, before: URL.createObjectURL(d.readable) }),
       });
     }, (e) => {
+      if (next.of) { takeApart(next); toast(e.message, 'err'); return; }
       change(next.id, { state: 'failed', error: e.message });
       // Without the model no photo can work: stop here instead of failing one after the other.
       if (e.fatal) setPhotos((all) => all.map((p) => (p.state === 'waiting' ? { ...p, state: 'failed', error: e.message } : p)));
@@ -149,7 +156,7 @@ export default function Studio() {
   };
   const replace = (id, file) => { if (file) change(id, { ...FRESH, file, before: URL.createObjectURL(file) }); };
   const clear = () => {
-    photos.forEach((p) => [p.before, p.afterUrl, p.thumbUrl].forEach((u) => u && URL.revokeObjectURL(u)));
+    photos.flatMap((p) => [p, ...(p.of || []).map((x) => x.photo)]).forEach((p) => [p.before, p.afterUrl, p.thumbUrl].forEach((u) => u && URL.revokeObjectURL(u)));
     setPhotos([]);
     setGroups(null);
     setPace(null);
@@ -159,6 +166,58 @@ export default function Studio() {
   /** The finished photo as it leaves this page. */
   const final = (picture) => (logo ? withLogo(picture) : picture);
   const chooseLogo = (on) => { setLogo(on); localStorage.setItem('studio-logo', on ? 'on' : 'off'); };
+
+  const chooseJoining = (on) => { setJoining(on); localStorage.setItem('studio-join', on ? 'on' : 'off'); };
+  const updateList = (to) => { list.current = to(list.current); setPhotos(to); };
+
+  /** Left and right shoe from two photos become one photo in the place of the first; both are kept for taking it apart. sure: the owner chose them. */
+  const join = (a, b, { angle, toes = ['unknown', 'unknown'], sure = false }) => {
+    const id = nextId.current++;
+    const fix = [...new Set([...(a.fix || []), ...(b.fix || [])].map((f) => f.what))].map((what) => ({ what, where: 'both' }));
+    const problems = [...new Set([...(a.problems || []), ...(b.problems || [])])].filter((x) => x !== 'one_shoe');
+    const made = { id, file: a.file, before: a.before, ...FRESH, of: [{ photo: a, toes: toes[0] }, { photo: b, toes: toes[1] }], arrange: { swap: false, over: false, sure }, angle, checked: true, fix, problems };
+    updateList((all) => all.flatMap((p) => (p.id === a.id ? [made] : p.id === b.id ? [] : [p])));
+    return made;
+  };
+  /** The joined photo takes the place of its two photos in the pair. */
+  const joinedView = (made, x) => {
+    const [t0, t1] = made.of.map((y) => y.toes);
+    const sides = kindOf(x.angle) === 'side';
+    return { ...x, index: made.id, shoes: 'two', problem: 'none', angle: sides ? 'side' : x.angle, toes: !sides || [t0, t1].includes('unknown') ? 'unknown' : t0 === t1 ? t0 : 'both' };
+  };
+  const joinGroup = (g) => {
+    let { photos: views } = g;
+    const byId = (id) => list.current.find((p) => p.id === id);
+    for (const [i, j] of whichJoin(views.filter((x) => !byId(x.index).byAI && byId(x.index).shape))) {
+      const [x, y] = [i, j].map((n) => views.find((v) => v.index === n));
+      const made = join(byId(i), byId(j), { angle: x.angle, toes: [x.toes, y.toes] });
+      views = views.flatMap((v) => (v === x ? [joinedView(made, x)] : v === y ? [] : [v]));
+    }
+    return { ...g, photos: views };
+  };
+  const joinByHand = (a, other) => {
+    const b = photos.find((p) => p.id === other);
+    const [x, y] = [a.id, b.id].map((id) => groups?.products.flatMap((g) => g.photos).find((v) => v.index === id));
+    const made = join(a, b, { angle: x?.angle || a.angle, toes: [x?.toes || 'unknown', y?.toes || 'unknown'], sure: true });
+    if (x) setGroups((all) => ({ ...all, products: all.products.map((g) => ({ ...g, photos: g.photos.flatMap((v) => (v.index === a.id ? [joinedView(made, x)] : v.index === b.id ? [] : [v])) })) }));
+    setOpen(made.id);
+  };
+  const takeApart = (made) => {
+    const two = made.of.map((x) => x.photo);
+    updateList((all) => all.flatMap((p) => (p.id === made.id ? two : [p])));
+    const views = (v) => made.of.map(({ photo: p, toes }) => ({ ...v, index: p.id, toes, shoes: 'one' }));
+    const to = (all) => all && { left: all.left.flatMap((i) => (i === made.id ? two.map((p) => p.id) : [i])), products: all.products.map((g) => ({ ...g, photos: g.photos.flatMap((v) => (v.index === made.id ? views(v) : [v])) })) };
+    sorted.current = to(sorted.current);
+    setGroups(to);
+    setOpen((o) => (o === made.id ? null : o));
+  };
+  /** Other single photos of the same view that could be the second shoe. */
+  const partners = (p) => {
+    const all = groups?.products.find((g) => g.photos.some((x) => x.index === p.id))?.photos;
+    const angle = (id) => all?.find((x) => x.index === id)?.angle ?? photos.find((x) => x.id === id).angle;
+    if (p.of || p.byAI || p.ai || !p.shape || !kindOf(angle(p.id)) || (groups && !all)) return [];
+    return photos.filter((x) => x.id !== p.id && x.state === 'done' && !x.of && !x.byAI && !x.ai && !locked(x.id) && (!all || all.some((y) => y.index === x.id)) && kindOf(angle(x.id)) === kindOf(angle(p.id)));
+  };
 
   const names = groups ? fileNames(groups.products) : new Map();
   const name = (p) => names.get(p.id) || `${String(photos.indexOf(p) + 1).padStart(3, '0')}-${p.file.name.replace(/\.[^.]+$/, '')}.jpg`;
@@ -193,7 +252,7 @@ export default function Studio() {
       if (!saved) {
         const form = new FormData();
         (await fitOneUpload(files.slice(0, 6), 2_500_000)).forEach((f) => form.append('files', f));
-        form.append('key', await photoKey(product.photos.map((x) => of(x.index).file)));
+        form.append('key', await photoKey(product.photos.flatMap((x) => of(x.index).of?.map((y) => y.photo.file) || [of(x.index).file])));
         form.append('check', JSON.stringify(product.photos.flatMap((x, i) => {
           const problems = [...problemsOf(of(x.index)), ...(of(x.index).byAI || []).map((w) => `${DONE_BY_AI[w]} by AI`)];
           return problems.length ? [`Photo ${i + 1} (${ANGLE[x.angle]}): ${problems.join(', ')}`] : [];
@@ -227,7 +286,7 @@ export default function Studio() {
   /** The photos of one pair show the shoes equally large. */
   const evenOut = async (products, only) => {
     for (const g of products) {
-      const same = g.photos.filter((x) => ONE_SIZE.includes(x.angle)).map((x) => list.current.find((p) => p.id === x.index)).filter((p) => p.area && !p.byAI);
+      const same = g.photos.filter((x) => ONE_SIZE.includes(x.angle)).map((x) => list.current.find((p) => p.id === x.index)).filter((p) => p.area && !p.byAI && !p.of);
       sameSize(same.map((p) => p.area)).forEach((scale, i) => { if (scale < 1 && (!only || same[i].id === only)) place(same[i], { scale }); });
     }
     await finished();
@@ -332,7 +391,8 @@ export default function Studio() {
     }
   };
 
-  const sort = async () => {
+  /** drafts: also save them in the inventory. */
+  const sort = async (drafts = autoDraft) => {
     if (making.current) return;
     making.current = true;
     setRunning(true);
@@ -345,12 +405,13 @@ export default function Studio() {
       const products = r.products.map((g, i) => ({ ...g, id: i + 1, state: 'waiting', photos: g.photos.map((x) => ({ ...x, index: used[x.index].id })) }));
       const problem = new Map(products.flatMap((g) => g.photos.map((x) => [x.index, x.problem])));
       setPhotos((all) => all.map((p) => (problem.get(p.id) && problem.get(p.id) !== 'none' ? { ...p, problems: [...p.problems, problem.get(p.id)] } : p)));
+      if (joining) products.forEach((g, i) => { products[i] = joinGroup(g); });
       setGroups({ products, left: r.left.map((i) => used[i].id) });
       setSorting('Making the shoes equally large in the photos of each pair…');
       await evenOut(products);
       setSorting('');
       const toFix = (x) => { const p = list.current.find((y) => y.id === x.index); return p.fix?.length || forAI(p).length; };
-      await makeAll(products.filter((p) => p.sure && !p.photos.some((x) => x.problem === 'not_a_shoe' || toFix(x))));
+      if (drafts) await makeAll(sorted.current.products.filter((p) => p.sure && !p.photos.some((x) => x.problem === 'not_a_shoe' || toFix(x))));
     } catch (e) {
       toast(e.message, 'err');
     } finally {
@@ -361,7 +422,9 @@ export default function Studio() {
   };
 
   // Everything is finished and the owner wants drafts: go on without another click.
-  const ready = autoDraft && !groups && !working && !unchecked && done.length > 0 && !failed.length;
+  // Two photos of the same view may be the two shoes of a pair: only the sorting tells.
+  const singles = joining && done.some((p, i) => p.checked && kindOf(p.angle) && done.findIndex((x) => kindOf(x.angle) === kindOf(p.angle)) < i);
+  const ready = (autoDraft || singles) && !groups && !working && !unchecked && done.length > 0 && !failed.length;
   useEffect(() => { if (ready) sort(); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const percent = photos.length ? Math.round(((done.length + failed.length) / photos.length) * 100) : 0;
@@ -386,10 +449,11 @@ export default function Studio() {
           onDrop={(e) => { e.preventDefault(); setOver(false); if (!groups) add(e.dataTransfer.files); }}>
           <ImagePlus size={28} aria-hidden="true" />
           <strong>{photos.length ? 'Add more photos' : `Choose up to ${MAX} photos`}</strong>
-          <span className="small muted">Both shoes together, no hand, whole shoes in the picture. A dark cloth works best.</span>
+          <span className="small muted">Both shoes together or one by one, no hand, whole shoes in the picture. A dark cloth works best.</span>
           <input type="file" accept="image/*" multiple disabled={!!groups || photos.length >= MAX} onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
         </label>
         <Switch checked={autoDraft} onChange={setAutoDraft} label="Make products from them, as drafts in the inventory" />
+        <Switch checked={joining} onChange={chooseJoining} label="Left and right shoe photographed one by one: put both in one photo" />
         <Switch checked={logo} onChange={chooseLogo} label="REVIVE logo in the top right corner of every photo" />
         <p className="small muted">Crooked photos are made straight, and the AI tells you about loose laces, tags or dirt. Then it sorts the photos into pairs and writes the listing. Drafts are never live: you add price and size, then publish.</p>
       </div>
@@ -406,7 +470,7 @@ export default function Studio() {
           {failed.length > 0 && !working && !groups && (
             <div className="alert err">
               {failed.length} photo{failed.length > 1 ? 's' : ''} could not be made. Take {failed.length > 1 ? 'them' : 'it'} again with “Replace”, or go on without {failed.length > 1 ? 'them' : 'it'}.
-              {autoDraft && done.length > 0 && <> <button className="btn sm" onClick={() => sort()}>Make drafts without {failed.length > 1 ? 'them' : 'it'}</button></>}
+              {autoDraft && done.length > 0 && <> <button className="btn sm" onClick={() => sort(true)}>Make drafts without {failed.length > 1 ? 'them' : 'it'}</button></>}
             </div>
           )}
           {noCheck && <div className="alert warn">{noCheck}</div>}
@@ -420,7 +484,7 @@ export default function Studio() {
                 : <button className="btn primary" disabled={editing || !!sorting} onClick={() => fixAll(wrong.filter((p) => !locked(p.id)))}>{editing ? <span className="spinner" /> : `Fix ${wrong.length > 1 ? `all ${wrong.length}` : 'it'} with AI`}</button>}
             </div>
           )}
-          {!autoDraft && !working && !groups && done.length > 0 && <button className="btn" onClick={() => sort()} disabled={!!sorting || unchecked}>Make drafts from these photos</button>}
+          {!autoDraft && !working && !groups && done.length > 0 && <button className="btn" onClick={() => sort(true)} disabled={!!sorting || unchecked}>Make drafts from these photos</button>}
           {sorting && <div className="row small"><span className="spinner" /> {sorting}</div>}
           {autoDraft && !working && !unchecked && !groups && !sorting && !failed.length && done.length > 0 && <button className="btn sm" onClick={() => sort()}>Sort into pairs again</button>}
           <div className="studio-grid">
@@ -435,7 +499,7 @@ export default function Studio() {
                   </button>
                   <figcaption>
                     <span className="mono">{i + 1}</span>
-                    {p.state === 'waiting' ? 'Waiting' : p.state === 'working' ? 'Working' : p.state === 'failed' ? p.error : p.ai?.state === 'ready' ? 'AI picture ready: look at it' : problems.length ? `Check: ${problems.join(', ')}` : p.byAI ? `Ready, ${p.byAI.map((w) => DONE_BY_AI[w]).join(', ')} by AI` : 'Ready'}
+                    {p.state === 'waiting' ? 'Waiting' : p.state === 'working' ? 'Working' : p.state === 'failed' ? p.error : p.ai?.state === 'ready' ? 'AI picture ready: look at it' : problems.length ? `Check: ${problems.join(', ')}` : p.byAI ? `Ready, ${p.byAI.map((w) => DONE_BY_AI[w]).join(', ')} by AI` : p.of ? 'Ready, left and right joined' : 'Ready'}
                     {p.ai?.state === 'failed' && <span className="err"> {p.ai.error}</span>}
                     {!working && !sorting && !locked(p.id) && p.ai?.state !== 'working' && (p.state === 'failed' || problems.length > 0) && (
                       <span className="row">
@@ -472,7 +536,8 @@ export default function Studio() {
       )}
 
       {open !== null && <Compare photo={photos.find((p) => p.id === open)} n={photos.findIndex((p) => p.id === open) + 1} onClose={() => setOpen(null)}
-        onPlace={working || sorting || locked(open) ? null : place} onUse={accept} canFlow={!working && !sorting && (!locked(open) || !!inDraft(open))} logo={logo} view={viewOf(groups?.products.flatMap((g) => g.photos).find((x) => x.index === open) || { angle: photos.find((p) => p.id === open)?.angle })} what={forAI(photos.find((p) => p.id === open))} onOpenFlow={openFlow} onFlow={backFromFlow} onFix={(p) => { setOpen(null); fixWithAI(p, [...new Set(['laces', ...forAI(p)])]); }} onRefuse={(p) => change(p.id, { ai: null })} />}
+        onPlace={working || sorting || locked(open) ? null : place} onUse={accept} canFlow={!working && !sorting && (!locked(open) || !!inDraft(open))} logo={logo} view={viewOf(groups?.products.flatMap((g) => g.photos).find((x) => x.index === open) || { angle: photos.find((p) => p.id === open)?.angle })} what={forAI(photos.find((p) => p.id === open))} onOpenFlow={openFlow} onFlow={backFromFlow} onFix={(p) => { setOpen(null); fixWithAI(p, [...new Set(['laces', ...forAI(p)])]); }} onRefuse={(p) => change(p.id, { ai: null })}
+        partners={working || sorting || running || locked(open) ? [] : partners(photos.find((p) => p.id === open)).map((p) => [p.id, photos.indexOf(p) + 1, p.thumbUrl])} onJoin={joinByHand} onApart={takeApart} />}
     </>
   );
 }
@@ -541,7 +606,7 @@ function Strip({ items, photos, groups, current = '', onMove, onView }) {
   );
 }
 
-function Compare({ photo, n, logo, canFlow, view, what, onClose, onPlace, onUse, onFix, onRefuse, onOpenFlow, onFlow }) {
+function Compare({ photo, n, logo, canFlow, view, what, onClose, onPlace, onUse, onFix, onRefuse, onOpenFlow, onFlow, partners, onJoin, onApart }) {
   const [inFlow, setInFlow] = useState(false);
   const ready = photo.ai?.state === 'ready';
   const flow = !!photo.ai?.flow;
@@ -551,7 +616,8 @@ function Compare({ photo, n, logo, canFlow, view, what, onClose, onPlace, onUse,
   return (
     <Modal title={ready ? `Photo ${n}: use the ${flow ? 'Flow' : 'AI'} picture?` : `Photo ${n}`} onClose={onClose} wide>
       <div className="studio-compare">
-        {!ready && <figure><img src={photo.before} alt="Your photo" /><figcaption>Your photo</figcaption></figure>}
+        {!ready && !photo.of && <figure><img src={photo.before} alt="Your photo" /><figcaption>Your photo</figcaption></figure>}
+        {!ready && photo.of && <figure className="studio-two">{photo.of.map((x, i) => <img key={x.photo.id} src={x.photo.before} alt={`Your photo ${i + 1}`} />)}<figcaption>Your two photos</figcaption></figure>}
         {photo.afterUrl && <figure><span className="studio-pic"><img src={photo.afterUrl} alt="Studio photo" />{mark}</span><figcaption>{ready ? (flow ? 'The real shoes' : 'Without AI') : own ? 'From Google Flow' : 'Studio photo'}</figcaption></figure>}
         {ready && <figure><span className="studio-pic"><img src={photo.ai.url} alt={flow ? 'Picture from Google Flow' : 'Picture from the AI'} />{mark}</span><figcaption>{flow ? 'From Google Flow' : 'With AI'}</figcaption></figure>}
       </div>
@@ -568,10 +634,19 @@ function Compare({ photo, n, logo, canFlow, view, what, onClose, onPlace, onUse,
       {!ready && still && onPlace && own && <div className="row wrap"><button className="btn" onClick={() => onPlace(photo, {})}>Back to my own photo</button></div>}
       {!ready && still && !own && (onPlace || canFlow) && (
         <div className="row wrap">
-          {onPlace && <><button className="btn" onClick={() => onPlace(photo, { turn: ((photo.arrange?.turn || 0) + 90) % 360 })}><RotateCw size={16} aria-hidden="true" /> Turn</button>
-          <button className="btn" onClick={() => onPlace(photo, { turn: 0, level: false, gap: false, scale: 1 })}>As I took it</button>
-          <button className="btn" onClick={() => onFix(photo)}><Sparkles size={16} aria-hidden="true" /> Tie the laces with AI</button></>}
+          {onPlace && photo.of && <><button className="btn" onClick={() => onPlace(photo, { swap: !photo.arrange.swap })}><ArrowLeftRight size={16} aria-hidden="true" /> {kindOf(photo.angle) === 'side' ? 'Swap front and back' : 'Swap left and right'}</button>
+          {['sole', 'top'].includes(photo.angle) && <button className="btn" onClick={() => onPlace(photo, { over: !photo.arrange.over })}><RotateCw size={16} aria-hidden="true" /> Upside down</button>}
+          <button className="btn" onClick={() => onApart(photo)}>Two photos again</button></>}
+          {onPlace && !photo.of && <><button className="btn" onClick={() => onPlace(photo, { turn: ((photo.arrange?.turn || 0) + 90) % 360 })}><RotateCw size={16} aria-hidden="true" /> Turn</button>
+          <button className="btn" onClick={() => onPlace(photo, { turn: 0, level: false, gap: false, scale: 1 })}>As I took it</button></>}
+          {onPlace && <button className="btn" onClick={() => onFix(photo)}><Sparkles size={16} aria-hidden="true" /> Tie the laces with AI</button>}
           {canFlow && <button className="btn" aria-expanded={inFlow} onClick={() => setInFlow(!inFlow)}><ExternalLink size={16} aria-hidden="true" /> Make it in Google Flow</button>}
+        </div>
+      )}
+      {!ready && still && partners.length > 0 && (
+        <div className="studio-join">
+          <span className="small">Only one shoe here? Choose the photo of the other one, and both come into one picture.</span>
+          <div className="row wrap">{partners.map(([id, number, src]) => <button key={id} type="button" onClick={() => onJoin(photo, id)} aria-label={`Join with photo ${number}`}><img src={src} alt="" /><span className="small">{number}</span></button>)}</div>
         </div>
       )}
       {!ready && still && canFlow && !own && (inFlow || flow) && <FlowSteps photo={photo} known={view} what={what} onOpen={onOpenFlow} onBack={onFlow} />}

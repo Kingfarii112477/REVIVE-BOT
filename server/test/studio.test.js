@@ -63,7 +63,7 @@ describe('photos sorted into pairs', () => {
   test('a photo claimed by two products makes both unsure, and unknown values become harmless', () => {
     const g = normalizeGroups({ products: [{ sure: true, photos: [p(0), p(1)] }, { sure: true, photos: [p(1), p(2, 'upside', 'magic')] }] }, 3);
     assert.deepEqual(g.products.map((x) => x.sure), [false, false]);
-    assert.deepEqual(g.products[1].photos, [{ index: 2, angle: 'other', toes: 'unknown', problem: 'none' }]);
+    assert.deepEqual(g.products[1].photos, [{ index: 2, angle: 'other', toes: 'unknown', shoes: 'two', problem: 'none' }]);
   });
 
   test('the best photo comes first, but never a sole or one with something wrong', () => {
@@ -78,6 +78,14 @@ describe('photos sorted into pairs', () => {
   test('which way the toes point tells the left side from the right', () => {
     const g = normalizeGroups({ products: [{ sure: true, photos: [{ ...p(0), toes: 'left' }, { ...p(1), toes: 'up' }, { ...p(2, 'sole'), toes: 'right' }, { ...p(3, 'pair'), toes: 'right' }] }] }, 4);
     assert.deepEqual(Object.fromEntries(g.products[0].photos.map((x) => [x.index, x.toes])), { 0: 'left', 1: 'unknown', 2: 'unknown', 3: 'right' });
+  });
+
+  test('one shoe or two; anything unclear counts as two, so that nothing is joined by mistake', () => {
+    const { products } = normalizeGroups({ products: [{ looks: '', cover: 0, sure: true, photos: [
+      { index: 0, angle: 'sole', shoes: 'one', problem: 'none' },
+      { index: 1, angle: 'side', problem: 'none' },
+      { index: 2, angle: 'back', shoes: 'many', problem: 'none' }] }] }, 3);
+    assert.deepEqual(Object.fromEntries(products[0].photos.map((x) => [x.index, x.shoes])), { 0: 'one', 1: 'two', 2: 'two' });
   });
 
   test('an unreadable answer leaves all photos for the owner', () => {

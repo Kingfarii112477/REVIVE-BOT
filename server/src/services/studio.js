@@ -175,9 +175,10 @@ const GROUP_SCHEMA = {
                 index: { type: 'INTEGER' },
                 angle: { type: 'STRING', enum: ANGLE_ORDER },
                 toes: { type: 'STRING', enum: TOES, description: 'Only for side and pair: the edge of the picture the toes point to when the shoes are seen straight from the side' },
+                shoes: { type: 'STRING', enum: ['one', 'two'], description: 'How many shoes are in the picture; a second one that only shows a little behind the first also counts' },
                 problem: { type: 'STRING', enum: PROBLEMS },
               },
-              required: ['index', 'angle', 'toes', 'problem'],
+              required: ['index', 'angle', 'toes', 'shoes', 'problem'],
             },
           },
           cover: { type: 'INTEGER', description: 'Number of the photo of this pair that would sell it best' },
@@ -201,6 +202,7 @@ Rules:
 - Set sure to false when you had to guess for any photo of the product.
 - angle: ${ANGLES}.
 - toes: for side and pair, when the camera looks straight at the side of the shoes, so that you see one full side from toe to heel (the second shoe may show behind it): the edge of the picture both toes point to, left or right. unknown when the toes point towards the camera, when the shoes point different ways, and for every other angle.
+- shoes: count them. one = a single shoe, however large; two = both, also when the second is partly hidden.
 - problem: hand = a hand or fingers are visible; one_shoe = only one shoe instead of both; cut_off = part of the shoe is outside the picture; blurry; not_a_shoe; otherwise none.
 - cover: both shoes whole and sharp, seen from the front side at an angle.`;
 
@@ -221,6 +223,7 @@ export function normalizeGroups(raw, count) {
         index: p.index,
         angle: ANGLE_ORDER.includes(p.angle) ? p.angle : 'other',
         toes: ['side', 'pair'].includes(p.angle) && TOES.includes(p.toes) ? p.toes : 'unknown',
+        shoes: p.shoes === 'one' ? 'one' : 'two',
         problem: PROBLEMS.includes(p.problem) ? p.problem : 'none',
       });
     }

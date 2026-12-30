@@ -16,20 +16,19 @@ export function square(at, { width, height } = PICTURE) {
   return { x: within(at.x + at.w / 2, width), y: within(at.y + at.h / 2, height), side };
 }
 
-/** RGBA pixels of the empty studio; the light is aimed at `at`, the place of the shoes. */
-export function stagePixels(at, { width, height } = PICTURE) {
+/** RGBA pixels of the empty studio; the light is aimed at `at`, the place of the shoes. light: the middle of the spot on the floor and how deep it is (part of the height). */
+export function stagePixels(at, { width, height } = PICTURE, light = { y: at.y + at.h * 0.88, deep: 0.19 }) {
   const px = new Uint8ClampedArray(width * height * 4);
   const middle = at.x + at.w / 2;
-  const floorLight = at.y + at.h * 0.88;
   let seed = 7;
   for (let y = 0; y < height; y++) {
     const t = 1 / (1 + Math.exp(-(y / height - HORIZON) / 0.02));
     const up = ((y / height - 0.42) / 0.3) ** 2;
-    const down = (y - floorLight) / height;
+    const down = (y - light.y) / height;
     for (let x = 0; x < width; x++) {
       const side = (x - middle) / width;
       const wall = 26 + 36 * Math.exp(-((side / 0.42) ** 2 + up));
-      const r = Math.sqrt((side / 0.54) ** 2 + (down / 0.19) ** 2);
+      const r = Math.sqrt((side / 0.54) ** 2 + (down / light.deep) ** 2);
       const spot = (1 - 0.18 * Math.min(1, r * r)) / (1 + Math.exp((r - 1) / 0.1));
       const floor = 26 + 135 * spot + 14 * Math.exp(-((side / 0.6) ** 2 + (down / 0.3) ** 2));
       // A little grain, so the dark areas show no bands.
