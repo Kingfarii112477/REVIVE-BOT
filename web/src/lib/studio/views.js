@@ -10,13 +10,13 @@ export const VIEWS = [
   { key: 'detail', name: 'Close-up', take: 'Near: the logo, the material or a worn place' },
 ];
 
-/** With the toes to the left of the picture, the left side of the shoes is seen. */
-export const viewOf = ({ angle, toes }) => (['side', 'pair'].includes(angle) && ['left', 'right'].includes(toes) ? toes : angle);
-export const setView = (photo, view) => ({ ...photo, ...(['left', 'right'].includes(view) ? { angle: 'side', toes: view } : { angle: view, toes: 'unknown' }) });
+/** With the toes to the left of the picture, the left side of the shoes is seen. 'sides': left and right shoe were joined, each with its own side. */
+export const viewOf = ({ angle, toes }) => (!['side', 'pair'].includes(angle) ? angle : ['left', 'right'].includes(toes) ? toes : toes === 'both' ? 'sides' : angle);
+export const setView = (photo, view) => ({ ...photo, ...(view === 'sides' ? { angle: 'side', toes: 'both' } : ['left', 'right'].includes(view) ? { angle: 'side', toes: view } : { angle: view, toes: 'unknown' }) });
 
 /** Which of the seven a pair has ({ photo: its number }), and which still have to be taken. The first photo of a view counts. */
 export function sevenViews(photos) {
-  const all = VIEWS.map((v) => ({ ...v, photo: photos.find((p) => viewOf(p) === v.key)?.index }));
+  const all = VIEWS.map((v) => ({ ...v, photo: photos.find((p) => viewOf(p) === v.key || (viewOf(p) === 'sides' && ['left', 'right'].includes(v.key)))?.index }));
   return { have: all.filter((v) => v.photo !== undefined), missing: all.filter((v) => v.photo === undefined) };
 }
 
@@ -25,6 +25,7 @@ const SCENE = {
   front: 'both shoes from a low camera at the height of the toes, toe boxes towards the camera, both shoes complete',
   back: 'both shoes side by side straight from behind, heels, rear stitching and rear soles complete',
   side: 'both shoes straight from the side as in my photo, complete from toe to heel',
+  sides: 'both shoes straight from the side, one behind the other, pointing the way they do in my photo, both complete from toe to heel. Do not mirror',
   left: 'both shoes straight from the side with the toes pointing to the left of the picture, complete from toe to heel. Do not mirror',
   right: 'both shoes straight from the side with the toes pointing to the right of the picture, complete from toe to heel. Do not mirror',
   top: 'both shoes straight from above, with openings, tongues, laces and insoles as far as my photo shows them',
@@ -62,8 +63,8 @@ export function fileNames(products) {
     const used = {};
     for (const photo of product.photos) {
       const view = viewOf(photo);
-      const n = VIEWS.findIndex((v) => v.key === view);
-      const name = `pair-${String(i + 1).padStart(2, '0')}-${n < 0 ? 8 : n + 1}-${(VIEWS[n]?.name || view).toLowerCase().replaceAll(' ', '-')}`;
+      const n = VIEWS.findIndex((v) => v.key === (view === 'sides' ? 'left' : view));
+      const name = `pair-${String(i + 1).padStart(2, '0')}-${n < 0 ? 8 : n + 1}-${(view === 'sides' ? 'both sides' : VIEWS[n]?.name || view).toLowerCase().replaceAll(' ', '-')}`;
       used[name] = (used[name] || 0) + 1;
       out.set(photo.index, `${name}${used[name] > 1 ? `-${used[name]}` : ''}.jpg`);
     }

@@ -5,6 +5,7 @@ import mjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import { gapIn, tilt } from './arrange.js';
 import { decodeHeic, isHeic } from './heic.js';
 import { cleanMask, place, twoLooks } from './mask.js';
+import { archSide, joinOrder, likeness, placeTwo, toesUp } from './pair.js';
 import { PICTURE, shadow, square, stagePixels } from './stage.js';
 
 const MODEL = '/cutout/shoe-cutout-1.onnx';
@@ -112,18 +113,18 @@ async function find(photo) {
   return { shape, problems };
 }
 
-/** Puts the shoes in the studio. arrange: { turn: quarter turns in degrees, level: make the soles level, gap: bring two shoes together, scale }. */
-async function stage(photo, shape, { turn, level, gap, scale }) {
+/** How the shoes of one photo stand after turning. size: of the photo. Returns the box around them and paint(image, w, h), which draws just that box in a new size. */
+function pose(size, shape, turn, { level = false, gap = false } = {}) {
   /** Draws the photo (or its shape, which has the same size) turned by deg, so that the point x, y of the turned photo lands at 0, 0. */
   const frame = (deg) => {
     const a = (deg * Math.PI) / 180;
     const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
-    const [w, h] = [photo.width * c + photo.height * s, photo.width * s + photo.height * c];
+    const [w, h] = [size.width * c + size.height * s, size.width * s + size.height * c];
     const draw = (ctx, image, k, x = 0, y = 0) => {
       ctx.save();
       ctx.translate((w / 2 - x) * k, (h / 2 - y) * k);
       ctx.rotate(a);
-      ctx.drawImage(image, (-photo.width * k) / 2, (-photo.height * k) / 2, photo.width * k, photo.height * k);
+      ctx.drawImage(image, (-size.width * k) / 2, (-size.height * k) / 2, size.width * k, size.height * k);
       ctx.restore();
     };
     return { w, h, draw };
@@ -150,47 +151,99 @@ async function stage(photo, shape, { turn, level, gap, scale }) {
   const space = gap ? gapIn(o.solid, o.w, o.h) : null;
   const cutOut = (space?.cut || 0) / o.s;
   const box = { x: x0 / o.s, y: y0 / o.s, w: (x1 - x0) / o.s - cutOut, h: (y1 - y0) / o.s };
-  const at = place(box, PICTURE, scale);
-  const k = at.w / box.w;
-
   // The shoes exactly as photographed: only their size and place change.
-  const paint = (image) => {
-    const [whole, ctx] = canvas(at.w, at.h);
+  const paint = (image, width, height) => {
+    const k = width / box.w;
+    const [whole, ctx] = canvas(width, height);
     if (!space) { f.draw(ctx, image, k, box.x, box.y); return [whole, ctx]; }
     const edge = Math.round((space.at / o.s - box.x) * k);
-    for (const [from, width, skip] of [[0, edge, 0], [edge, at.w - edge, cutOut]]) {
+    for (const [from, part, skip] of [[0, edge, 0], [edge, width - edge, cutOut]]) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(from, 0, width, at.h);
+      ctx.rect(from, 0, part, height);
       ctx.clip();
       f.draw(ctx, image, k, box.x + skip, box.y);
       ctx.restore();
     }
     return [whole, ctx];
   };
-  const [cut, c] = paint(photo);
-  const [mask] = paint(shape);
+  return { box, area: area / o.s ** 2, outline: o, paint };
+}
+
+/** Just the shoes, everything around them empty: { at, cut, mask }. */
+function cutOutAt(p, photo, shape, at) {
+  const [cut, c] = p.paint(photo, at.w, at.h);
+  const [mask] = p.paint(shape, at.w, at.h);
   c.globalCompositeOperation = 'destination-in';
   c.drawImage(mask, 0, 0);
+  return { at, cut, mask };
+}
 
+/** Floor, light, shadows and then the shoes; parts: from the back to the front. */
+async function picture(parts, light) {
+  const [x, y] = [Math.min(...parts.map((p) => p.at.x)), Math.min(...parts.map((p) => p.at.y))];
+  const at = { x, y, w: Math.max(...parts.map((p) => p.at.x + p.at.w)) - x, h: Math.max(...parts.map((p) => p.at.y + p.at.h)) - y };
   const [out, ctx] = canvas(PICTURE.width, PICTURE.height);
-  ctx.putImageData(new ImageData(stagePixels(at), PICTURE.width, PICTURE.height), 0, 0);
+  ctx.putImageData(new ImageData(stagePixels(at, PICTURE, light), PICTURE.width, PICTURE.height), 0, 0);
   const [gw, gh] = [PICTURE.width / GRID, PICTURE.height / GRID];
-  const [, g] = canvas(gw, gh);
-  g.drawImage(mask, at.x / GRID, at.y / GRID, at.w / GRID, at.h / GRID);
-  const solid = g.getImageData(0, 0, gw, gh).data;
-  const dark = shadow(Uint8Array.from({ length: gw * gh }, (_, i) => solid[i * 4 + 3]), gw, gh);
-  const [below, b] = canvas(gw, gh);
-  const darkPx = new ImageData(gw, gh);
-  for (let i = 0; i < gw * gh; i++) darkPx.data[i * 4 + 3] = dark[i] * 255;
-  b.putImageData(darkPx, 0, 0);
-  ctx.drawImage(below, 0, 0, PICTURE.width, PICTURE.height);
-  ctx.drawImage(cut, at.x, at.y);
+  for (const part of parts) {
+    const [, g] = canvas(gw, gh);
+    g.drawImage(part.mask, part.at.x / GRID, part.at.y / GRID, part.at.w / GRID, part.at.h / GRID);
+    const solid = g.getImageData(0, 0, gw, gh).data;
+    const dark = shadow(Uint8Array.from({ length: gw * gh }, (_, i) => solid[i * 4 + 3]), gw, gh);
+    const [below, b] = canvas(gw, gh);
+    const darkPx = new ImageData(gw, gh);
+    for (let i = 0; i < gw * gh; i++) darkPx.data[i * 4 + 3] = dark[i] * 255;
+    b.putImageData(darkPx, 0, 0);
+    ctx.drawImage(below, 0, 0, PICTURE.width, PICTURE.height);
+  }
+  for (const part of parts) ctx.drawImage(part.cut, part.at.x, part.at.y);
 
   const r = square(at, PICTURE);
   const [thumb, t] = canvas(448, 448);
   t.drawImage(out, r.x, r.y, r.side, r.side, 0, 0, 448, 448);
-  return { picture: await jpeg(out, 0.92), thumb: await jpeg(thumb, 0.8), sheet: await jpeg(fourWays(cut, 0), 0.8), again: await jpeg(fourWays(cut, 2), 0.8), at, area: (area * (k / o.s) ** 2) / scale ** 2 };
+  return { picture: await jpeg(out, 0.92), thumb: await jpeg(thumb, 0.8), at };
+}
+
+/** Puts the shoes in the studio. arrange: { turn: quarter turns in degrees, level: make the soles level, gap: bring two shoes together, scale }. */
+async function stage(photo, shape, { turn, level, gap, scale }) {
+  const p = pose(photo, shape, turn, { level, gap });
+  const at = place(p.box, PICTURE, scale);
+  const part = cutOutAt(p, photo, shape, at);
+  return { ...(await picture([part])), sheet: await jpeg(fourWays(part.cut, 0), 0.8), again: await jpeg(fourWays(part.cut, 2), 0.8), size: { width: photo.width, height: photo.height }, area: (p.area * (at.w / p.box.w) ** 2) / scale ** 2 };
+}
+
+/** Left and right shoe from two photos in one picture. two: [{ file, shape, size, turn }], swap: the other way round, over: soles upside down, sure: the owner says they are two shoes. */
+async function stagePair({ kind, two, swap, over, sure }) {
+  const shoes = [];
+  for (const { shape: blob, size, turn } of two) {
+    const shape = await createImageBitmap(blob);
+    let p = pose(size, shape, turn, { level: ['side', 'front', 'back'].includes(kind) });
+    if (['sole', 'top'].includes(kind)) {
+      const o = p.outline;
+      // From above the shoes stand as in front of you: toes towards you.
+      p = pose(size, shape, turn + toesUp(o.solid, o.w, o.h) + ((kind === 'top') !== !!over ? 180 : 0));
+    }
+    shoes.push({ shape, pose: p, arch: ['sole', 'top'].includes(kind) ? archSide(p.outline.solid, p.outline.w, p.outline.h) : null });
+  }
+  const sizes = placeTwo(kind, shoes[0].pose.box, shoes[1].pose.box, PICTURE);
+  const cuts = [];
+  for (const [n, shoe] of shoes.entries()) {
+    const { photo } = await openPhoto(two[n].file); // one after the other: two large photos at once are too much for some phones
+    cuts.push(cutOutAt(shoe.pose, photo, shoe.shape, sizes[n]));
+    photo.close();
+  }
+  const [w, h] = [96, 240];
+  const small = ({ cut }) => { const [, ctx] = canvas(w, h); ctx.drawImage(cut, 0, 0, w, h); return ctx.getImageData(0, 0, w, h).data; };
+  // Seen from the side the shoes point different ways: there the direction of the toes was compared before.
+  const order = joinOrder(shoes[0].arch, shoes[1].arch, kind === 'side' ? null : likeness(...cuts.map(small), w, h));
+  if (order === 'same shoe' && !sure) throw new Error('These two photos seem to show the same shoe, so they were not joined.');
+  const sorted = [0, 1];
+  if ((order === 'turned round') !== !!swap) sorted.reverse();
+  const places = placeTwo(kind, shoes[sorted[0]].pose.box, shoes[sorted[1]].pose.box, PICTURE);
+  const parts = sorted.map((n, i) => ({ ...cuts[n], at: places[i] }));
+  const [a, b] = places.map((p) => p.y + p.h);
+  return picture(parts, kind === 'side' ? { y: (a + b) / 2 + 60, deep: 0.23 } : undefined);
 }
 
 /** The shoes four times, each turned a quarter further, beginning with first quarter turns: the AI says which one stands. Without floor and shadow, which would give a wrong answer away. */
@@ -218,8 +271,9 @@ function fourWays(cut, first) {
   return sheet;
 }
 
-/** job: { file } for a new photo; with { shape, arrange } the shoes were found before and are only placed anew. */
-async function make({ file, shape: known, arrange }) {
+/** job: { file } for a new photo; with { shape, arrange } the shoes were found before and are only placed anew; with { pair } two of those become one picture. */
+async function make({ file, shape: known, arrange, pair }) {
+  if (pair) return stagePair(pair);
   const { photo, readable } = await openPhoto(file);
   try {
     if (known) return await stage(photo, await createImageBitmap(known), arrange);
@@ -232,7 +286,7 @@ async function make({ file, shape: known, arrange }) {
 
 self.onmessage = async ({ data: { id, ...job } }) => {
   try {
-    if (!job.shape) { session ??= start(); session = await session; }
+    if (!job.shape && !job.pair) { session ??= start(); session = await session; }
   } catch (err) {
     session = undefined;
     self.postMessage({ type: 'failed', id, error: err.message, fatal: true });

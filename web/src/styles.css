@@ -794,6 +794,12 @@ button.ads-bar-row { cursor: pointer; } button.ads-bar-row:hover { background: v
 .studio-compare img { width: 100%; border-radius: 12px; }
 .studio-compare figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); }
 .studio-pic { position: relative; display: block; }
+.studio-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
+.studio-two figcaption { grid-column: 1 / -1; }
+.studio-join { margin-top: 14px; display: grid; gap: 8px; }
+.studio-join button { padding: 0; border: 2px solid var(--line); border-radius: 12px; background: none; color: inherit; width: 84px; cursor: pointer; overflow: hidden; }
+.studio-join button:hover, .studio-join button:focus-visible { border-color: var(--text); }
+.studio-join img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
 .studio-compare .studio-logo { position: absolute; border-radius: 0; }
 .studio-flow { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .studio-flow > .select { max-width: 280px; }
