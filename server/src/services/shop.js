@@ -36,6 +36,7 @@ export function publicProduct(p) {
     price: p.price == null ? null : Number(p.price),
     images: (p.images || []).filter((i) => !i.excluded).slice(0, MAX_IMAGES).map((i) => i.url),
     video: p.videos?.[0]?.url || null,
+    studio: p.source?.platform === 'studio', // its photos have the shop logo in the corner
     added_at: p.created_at,
   };
 }

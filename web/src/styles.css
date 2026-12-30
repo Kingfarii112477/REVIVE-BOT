@@ -793,6 +793,23 @@ button.ads-bar-row { cursor: pointer; } button.ads-bar-row:hover { background: v
 .studio-compare figure { margin: 0; }
 .studio-compare img { width: 100%; border-radius: 12px; }
 .studio-compare figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.studio-pic { position: relative; display: block; }
+.studio-compare .studio-logo { position: absolute; border-radius: 0; }
+.studio-flow { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.studio-flow > .select { max-width: 280px; }
+.studio-flow ol { display: grid; gap: 14px; margin: 6px 0; padding-left: 22px; }
+.studio-flow li > .btn { display: flex; width: fit-content; margin-bottom: 4px; }
+.studio-flow li > span { display: block; max-width: 60ch; }
+.studio-flow textarea { width: 100%; margin-top: 8px; font-size: 13px; }
+.studio-compare ~ .alert { margin-top: 14px; }
+.studio-compare ~ .alert ul { margin: 6px 0; padding-left: 20px; }
+.studio-compare ~ .row { margin-top: 14px; }
+.studio-views { margin: 10px 0 0; }
+.studio-views summary { cursor: pointer; }
+.studio-views ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.studio-views li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.studio-views li strong { display: block; }
+.studio-views .btn { flex: none; }
 
 /* ---------- social autopilot ---------- */
 .ap-switch { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }

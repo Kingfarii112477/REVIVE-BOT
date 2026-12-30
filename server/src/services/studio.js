@@ -13,6 +13,7 @@ const TURN = { A: 0, B: 90, C: 180, D: 270 }; // clockwise; the same order as in
 const FLAT = ['sole', 'inside', 'detail', 'label', 'box']; // these views have no right way up
 const STANDING = ['pair', 'side', 'front', 'back'];
 const FIXES = ['tongue', 'dirt', 'tag', 'paper', 'hand', 'position'];
+const TOES = ['left', 'right', 'unknown'];
 const PROBLEMS = ['none', 'hand', 'one_shoe', 'cut_off', 'blurry', 'not_a_shoe'];
 
 export const MAX_CHECK_PHOTOS = 8; // with more at once the AI overlooks small things
@@ -173,9 +174,10 @@ const GROUP_SCHEMA = {
               properties: {
                 index: { type: 'INTEGER' },
                 angle: { type: 'STRING', enum: ANGLE_ORDER },
+                toes: { type: 'STRING', enum: TOES, description: 'Only for side and pair: the edge of the picture the toes point to when the shoes are seen straight from the side' },
                 problem: { type: 'STRING', enum: PROBLEMS },
               },
-              required: ['index', 'angle', 'problem'],
+              required: ['index', 'angle', 'toes', 'problem'],
             },
           },
           cover: { type: 'INTEGER', description: 'Number of the photo of this pair that would sell it best' },
@@ -198,6 +200,7 @@ Rules:
 - A sole or back photo belongs to the pair whose sole, heel and colours fit it.
 - Set sure to false when you had to guess for any photo of the product.
 - angle: ${ANGLES}.
+- toes: for side and pair, when the camera looks straight at the side of the shoes, so that you see one full side from toe to heel (the second shoe may show behind it): the edge of the picture both toes point to, left or right. unknown when the toes point towards the camera, when the shoes point different ways, and for every other angle.
 - problem: hand = a hand or fingers are visible; one_shoe = only one shoe instead of both; cut_off = part of the shoe is outside the picture; blurry; not_a_shoe; otherwise none.
 - cover: both shoes whole and sharp, seen from the front side at an angle.`;
 
@@ -217,6 +220,7 @@ export function normalizeGroups(raw, count) {
       product.photos.push({
         index: p.index,
         angle: ANGLE_ORDER.includes(p.angle) ? p.angle : 'other',
+        toes: ['side', 'pair'].includes(p.angle) && TOES.includes(p.toes) ? p.toes : 'unknown',
         problem: PROBLEMS.includes(p.problem) ? p.problem : 'none',
       });
     }
@@ -244,6 +248,40 @@ export async function groupPhotos(images) {
     timeoutMs: 50000,
   });
   return normalizeGroups(raw, images.length);
+}
+
+const COMPARE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    shoes: { type: 'STRING', description: 'Go through both pictures part by part: toe, upper, logos, laces, tongue, heel, midsole, outsole, wear and marks' },
+    differences: { type: 'ARRAY', items: { type: 'STRING' }, description: 'One short sentence each: what the new picture shows differently and where on the shoe. Call the pictures "your photo" and "the new picture", never by number. Empty when the shoes are the same' },
+    same_pair: { type: 'BOOLEAN' },
+  },
+  required: ['shoes', 'differences', 'same_pair'],
+};
+
+const COMPARE_SYSTEM = `You protect the customers of a second-hand shoe shop. Photo 0 shows a real pair. Photo 1 was made from it by a picture AI, which sometimes changes the shoes without being asked. Find every difference on the shoes themselves that would mislead a customer:
+- another colour, shape, model, logo, lettering, pattern, stitching, sole or number of shoes
+- wear that is gone: stains, scratches, creases, worn or cracked soles, fading, dirt, damage
+- damage or details that are not in photo 0
+Another background, light, shadow, brightness, sharpness, size or place in the picture is wanted: never name it. Name only what you clearly see in both pictures, and say where on the shoe it is.
+same_pair is true only when a customer who buys from photo 1 gets exactly those shoes.`;
+
+/** Does a picture made elsewhere still show the real pair? images: [the real photo, the made one]; allowed: small repairs that were asked for. */
+export async function comparePhotos(images, allowed = []) {
+  if (!isGeminiConfigured()) throw new HttpError(400, 'Comparing photos needs GEMINI_API_KEY. Add it in Netlify → Environment variables.');
+  const settings = await getSettings();
+  const raw = await generateJson({
+    model: settings.ai_model || undefined,
+    systemInstruction: COMPARE_SYSTEM,
+    parts: [...numbered(images), { text: `Compare the shoes.${allowed.length ? ` These changes were asked for and are fine: ${allowed.join(', ')}.` : ''}` }],
+    schema: COMPARE_SCHEMA,
+    temperature: 0,
+    maxOutputTokens: 4096,
+    timeoutMs: 40000,
+  });
+  const differences = (Array.isArray(raw?.differences) ? raw.differences : []).filter((d) => typeof d === 'string' && d.trim()).slice(0, 8).map((d) => d.trim().slice(0, 200));
+  return { same_pair: raw?.same_pair === true, differences };
 }
 
 /**

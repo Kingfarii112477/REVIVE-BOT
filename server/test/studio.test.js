@@ -63,7 +63,7 @@ describe('photos sorted into pairs', () => {
   test('a photo claimed by two products makes both unsure, and unknown values become harmless', () => {
     const g = normalizeGroups({ products: [{ sure: true, photos: [p(0), p(1)] }, { sure: true, photos: [p(1), p(2, 'upside', 'magic')] }] }, 3);
     assert.deepEqual(g.products.map((x) => x.sure), [false, false]);
-    assert.deepEqual(g.products[1].photos, [{ index: 2, angle: 'other', problem: 'none' }]);
+    assert.deepEqual(g.products[1].photos, [{ index: 2, angle: 'other', toes: 'unknown', problem: 'none' }]);
   });
 
   test('the best photo comes first, but never a sole or one with something wrong', () => {
@@ -73,6 +73,11 @@ describe('photos sorted into pairs', () => {
     assert.deepEqual(order(3), [0, 2, 1, 3]);
     assert.deepEqual(order(2, { problem: 'cut_off' }), [0, 2, 1, 3]);
     assert.deepEqual(order(77), [0, 2, 1, 3]);
+  });
+
+  test('which way the toes point tells the left side from the right', () => {
+    const g = normalizeGroups({ products: [{ sure: true, photos: [{ ...p(0), toes: 'left' }, { ...p(1), toes: 'up' }, { ...p(2, 'sole'), toes: 'right' }, { ...p(3, 'pair'), toes: 'right' }] }] }, 4);
+    assert.deepEqual(Object.fromEntries(g.products[0].photos.map((x) => [x.index, x.toes])), { 0: 'left', 1: 'unknown', 2: 'unknown', 3: 'right' });
   });
 
   test('an unreadable answer leaves all photos for the owner', () => {
@@ -199,6 +204,37 @@ describe('studio photos become drafts', () => {
       assert.equal((await api('GET', `/api/ai/studio/fix/${TASK}?ref=revive-pk/products/img1`)).status, 400);
       assert.equal((await api('GET', '/api/ai/studio/fix/..%2Fx?ref=1')).status, 400);
     });
+  });
+
+  describe('a picture from Google Flow is compared with the real photo', () => {
+    const compare = (n = 2, fields = {}) => api('POST', '/api/ai/studio/compare', form(n, fields), { form: true });
+
+    test('differences on the shoe are named; what was asked for is told to the AI', async () => {
+      t.mocks.gemini.script.push(json({ same_pair: true, differences: ['The stain on the left toe is gone', '', 7] }));
+      const r = await compare(2, { allowed: '["laces"]' });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(r.body, { same_pair: true, differences: ['The stain on the left toe is gone'] });
+      const { contents } = t.mocks.gemini.requests.at(-1).body;
+      assert.equal(contents[0].parts.filter((x) => x.inlineData).length, 2);
+      assert.match(JSON.stringify(contents), /laces/);
+    });
+
+    test('an unclear answer never counts as the same pair', async () => {
+      t.mocks.gemini.script.push(json({ differences: 'none' }));
+      assert.deepEqual((await compare()).body, { same_pair: false, differences: [] });
+    });
+
+    test('it needs both pictures and a signed-in team member', async () => {
+      assert.equal((await compare(1)).status, 400);
+      assert.equal((await compare(2, { allowed: '["repaint"]' })).status, 400);
+      assert.equal((await fetch(`${t.base}/api/ai/studio/compare`, { method: 'POST', body: form(2) })).status, 401);
+    });
+  });
+
+  test('the shop logo on a photo is not taken for the brand of the shoe', async () => {
+    t.mocks.gemini.script.push(json(ANALYSIS));
+    await api('POST', '/api/ai/studio/draft', form(1, { key: KEY }), { form: true });
+    assert.match(JSON.stringify(t.mocks.gemini.requests.at(-1).body), /REVIVE logo/);
   });
 
   test('all photos go to the AI in one request, numbered in the order they were taken', async () => {

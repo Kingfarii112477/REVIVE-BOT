@@ -26,6 +26,15 @@ const add = async (p, photo = true) => {
 };
 
 describe('GET /api/shop/catalog', () => {
+  test('pairs with studio photos are marked, so their cards do not cut the logo', async () => {
+    await add({ sku: 'STUDIO-1' });
+    await add({ sku: 'PHONE-1' });
+    await t.pool.query(`update products set source = '{"platform":"studio"}' where sku = 'STUDIO-1'`);
+    clearShopCache();
+    const d = await (await fetch(`${t.base}/api/shop/catalog`)).json();
+    assert.deepEqual(Object.fromEntries(d.products.map((p) => [p.sku, p.studio])), { 'STUDIO-1': true, 'PHONE-1': false });
+  });
+
   test('lists only pairs a retail customer can buy, without login', async () => {
     await add({ sku: 'SHOW-1' });
     await add({ sku: 'SOLD-1', quantity: 0 });
