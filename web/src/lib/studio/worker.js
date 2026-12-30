@@ -6,6 +6,7 @@ import { gapIn, tilt } from './arrange.js';
 import { decodeHeic, isHeic } from './heic.js';
 import { cleanMask, place, twoLooks } from './mask.js';
 import { archSide, joinOrder, likeness, placeTwo, toesUp } from './pair.js';
+import { LOST } from './take.js';
 import { PICTURE, shadow, square, stagePixels } from './stage.js';
 
 const MODEL = '/cutout/shoe-cutout-1.onnx';
@@ -296,6 +297,6 @@ self.onmessage = async ({ data: { id, ...job } }) => {
     self.postMessage({ type: 'started' });
     self.postMessage({ type: 'done', id, ...(await make(job)) });
   } catch (err) {
-    self.postMessage({ type: 'failed', id, error: err.message });
+    self.postMessage({ type: 'failed', id, error: err.name === 'NotReadableError' ? LOST : err.message });
   }
 };
