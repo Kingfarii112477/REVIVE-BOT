@@ -3,6 +3,7 @@ import * as ort from 'onnxruntime-web/wasm';
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import mjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import { gapIn, tilt } from './arrange.js';
+import { decodeHeic, isHeic } from './heic.js';
 import { cleanMask, place, twoLooks } from './mask.js';
 import { PICTURE, shadow, square, stagePixels } from './stage.js';
 
@@ -61,12 +62,27 @@ async function look(px, light) {
   return answer[session.outputNames[0]].data;
 }
 
+let heif;
+async function heicReader() {
+  const [{ default: open }, { default: url }] = await Promise.all([import('libheif-js/libheif-wasm/libheif.js'), import('libheif-js/libheif-wasm/libheif.wasm?url')]);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('The reader for HEIC photos could not be loaded. Check your internet and try again.');
+  return open({ wasmBinary: await res.arrayBuffer() });
+}
+
+/** { photo, readable }: readable is the same photo as JPEG when the browser cannot show the file itself. */
 async function openPhoto(file) {
-  try {
-    return await createImageBitmap(file, { imageOrientation: 'from-image' });
-  } catch {
-    throw new Error(/hei[cf]/i.test(file.type + file.name) ? 'This browser cannot open HEIC. Set the camera to JPEG.' : 'This file could not be opened as a photo.');
-  }
+  const photo = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
+  if (photo) return { photo };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!isHeic(bytes)) throw new Error('This file could not be opened as a photo.');
+  heif ??= heicReader();
+  heif.catch(() => { heif = undefined; });
+  const { data, width, height, colorSpace } = await decodeHeic(await heif, bytes);
+  const [c, ctx] = canvas(width, height);
+  ctx.putImageData(new ImageData(data, width, height, { colorSpace }), 0, 0);
+  const readable = await jpeg(c, 0.95);
+  return { photo: c.transferToImageBitmap(), readable };
 }
 
 /** Finds the shoes: { shape: a canvas that is solid where the shoes are, problems }. */
@@ -204,11 +220,11 @@ function fourWays(cut, first) {
 
 /** job: { file } for a new photo; with { shape, arrange } the shoes were found before and are only placed anew. */
 async function make({ file, shape: known, arrange }) {
-  const photo = await openPhoto(file);
+  const { photo, readable } = await openPhoto(file);
   try {
     if (known) return await stage(photo, await createImageBitmap(known), arrange);
     const { shape, problems } = await find(photo);
-    return { ...(await stage(photo, shape, AS_TAKEN)), problems, shape: await shape.convertToBlob({ type: 'image/png' }) };
+    return { ...(await stage(photo, shape, AS_TAKEN)), problems, readable, shape: await shape.convertToBlob({ type: 'image/png' }) };
   } finally {
     photo.close();
   }
