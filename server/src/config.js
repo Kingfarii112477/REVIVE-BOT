@@ -42,6 +42,7 @@ export const config = {
   loginRateLimit: int(env.LOGIN_RATE_LIMIT, 10), // attempts per 15 minutes per IP
   apiRateLimit: int(env.API_RATE_LIMIT, 300), // dashboard requests per minute per IP
   metaCheckRateLimit: int(env.META_CHECK_RATE_LIMIT, 20), // connect / check a WhatsApp number, per minute per IP
+  shopLimitFactor: int(env.SHOP_LIMIT_FACTOR, 1), // the limits of the public shop, multiplied (tests log in many times)
   aiRateLimit: int(env.AI_RATE_LIMIT, 30), // AI questions from the dashboard, per minute per IP
 
   gemini: {

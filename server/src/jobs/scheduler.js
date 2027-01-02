@@ -15,6 +15,7 @@ import { runSocialImport } from '../services/social.js';
 import { checkAllAccounts } from '../services/accountHealth.js';
 import { runCampaigns } from '../services/campaigns.js';
 import { runAdsSync } from '../services/ads/sync.js';
+import { runShopJobs } from '../services/shopJobs.js';
 import { alertLowStock } from '../services/stock.js';
 import { tagVipCustomers } from '../services/vip.js';
 
@@ -54,7 +55,10 @@ export async function runScheduledJobs() {
     // New Facebook / Instagram posts become draft products (a few per run, so the AI limit is respected).
     const social = await runSocialImport().catch((err) => logger.error('social.import', err).then(() => ({ error: err.message })));
     // On Netlify the autopilot has its own job (netlify/functions/cron.mjs).
-    if (!config.serverless) await step('autopilot', () => runAutopilot({ budgetMs: 5 * 60_000 }));
+    if (!config.serverless) {
+      await step('autopilot', () => runAutopilot({ budgetMs: 5 * 60_000 }));
+      await step('shop', () => runShopJobs());
+    }
     // Meta ads: only when a login is connected. Its own job, so a long first download does not hold up the others.
     const ads = (await one('select 1 from meta_connections limit 1')) ? await step('ads.sync', () => inBackground('ads', {}, () => runAdsSync())) : null;
     return { missed, recovered, accounts, followups, resumedFromPhone, abandonedOrders, proofsPurged, lowStock, vip, campaigns, social, ...(ads && { ads }) };

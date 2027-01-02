@@ -271,6 +271,7 @@ export async function setupApp({ extraEnv } = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const processor = await import('../src/webhook/processor.js');
   const settings = await import('../src/services/settings.js');
+  const shopFeatures = await import('../src/services/shopFeatures.js');
   const accounts = await import('../src/services/accounts.js');
   const voice = await import('../src/services/voice.js');
 
@@ -279,6 +280,8 @@ export async function setupApp({ extraEnv } = {}) {
       order_status_history, wholesale_leads, wholesale_videos, human_handover, automation_settings, admin_notifications, error_logs,
       payments, payment_proofs, payment_events, activity_events, voice_language_tests, settings_audit,
       inventory_movements, campaigns, config_versions, audit_log, shop_home, shop_videos, shop_feed,
+      shop_features, shop_daily, shop_searches, shop_battles, shop_members, shop_logins, shop_points, shop_rewards, shop_redemptions, shop_reviews,
+      product_looks, automation_hooks, rate_limits,
       meta_connections, meta_ad_accounts, business_expenses, meta_alerts, meta_reports, meta_recommendations, marketing_learnings restart identity cascade`);
     await pool.query(`delete from meta_settings; insert into meta_settings (id) values (1); update job_locks set locked_until = now() where name = 'ads'`);
     await pool.query(`update whatsapp_accounts set name = 'WhatsApp ' || id, phone_number_id = null, waba_id = null, display_phone = null, verified_name = null,
@@ -288,6 +291,7 @@ export async function setupApp({ extraEnv } = {}) {
     await pool.query(`delete from admin_users where role <> 'owner'`);
     await pool.query(`select setval('order_number_seq', 1001, false)`);
     settings.invalidateSettings();
+    shopFeatures.forgetFeatures();
     voice.forgetResting();
     mocks.graph.sent.length = 0;
     mocks.graph.reads.length = 0;

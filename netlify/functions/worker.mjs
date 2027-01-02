@@ -10,6 +10,7 @@ import { logger } from '../../server/src/lib/logger.js';
 import { runAdsSync } from '../../server/src/services/ads/sync.js';
 import { runAutopilot } from '../../server/src/services/autopilot/index.js';
 import { runCampaigns } from '../../server/src/services/campaigns.js';
+import { runShopJobs } from '../../server/src/services/shopJobs.js';
 import { scheduleAgent, whenIdle } from '../../server/src/webhook/processor.js';
 import { processDelivery } from '../../server/src/webhook/router.js';
 
@@ -23,7 +24,11 @@ const JOBS = {
   // ENABLE_SCHEDULER=false keeps follow-ups quiet, e.g. while another installation still uses the same database.
   scheduled: async () => settings.enableScheduler && logger.info('jobs', await runScheduledJobs()),
   ads: runAdsSync,
-  autopilot: () => runAutopilot({ budgetMs: 10 * 60 * 1000 }),
+  // The half-hourly start also does the shop's own work, one after the other.
+  autopilot: async () => {
+    await runAutopilot({ budgetMs: 10 * 60 * 1000 });
+    logger.info('shop', await runShopJobs());
+  },
   backup: storeBackup,
 };
 

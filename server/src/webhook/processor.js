@@ -13,6 +13,8 @@ import { notifyAdmin } from '../services/notifications.js';
 import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
 import { getProductBySku } from '../services/products.js';
 import { getSettings } from '../services/settings.js';
+import { answerLogin, loginRequest, rewardInText } from '../services/shopClub.js';
+import { getFeatures } from '../services/shopFeatures.js';
 import { addVideoFromWhatsApp, isFeedSender, NOT_READABLE } from '../services/shopFeed.js';
 import { handleWholesaleImage, noteVideoFromPhone } from '../services/wholesale.js';
 import { transcribeInbound } from '../services/voice.js';
@@ -286,6 +288,19 @@ async function handleInbound(account, msg, profileName) {
     return;
   }
   let text = parsed.body || '';
+
+  // A customer logs in to the shop: the answer is a code, in any mode. The AI and the team have nothing to do with it.
+  const login = parsed.type === 'text' && loginRequest(text);
+  if (login && (await getFeatures()).login) {
+    const answer = await answerLogin(login, customer.wa_id, customer.name || customer.profile_name);
+    const sent = await sendToCustomer({ ...ctx, sender: 'system', text: answer.text, metadata: { shop_login: true } });
+    if (answer.code) await query('update messages set body = $2 where id = $1', [sent.id, answer.masked]);
+    await query('update conversations set unread_count = greatest(unread_count - 1, 0) where id = $1', [conversation.id]);
+    return;
+  }
+  // A reward code of the shop's club: the team learns what it is worth, the chat goes on as always.
+  const reward = parsed.type === 'text' && await rewardInText(text, customer.wa_id).catch((err) => logger.error('shop.reward', err, { id: saved.id }).then(() => null));
+  if (reward) await notifyAdmin({ type: 'reward_code', title: `Reward code from ${customer.name || customer.profile_name || customer.wa_id}`, body: reward.text, conversationId: conversation.id, accountId: account.id });
 
   // 1. Consent: opt-out / opt-in for follow-ups and promotional messages.
   if (parsed.type === 'text' && matchesKeyword(text, settings.opt_out_keywords, { exact: true })) {
