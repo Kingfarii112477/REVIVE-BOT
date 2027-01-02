@@ -5,3 +5,4 @@ local.properties
 *.p12
 *.keystore
 *.apk
+*.aab

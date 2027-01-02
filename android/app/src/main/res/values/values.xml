@@ -10,6 +10,7 @@
     <string name="open_browser">Open in browser</string>
     <string name="no_app">No app on this phone can open this link.</string>
     <string name="share">Share</string>
+    <string name="news_channel">Saved pairs and searches</string>
     <color name="black">#000000</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/black</item>

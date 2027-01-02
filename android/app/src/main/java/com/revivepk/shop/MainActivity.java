@@ -2,8 +2,10 @@ package com.revivepk.shop;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
@@ -12,12 +14,14 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -36,6 +40,12 @@ public class MainActivity extends Activity {
     private static final Uri SHOP = Uri.parse(BuildConfig.SHOP_URL);
     /** The shop's code needs at least this version of the browser part of Android. */
     private static final int MIN_WEBVIEW = 93;
+    /** Set when the app is opened from a message of NewsJob. */
+    static final String NEWS = "news";
+    private static final String NEWS_PAGE = "wishlist";
+    private static final int PICTURE = 1;
+    private static final int CAMERA = 2;
+    private static final int NOTIFY = 3;
 
     private FrameLayout root;
     private WebView web;
@@ -43,6 +53,7 @@ public class MainActivity extends Activity {
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenDone;
     private boolean failed;
+    private ValueCallback<Uri[]> picture; // the page is waiting for a photo
 
     /** The internet is back: open the shop without waiting for a tap. */
     private final ConnectivityManager.NetworkCallback online = new ConnectivityManager.NetworkCallback() {
@@ -100,7 +111,19 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (state == null || web.restoreState(state) == null) web.loadUrl(SHOP.toString());
+        if (state != null && web.restoreState(state) != null) return;
+        web.loadUrl(fromNews(getIntent()) ? SHOP.buildUpon().fragment("/" + NEWS_PAGE).build().toString() : SHOP.toString());
+    }
+
+    private static boolean fromNews(Intent intent) {
+        return intent != null && intent.getBooleanExtra(NEWS, false);
+    }
+
+    /** The app is open already and the customer tapped a message. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (fromNews(intent) && web != null) web.evaluateJavascript("location.hash = '#/" + NEWS_PAGE + "';", null);
     }
 
     private static int webViewVersion(String userAgent) {
@@ -109,7 +132,7 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isShop(Uri uri) {
-        return "https".equals(uri.getScheme()) && SHOP.getHost().equals(uri.getHost())
+        return SHOP.getScheme().equals(uri.getScheme()) && SHOP.getAuthority().equals(uri.getAuthority())
                 && uri.getPath() != null && uri.getPath().startsWith(SHOP.getPath());
     }
 
@@ -196,6 +219,15 @@ public class MainActivity extends Activity {
         public Bitmap getDefaultVideoPoster() {
             return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
         }
+
+        /** Search with a photo, or a photo for a review. */
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            givePicture(null);
+            picture = callback;
+            if (!params.isCaptureEnabled() || !openCamera()) openPictures(params);
+            return true;
+        }
     }
 
     private final class Bridge {
@@ -204,6 +236,73 @@ public class MainActivity extends Activity {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, url);
             runOnUiThread(() -> start(Intent.createChooser(send, getString(R.string.share))));
         }
+
+        /** What to look for in the background: see NewsJob. Empty: nothing. */
+        @JavascriptInterface
+        public void watch(String what) {
+            NewsJob.watch(getApplicationContext(), what);
+        }
+
+        @JavascriptInterface
+        public boolean mayNotify() {
+            return NewsJob.allowed(MainActivity.this);
+        }
+
+        /** The answer comes as the event "appnotify". */
+        @JavascriptInterface
+        public void askToNotify() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{POST_NOTIFICATIONS}, NOTIFY);
+                else notifyAnswered();
+            });
+        }
+    }
+
+    private static final String POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
+
+    private void notifyAnswered() {
+        if (web != null) web.evaluateJavascript("dispatchEvent(new Event('appnotify'));", null);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request == NOTIFY) notifyAnswered();
+    }
+
+    private boolean openCamera() {
+        PhotoProvider.file(this).delete();
+        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, PhotoProvider.PHOTO)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        camera.setClipData(ClipData.newRawUri(null, PhotoProvider.PHOTO)); // without it some phones do not hand on the right to write
+        return startFor(camera, CAMERA);
+    }
+
+    private void openPictures(WebChromeClient.FileChooserParams params) {
+        if (startFor(params.createIntent(), PICTURE)) return;
+        givePicture(null);
+        Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show();
+    }
+
+    private boolean startFor(Intent intent, int request) {
+        try {
+            startActivityForResult(intent, request);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /** Null: the customer chose nothing. The page must hear that too, or its button stays dead. */
+    private void givePicture(Uri[] uris) {
+        if (picture != null) picture.onReceiveValue(uris);
+        picture = null;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PICTURE) givePicture(WebChromeClient.FileChooserParams.parseResult(result, data));
+        else if (request == CAMERA) givePicture(result == RESULT_OK && PhotoProvider.file(this).length() > 0 ? new Uri[]{PhotoProvider.PHOTO} : null);
+        else super.onActivityResult(request, result, data);
     }
 
     private void offline() {

@@ -32,6 +32,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.pro'
             if (keyFile) signingConfig = signingConfigs.release
         }
+        // The same app, but with the shop files of this commit from the computer that runs the emulator. Never published.
+        trial {
+            initWith release
+            matchingFallbacks = ['release']
+            signingConfig = signingConfigs.debug
+            buildConfigField 'String', 'SHOP_URL', '"http://10.0.2.2:8080/shop/"'
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

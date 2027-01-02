@@ -1,5 +1,6 @@
-# Builds the Android app of the shop on every push that changes it, tries it on emulators, signs it and publishes it.
-# Download for customers: https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk
+# Builds the Android app of the shop on every push that changes it, tries it on emulators, signs it and puts it on GitHub as a
+# pre-release: revive-pk.apk for phones and revive-pk.aab for the Play Store. Customers keep getting the newest full release
+# (https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk) until the owner makes the pre-release a full one.
 # Signing needs the repository secret ANDROID_SIGNING_KEY (docs/SHOP_APP.md). Without it the app is only built and tested.
 name: Android app
 on:
@@ -47,21 +48,30 @@ jobs:
         working-directory: android
         env:
           VERSION_CODE: ${{ github.run_number }}
-        run: gradle --no-daemon lintRelease assembleRelease
+        run: gradle --no-daemon lintRelease assembleRelease assembleTrial bundleRelease
       - name: Check the signature
         env:
           SIGNED: ${{ steps.key.outputs.signed }}
         run: |
           mkdir out
           cp android/app/build/outputs/apk/release/app-release.apk out/revive-pk.apk
+          cp android/app/build/outputs/apk/trial/app-trial.apk out/trial.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab out/revive-pk.aab
           tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           "$tools/apksigner" verify --verbose --print-certs out/revive-pk.apk
           "$tools/aapt2" dump badging out/revive-pk.apk | head -5
           # A different key could never update the app on customers' phones, so such a build must not go out.
           if [ "$SIGNED" = true ]; then "$tools/apksigner" verify --print-certs out/revive-pk.apk | grep -q "SHA-256 digest: $(cat android/signing-cert.sha256)"; fi
+          # The Play Store file: whole, signed with the same key, and the same app inside.
+          jarsigner -verify out/revive-pk.aab | grep -q "jar verified"
+          if [ "$SIGNED" = true ]; then keytool -printcert -jarfile out/revive-pk.aab | tr -d ':' | grep -iq "SHA256 *$(cat android/signing-cert.sha256)"; fi
+          curl -sSfL -o bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          java -jar bundletool.jar validate --bundle=out/revive-pk.aab > /dev/null
+          java -jar bundletool.jar dump manifest --bundle=out/revive-pk.aab | grep -E "package=|versionCode|targetSdkVersion|uses-permission"
+          if java -jar bundletool.jar dump manifest --bundle=out/revive-pk.aab | grep -q 'usesCleartextTraffic="true"'; then exit 1; fi
           ls -l out
       - uses: actions/upload-artifact@v7
-        with: { name: apk, path: out/revive-pk.apk, retention-days: 7 }
+        with: { name: apk, path: out/, retention-days: 7 }
 
   try:
     needs: build
@@ -77,6 +87,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: apk, path: out }
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: The shop of this commit for the trial app
+        if: matrix.api >= 34
+        run: |
+          npm ci --workspace server --ignore-scripts --no-audit --no-fund > /dev/null
+          nohup node android/trial_server.mjs > trial.log 2>&1 &
+          sleep 4
+          curl -sSf http://localhost:8080/api/shop/catalog | head -c 200
       - name: Allow the emulator to use the processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -98,11 +117,13 @@ jobs:
           disable-animations: false
           ram-size: 4096M
           cores: 4
-          emulator-options: ${{ matrix.gpu != 'host' && '-no-window' || '' }} -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
-          script: python3 android/try_app.py out/revive-pk.apk shots
+          emulator-options: ${{ matrix.gpu != 'host' && '-no-window' || '' }} -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back emulated
+          script: |
+            python3 android/try_app.py out/revive-pk.apk
+            [ ${{ matrix.api }} -lt 34 ] || python3 android/try_new.py out/trial.apk server/test/fixtures/shoe.jpg
       - name: Pictures in the log
         if: always()
-        run: ls shots; for f in $(ls shots/*.png); do echo "PIC $(basename "$f") $(convert "$f" -resize 400x -quality 60 jpg:- | base64 -w0)"; done
+        run: for f in $(ls shots/2*.png shots/failed*.png 2>/dev/null); do echo "PIC $(basename "$f") $(convert "$f" -resize 400x -quality 60 jpg:- | base64 -w0)"; done
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: 'screens-${{ matrix.api }}-${{ matrix.gpu }}', path: shots, retention-days: 7 }
@@ -119,5 +140,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-v1.$GITHUB_RUN_NUMBER" out/revive-pk.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "REVIVE PK app 1.$GITHUB_RUN_NUMBER" --notes "Android app of the REVIVE PK shop. Download revive-pk.apk and open it to install or update."
+          gh release create "android-v1.$GITHUB_RUN_NUMBER" out/revive-pk.apk out/revive-pk.aab --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "REVIVE PK app 1.$GITHUB_RUN_NUMBER" --notes "Android app of the REVIVE PK shop. revive-pk.apk: open it on the phone to install or update. revive-pk.aab: for the Play Console only."

@@ -34,7 +34,7 @@ export async function api(path, { method = 'GET', body, timeout = 15000 } = {}) 
   const form = body instanceof FormData;
   let r;
   try {
-    r = await fetch(`/api/shop${path}`, { method, signal: AbortSignal.timeout(timeout), body: form ? body : body && JSON.stringify(body),
+    r = await fetch(`/api/shop${path}`, { method, signal: after(timeout), body: form ? body : body && JSON.stringify(body),
       headers: { ...(body && !form ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   } catch {
     throw Object.assign(new Error('Check your internet and try again.'), { offline: true });
@@ -126,3 +126,10 @@ export const stars = (n) => `<span class="stars" role="img" aria-label="${n} of 
 export const ago = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 /** The first versions of the Android app cannot open the camera or the phone's pictures. */
 export const oldApp = () => Boolean(window.ReviveApp) && !window.ReviveApp.watch;
+/** A request that gives up after a while. Phones from before 2022 do not have the short way. */
+export function after(ms) {
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), ms);
+  return stop.signal;
+}

@@ -1,6 +1,6 @@
 // Search with a photo. The photo never leaves the phone: the phone describes it in numbers (../eye) and compares them with the
 // numbers of our own photos. The order is real, "how alike in percent" is not a thing we can know, so no percentage is shown.
-import { $, S, calm, find, grid, icon, oldApp, skeleton, ui } from '../core.js';
+import { $, S, after, calm, find, grid, icon, oldApp, skeleton, ui } from '../core.js';
 import { SIDE } from '../eye/net.js';
 import { closest, readLooks } from '../eye/look.js';
 import { track } from '../track.js';
@@ -61,7 +61,7 @@ async function search() {
   ui.refresh();
   track('photo');
   try {
-    const [mine] = await Promise.all([describe(pixels), looks || fetch('/api/shop/looks', { signal: AbortSignal.timeout(30000) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => { looks = readLooks(b); })]);
+    const [mine] = await Promise.all([describe(pixels), looks || fetch('/api/shop/looks', { signal: after(30000) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => { looks = readLooks(b); })]);
     const list = closest(mine, looks).filter((x) => find(x.sku));
     found = { list: list.slice(0, 8).map((x) => x.sku), sure: (list[0]?.score ?? 0) >= SURE };
   } catch {

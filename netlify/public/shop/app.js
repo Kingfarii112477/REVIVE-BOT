@@ -338,7 +338,7 @@ const pages = {
       ${wished().length ? grid(wished()) : '<div class="empty"><h2>Nothing saved yet</h2><p>Tap the heart on a pair to keep it here.</p><a class="btn solid" href="#/shop">See all shoes</a></div>'}
       ${gone.length ? `<p class="note">${icon('help')}<span>${gone.length === 1 ? 'One saved pair is' : `${gone.length} saved pairs are`} sold: ${esc(gone.map((k) => S.saved[k]?.name || k).join(', '))}. <button class="asLink" data-act="dropsold">Remove</button></span></p>` : ''}
       <section><h2>Saved searches</h2>${S.searches.length ? `<ul class="lines tall">${S.searches.map((x) => { const fresh = n.searches.find((y) => y.id === x.id)?.skus.length || 0; return `<li><a href="${esc(link(x.params))}"><b>${esc(searchName(x.params))}</b><span>${fresh ? `${fresh} new` : `${filterProducts(S.products, x.params).length} in stock`}</span></a><button class="icon" data-act="dropsearch" data-id="${esc(x.id)}" aria-label="Delete this search">${icon('close')}</button></li>`; }).join('')}</ul>` : '<p class="muted">Set filters in the shop and tap "Save this search". New pairs that fit are shown here.</p>'}</section>
-      ${app && S.features.alerts !== false ? `<section><div class="switchrow"><div><b>Messages on this phone</b><small>At most one a day, and only about your saved pairs and searches.</small></div><button class="btn line" data-act="alerts" aria-pressed="${store.get('alerts', false)}">${store.get('alerts', false) ? 'On' : 'Turn on'}</button></div></section>` : ''}
+      ${app && S.features.alerts !== false ? `<section><div class="switchrow"><div><b>Messages on this phone</b><small>${alertsOn() || !store.get('alerts', false) ? 'At most one a day, and only about your saved pairs and searches.' : 'Your phone blocks messages from this app. Allow them in the settings of the phone.'}</small></div><button class="btn line" data-act="alerts" aria-pressed="${alertsOn()}">${alertsOn() ? 'On' : 'Turn on'}</button></div></section>` : ''}
       ${rail('Seen last', recentPairs())}`, 2)}` };
   },
 
@@ -518,6 +518,9 @@ function seenNews() {
   keep('saved');
   watch();
 }
+/** Messages of the Android app: switched on here, and allowed by the phone. */
+const alertsOn = () => store.get('alerts', false) && window.ReviveApp?.mayNotify?.() !== false;
+addEventListener('appnotify', () => { if (window.ReviveApp?.mayNotify?.() === false) toast('Messages are blocked in the settings of your phone'); refresh(); });
 /** Inside the Android app: what it should look for in the background. */
 function watch() {
   if (!window.ReviveApp?.watch) return;
@@ -610,7 +613,7 @@ const acts = {
   dropsearch({ id }) { S.searches = S.searches.filter((x) => x.id !== id); S.news.searches = S.news.searches.filter((x) => x.id !== id); keep('searches'); watch(); refresh(); },
   dropsold() { S.wish = S.wish.filter(find); for (const k of Object.keys(S.saved)) if (!S.wish.includes(k)) delete S.saved[k]; keep('wish'); keep('saved'); refresh(); },
   alerts() {
-    const on = !store.get('alerts', false);
+    const on = !alertsOn();
     store.set('alerts', on);
     if (on) window.ReviveApp?.askToNotify?.();
     watch();
