@@ -65,7 +65,7 @@ The repo includes `netlify.toml`. The bot runs as **functions**, which use credi
 | `cron.mjs`, `backup.mjs` | Start the worker every 30 minutes / once a day. | 30 s |
 
 1. Create the project at https://app.netlify.com/start, choose GitHub, and pick this repository **and this branch**. The build settings are read from `netlify.toml`.
-2. Before the first deploy, add the environment variables: `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*`, WhatsApp/Meta and `PAYMENT_*` values. Values are fixed at deploy time, so **redeploy after changing them**.
+2. Before the first deploy, add the environment variables: `DATABASE_URL`, `JWT_SECRET`, `CRON_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NODE_ENV=production`, `APP_BASE_URL=https://<project>.netlify.app`, the `CLOUDINARY_*`, WhatsApp/Meta and `PAYMENT_*` values. Values are fixed at deploy time, so **redeploy after changing them**. A production build stops by itself (`netlify/check-settings.mjs`) when one that the bot cannot do without is missing or was copied as `****`; the deploy log names it.
 3. Point the Meta webhook at `https://<project>.netlify.app/webhook/whatsapp`.
 
 Good to know:
