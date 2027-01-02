@@ -12,6 +12,7 @@ let clearShopCache;
 let looks;
 let automation;
 let jobs;
+let honest;
 let receiver;
 let got;
 before(async () => {
@@ -26,6 +27,7 @@ before(async () => {
   looks = await import('../src/services/shopLooks.js');
   automation = await import('../src/services/automation.js');
   jobs = await import('../src/services/shopJobs.js');
+  ({ honest } = await import('../src/services/shopStylist.js'));
 });
 after(async () => { await t.close(); receiver.close(); });
 beforeEach(async () => {
@@ -73,6 +75,18 @@ describe('AI stylist', () => {
       assert.doesNotMatch(data.reply, /4,999|20|free|30|din|kal/i, reply);
       assert.deepEqual(data.skus, ['RUN-1']);
     }
+  });
+  test('also not in Urdu digits, in words, or as a promise without a number', () => {
+    const pair = [{ price: 8500, name: 'Nike Pegasus 35', sizes: ['42'], sku: 'RUN-1' }];
+    for (const reply of ['یہ جوتا ۵۰۰۰ کا ہے', 'یہ جوتا ٥٠٠٠ کا ہے', 'It costs five thousand rupees', 'Sirf paanch hazaar mein', 'یہ صرف پانچ ہزار میں ہے', 'Eight hundred only', 'Ek lakh ka joota',
+      'Half price today', 'Aadhi qeemat mein', 'آدھی قیمت', '5k mein le lein', 'It arrives tomorrow', 'Kal mil jayega', 'یہ کل مل جائے گا', 'You get it this week', 'Cash back bhi milega', 'Buy one get one']) {
+      assert.equal(honest(reply, 'black shoes', pair), false, reply);
+    }
+    for (const reply of ['Nike Pegasus 35 is PKR 8,500 in size 42.', 'یہ ۸۵۰۰ کا ہے، سائز ۴۲', 'Black running shoe, light and clean.', 'Yeh pair walking ke liye acha hai.', 'یہ جوتا دوڑنے کے لیے ہے']) {
+      assert.equal(honest(reply, 'black shoes', pair), true, reply);
+    }
+    assert.equal(honest('آپ کے ۹۰۰۰ میں یہ ٹھیک ہے', 'budget 9000', pair), true);
+    assert.equal(honest('9000 mein yeh theek hai', 'بجٹ ۹۰۰۰', pair), true);
   });
   test('true prices and the numbers the customer said are allowed', async () => {
     t.mocks.gemini.script.push(answer({ reply: 'Aap ke 9000 budget mein Nike Pegasus PKR 8,500 ka hai, size 42.', skus: ['RUN-1'] }));

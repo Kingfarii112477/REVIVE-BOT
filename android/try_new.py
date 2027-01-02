@@ -35,7 +35,15 @@ def until_back(name, patterns, seconds=70):
     raise SystemExit(f'{name}: did not come back')
 
 
-adb('push', photo, '/sdcard/Pictures/shoe.jpg')
+# The shared storage of a phone that has just started is not there yet for a moment.
+for n in range(30):
+    sh('mkdir -p /sdcard/Pictures', check=False)
+    adb('push', photo, '/sdcard/Pictures/shoe.jpg', check=False)
+    if 'shoe.jpg' in sh('ls /sdcard/Pictures', check=False):
+        break
+    time.sleep(3)
+else:
+    raise SystemExit('the phone has no storage for the picture')
 sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/shoe.jpg', check=False)
 sh('content call --uri content://media --method scan_volume --arg external_primary', check=False)
 adb('uninstall', APP, check=False)
