@@ -24,6 +24,8 @@ async function load() {
   }
   again('me', 'join');
 }
+/** Reviews this customer has reported: not shown on this phone any more. */
+const hidden = () => store.get('reported', []);
 async function loadReviews() {
   try { reviews = await api('/reviews'); } catch { reviews = 'failed'; }
   again('reviews');
@@ -55,7 +57,7 @@ const reviewForm = () => `<form class="narrow" data-form="review" novalidate><h1
   <label class="field"><span>Name to show</span><input name="display_name" maxlength="40" value="${esc(writing.as ?? me?.name?.split(' ')[0] ?? '')}"></label>
   ${oldApp() ? '' : `<label class="btn line wide file">${icon('camera')}${snap ? 'Photo added. Tap to change it' : 'Add a photo of you wearing them'}<input type="file" accept="image/*" data-snap></label>`}
   ${snap ? '<label class="tick"><input type="checkbox" name="photo_ok"><span>I allow REVIVE PK to show this photo with my review in the shop.</span></label>' : ''}
-  <p class="muted small">Our team reads every review before it is shown. Good and bad ones are shown alike.</p>
+  <p class="muted small">Our team reads every review before it is shown. Good and bad ones are shown alike. By sending yours you accept the <a class="asLink" href="/privacy#review-rules" target="_blank" rel="noopener">rules for reviews</a>.</p>
   <div class="pair foot2"><button type="button" class="btn line" data-act="nowrite">Cancel</button><button class="btn solid" ${busy ? 'disabled' : ''}>${busy ? 'Sending...' : 'Send review'}</button></div></form>`;
 
 // ---------------------------------------------------------------- club
@@ -96,7 +98,8 @@ export const pages = {
     if (S.products && !S.features.reviews) return { html: '<div class="empty"><h2>Not available at the moment</h2></div>' };
     if (reviews === 'failed') return { html: failed('The reviews').replace('data-act="retry"', 'data-act="reviewsagain"') };
     if (!reviews) { if (!loadReviews.on) { loadReviews.on = true; loadReviews().finally(() => { loadReviews.on = false; }); } return { html: skeleton(2) }; }
-    const { summary: n, reviews: list } = reviews;
+    const { summary: n, reviews: all } = reviews;
+    const list = all.filter((r) => !hidden().includes(Number(r.id)));
     return { html: `<div class="narrow"><h1 class="title">Customer reviews</h1>${n.count ? `<p class="average"><strong>${n.average}</strong>${stars(n.average)}<small>from ${n.count} ${n.count === 1 ? 'buyer' : 'buyers'}</small></p>` : ''}
       <p class="muted small">Only customers who received a pair from us can write here. Our team reads every review first and shows good and bad ones alike.</p>
       ${list.length ? list.map((r) => `<article class="review">${stars(r.rating)}<b>${esc(r.display_name)}</b>${r.verified ? `<small class="yes">${icon('check')}Bought here</small>` : ''}<p dir="auto">${esc(r.body)}</p>${r.photo_url ? photo(r.photo_url, 600, `Photo from ${r.display_name}`, 'loading="lazy"') : ''}
@@ -147,7 +150,7 @@ export const acts = {
   },
   async copy({ v }) { try { await navigator.clipboard.writeText(v); ui.toast('Code copied'); } catch { ui.toast(v); } },
   invite({ code }) { ui.share({ title: 'REVIVE PK', text: 'A-grade pre-loved shoes. Join with my invitation:', url: `${location.origin}/shop/#/join/${code}` }); },
-  async report({ id }, el) { try { await api(`/reviews/${id}/report`, { method: 'POST' }); el.replaceWith('Reported. Our team will look at it.'); } catch (e) { ui.toast(e.message); } },
+  async report({ id }, el) { try { await api(`/reviews/${id}/report`, { method: 'POST' }); store.set('reported', [Number(id), ...hidden()].slice(0, 200)); ui.render(); ui.toast('Hidden on this phone. Our team will look at it'); } catch (e) { ui.toast(e.message); } },
 };
 export const forms = {
   async code(_, v) {

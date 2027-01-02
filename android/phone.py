@@ -36,15 +36,26 @@ def words(n):
     return f"{n.get('text', '')} {n.get('content-desc', '')}".strip()
 
 
-def find(pattern, seconds=45, app=APP):
+def find(pattern, seconds=45, app=APP, must=True):
     end = time.time() + seconds
     seen = []
+    empty = 0
     while time.time() < end:
         seen = nodes()
+        # A slow emulator sometimes stops telling what is on the screen although the app shows it. Leaving the app and coming back helps.
+        empty = empty + 1 if app == APP and not any(words(n) for n in seen) else 0
+        if empty == 4 and front() == APP:
+            print('  the emulator names nothing on the screen: leaving the app and coming back')
+            sh('input keyevent 3')
+            time.sleep(1)
+            sh(f'am start -n {APP}/.MainActivity')
+            time.sleep(2)
         for n in seen:
             if (app is None or n.get('package') == app) and re.search(pattern, words(n), re.I):
                 return n
         time.sleep(1)
+    if not must:
+        return None
     shot('failed')
     print('on screen:', [words(n)[:60] for n in seen if words(n)][:60])
     print('in front:', front())
@@ -56,6 +67,19 @@ def find(pattern, seconds=45, app=APP):
 def tap(n):
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
     sh(f'input tap {(x1 + x2) // 2} {(y1 + y2) // 2}')
+
+
+def go(pattern, then, seconds=60, tries=4):
+    """Taps, and taps again when nothing came of it: an emulator without a graphics chip loses taps while it draws the 3D shoe."""
+    for n in range(tries):
+        target = find(pattern, seconds, must=n == 0)
+        if target is not None:
+            tap(target)
+        there = find(then, 20, must=n == tries - 1)
+        if there is not None:
+            return there
+        print(f'  nothing came of the tap on {pattern}: once more')
+    return None
 
 
 def front():

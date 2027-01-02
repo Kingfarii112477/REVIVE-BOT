@@ -235,6 +235,7 @@ describe('public privacy policy', () => {
     assert.match(html, /voice notes/);
     assert.match(html, /compared on your own phone/);
     assert.match(html, /Delete your shop account/);
+    assert.match(html, /id="review-rules"/);
   });
   test('data deletion URL redirects to the deletion section', async () => {
     const r = await fetch(`${t.base}/data-deletion`, { redirect: 'manual' });

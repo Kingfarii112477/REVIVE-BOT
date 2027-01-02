@@ -14,6 +14,7 @@ export function useCounting(text) {
     const from = shown.current;
     if (to === null || to === from || !node || still() || document.hidden) {
       shown.current = to ?? 0;
+      if (node) node.nodeValue = String(text); // a count that was still running may have left another figure
       return undefined;
     }
     let frame = 0;
@@ -27,7 +28,7 @@ export function useCounting(text) {
     };
     node.nodeValue = countFrame(String(text), from, 0);
     frame = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(frame); node.nodeValue = String(text); };
+    return () => cancelAnimationFrame(frame);
   }, [text]);
   return ref;
 }

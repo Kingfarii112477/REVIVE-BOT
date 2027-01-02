@@ -15,7 +15,7 @@ const products = ['Trial Runner', 'Trial Walker', 'Trial Court'].map((name, i) =
   description: 'Made up for a test.', price: 9000 + i * 1000, was: null, several: false, images: ['/shop/img/hero.webp', '/shop/img/wholesale.webp'], video: null, spin: null, studio: false, added_at: new Date().toISOString(),
 }));
 const catalog = () => ({
-  home: { hero: { title: 'Trial shop', text: '', buttons: [] }, sections: [section('discover', 'Find your pair'), section('arrivals', 'New arrivals')] },
+  home: { hero: { title: 'Trial shop', text: '', buttons: [], media: { type: 'image', url: '/shop/img/hero.webp' } }, sections: [section('discover', 'Find your pair'), section('arrivals', 'New arrivals')] },
   terms: { whatsapp: '923000000000', delivery_charge: 500, payment_method: 'Trial', wholesale: { price: null, min_pairs: 20, max_pairs: 100, tokens: [], lot_info: null } }, channel: null, feed: [], popular: [], products, at: new Date().toISOString(),
   features: { statistics: false, stylist: true, photo_search: true, quiz: true, battle: false, reviews: false, login: false, alerts: true, club: null },
 });

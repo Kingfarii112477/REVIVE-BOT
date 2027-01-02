@@ -108,6 +108,15 @@ function privacyPage() {
     <li><strong>Delete your information:</strong> send <strong>DELETE MY DATA</strong> on WhatsApp${config.privacyContactEmail ? ', or email us' : ''}. A member of our team will confirm the request and delete your chat history and customer profile within 30 days. Records of completed orders that we must keep by law are retained, without your chat history, until we are allowed to delete them.</li>
   </ul>
 
+  <h2 id="review-rules">Rules for reviews and photos</h2>
+  <p>Only customers who received a pair from us can write a review. By sending one you accept these rules:</p>
+  <ul>
+    <li>Write about the pair you bought, truthfully and in your own words.</li>
+    <li>Not allowed: insults, hate, threats, violence, sexual or illegal content, advertising, links, and private information about you or others.</li>
+    <li>Send only photos you took yourself. Everybody who can be recognised in them must agree. No photos of children.</li>
+  </ul>
+  <p>Our team reads every review before it is shown and refuses what breaks these rules. Good and bad reviews are shown alike. Every shown review has a “Report” button: it hides the review on your phone at once, and our team checks it. Who breaks the rules can lose their shop account.</p>
+
   <h2>Security</h2>
   <p>Information is sent over encrypted connections. Only authorised REVIVE PK staff can sign in to see customer information, and our database blocks public access.</p>
 

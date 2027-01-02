@@ -80,9 +80,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 26, target: google_apis, gpu: host } # an old phone whose browser part was never updated
-          - { api: 34, target: google_apis, gpu: guest }
-          - { api: 36, target: google_apis, gpu: guest }
+          # try_app: the app as customers get it, with the live shop. try_new: the trial app with the shop of this commit.
+          - { api: 26, target: google_apis, gpu: host, test: try_app } # an old phone whose browser part was never updated
+          - { api: 34, target: google_apis, gpu: guest, test: try_app }
+          - { api: 36, target: google_apis, gpu: guest, test: try_app }
+          - { api: 34, target: google_apis, gpu: guest, test: try_new }
+          - { api: 36, target: google_apis, gpu: guest, test: try_new }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -90,7 +93,7 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - name: The shop of this commit for the trial app
-        if: matrix.api >= 34
+        if: matrix.test == 'try_new'
         run: |
           npm ci --workspace server --ignore-scripts --no-audit --no-fund > /dev/null
           nohup node android/trial_server.mjs > trial.log 2>&1 &
@@ -117,16 +120,14 @@ jobs:
           disable-animations: false
           ram-size: 4096M
           cores: 4
-          emulator-options: ${{ matrix.gpu != 'host' && '-no-window' || '' }} -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back emulated
-          script: |
-            python3 android/try_app.py out/revive-pk.apk
-            [ ${{ matrix.api }} -lt 34 ] || python3 android/try_new.py out/trial.apk server/test/fixtures/shoe.jpg
+          emulator-options: ${{ matrix.gpu != 'host' && '-no-window' || '' }} -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back ${{ matrix.test == 'try_new' && 'emulated' || 'none' }}
+          script: python3 android/${{ matrix.test }}.py ${{ matrix.test == 'try_new' && 'out/trial.apk server/test/fixtures/shoe.jpg' || 'out/revive-pk.apk' }}
       - name: Pictures in the log
         if: always()
         run: for f in $(ls shots/2*.png shots/failed*.png 2>/dev/null); do echo "PIC $(basename "$f") $(convert "$f" -resize 400x -quality 60 jpg:- | base64 -w0)"; done
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: 'screens-${{ matrix.api }}-${{ matrix.gpu }}', path: shots, retention-days: 7 }
+        with: { name: 'screens-${{ matrix.api }}-${{ matrix.test }}', path: shots, retention-days: 7 }
 
   publish:
     needs: [build, try]

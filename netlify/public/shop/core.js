@@ -95,7 +95,7 @@ export const heart = (p) => {
   return `<button class="heart ${on ? 'on' : ''}" data-act="wish" data-sku="${esc(p.sku)}" aria-pressed="${on}" aria-label="Save ${esc(p.name)}">${icon('heart')}</button>`;
 };
 /** The price, with the earlier one when it was really higher (the server checks that). */
-export const price = (p) => (p.was > p.price ? `<s>${esc(pkr(p.was))}</s> ${esc(priceText(p))}` : esc(priceText(p)));
+export const price = (p) => (p.was > p.price ? `<s>${esc(pkr(p.was))}</s> <span class="now">${esc(priceText(p))}</span>` : esc(priceText(p)));
 export const card = (p) => `<article class="card" data-sku="${esc(p.sku)}">
   <a class="cover" href="#/p/${encodeURIComponent(p.sku)}" aria-label="${esc(p.name)}, ${esc(priceText(p))}">
     <span class="pic${p.studio ? ' studio' : ''}">${photo(p.images[0], 500, '', 'loading="lazy"')}${p.spin ? `<i class="turns">${icon('spin')}360°</i>` : ''}${p.was > p.price ? '<i class="flag">Price lowered</i>' : ''}</span>

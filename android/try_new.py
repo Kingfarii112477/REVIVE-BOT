@@ -2,7 +2,7 @@
 Uses the trial build with the shop of trial_server.mjs. Usage: try_new.py trial.apk photo.jpg (pictures go to $SHOTS)"""
 import json, re, sys, time, urllib.request
 
-from phone import APP, adb, find, front, nodes, sh, shot, step, tap, wait_front, words
+from phone import APP, adb, find, front, go, nodes, sh, shot, step, tap, wait_front, words
 
 apk, photo = sys.argv[1:3]
 SERVER = 'http://localhost:8080'
@@ -42,9 +42,8 @@ adb('uninstall', APP, check=False)
 print(adb('install', apk).decode().strip())
 sh('logcat -c', check=False)
 sh(f'am start -W -n {APP}/.MainActivity')
-tap(find(r'^discover$', 90))
-tap(find(r'^search with a photo', 20))
-time.sleep(2)
+go(r'^discover$', r'^search with a photo', 90)
+go(r'^search with a photo', r'^choose a picture$')
 tap(find(r'^choose a picture$', 20))
 time.sleep(4)
 shot('20-pictures')
@@ -59,9 +58,8 @@ step('the photo is compared on the phone')
 
 sh(f'am force-stop {APP}')
 sh(f'am start -W -n {APP}/.MainActivity')
-tap(find(r'^discover$', 60))
-tap(find(r'^search with a photo', 20))
-time.sleep(2)
+go(r'^discover$', r'^search with a photo')
+go(r'^search with a photo', r'^take a photo$')
 tap(find(r'^take a photo$', 20))
 wait_front(False)
 time.sleep(4)
@@ -73,11 +71,10 @@ step('a photo from the camera arrives in the shop')
 
 sh(f'am force-stop {APP}')
 sh(f'am start -W -n {APP}/.MainActivity')
-tap(find(r'^shop$', 60))
+go(r'^shop$', r'^all shoes$')
 tap(find(r'^save trial runner', 20))
 time.sleep(1)
-tap(find(r'^saved pairs|^wishlist|^saved$', 15))
-button = find(r'^turn on$', 20)
+button = go(r'^saved pairs', r'^turn on$')
 tap(button)
 time.sleep(2)
 shot('25-permission')

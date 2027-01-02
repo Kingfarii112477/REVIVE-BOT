@@ -425,7 +425,7 @@ function render() {
   document.body.className = [`page-${name}`, v.bar ? 'sub' : '', v.foot ? 'foot' : ''].join(' ');
   $('#tabs').innerHTML = TABS().map(([k, t, h]) => `<a href="#/${h}" class="${v.tab === k ? 'on' : ''}" ${v.tab === k ? 'aria-current="page"' : ''}>${icon(TAB_ICON[k])}<span>${t}</span></a>`).join('');
   const chat = waLink(S.terms?.whatsapp, HELLO);
-  $('#float').innerHTML = !v.bar && name !== 'help' && name !== 'videos' && name !== 'discover' && chat ? `<a href="${esc(chat)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">${icon('chat')}</a>` : '';
+  $('#float').innerHTML = !v.bar && !(name === 'shop' && S.filterOpen) && name !== 'help' && name !== 'videos' && name !== 'discover' && chat ? `<a href="${esc(chat)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">${icon('chat')}</a>` : '';
   const p = name === 'p' && find(arg);
   document.title = p ? `${p.name} | REVIVE PK` : 'REVIVE PK | A-Grade Pre-Loved Footwear';
   // The chosen size or category is never hidden at the end of its row.

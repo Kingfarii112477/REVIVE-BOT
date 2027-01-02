@@ -1,7 +1,7 @@
 """Uses the app on a running emulator the way a customer does and saves pictures. Usage: try_app.py app.apk (pictures go to $SHOTS)"""
 import re, sys, time
 
-from phone import APP, adb, back, find, front, nodes, sh, shot, step, tap, wait_front, words
+from phone import APP, adb, back, find, front, go, nodes, sh, shot, step, tap, wait_front, words
 
 apk = sys.argv[1]
 print(adb('install', '-r', apk).decode().strip())
@@ -18,17 +18,16 @@ if re.search('one update', words(first), re.I):
 time.sleep(5)
 shot('1-home')
 step('the shop opens')
-tap(find(r'^shop$'))
-time.sleep(4)
+go(r'^shop$', r'^all shoes$')
+time.sleep(2)
 shot('2-shop')
 print('shop page:', [words(n)[:50] for n in nodes() if words(n)][:25])
-pair = find(r'· Pre-Loved')
-tap(pair)
-time.sleep(5)
+go(r'· Pre-Loved', r'^select size|^size\b.*eur')
+time.sleep(3)
 shot('3-pair')
 step('a pair opens')
 
-chat = find(r'whatsapp', 15)
+chat = find(r'whatsapp', 60)
 tap(chat)
 name = wait_front(False)
 time.sleep(4)
@@ -72,10 +71,10 @@ find(r'^shop$', 90)
 time.sleep(3)
 shot('9-online-again')
 step('the shop opens by itself when the internet is back')
-tap(find(r'^videos$', 15))
-time.sleep(6)
+go(r'^videos$', r'^share')
+time.sleep(4)
 shot('10-videos')
-tap(find(r'^share', 30))
+tap(find(r'^share', 60))
 time.sleep(4)
 shot('11-share')
 print('share menu:', front(), [words(n)[:50] for n in nodes() if words(n)][:12])
