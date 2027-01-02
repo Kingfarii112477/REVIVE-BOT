@@ -1,7 +1,7 @@
 # Netlify: the bot runs as functions (netlify/functions), which cost credits only while they work.
 # The dashboard is static: the CDN serves web/dist, which holds only the built files.
 [build]
-  command = "npm run build && node netlify/publish.mjs"
+  command = "node netlify/check-settings.mjs && npm run build && node netlify/publish.mjs"
   publish = "web/dist"
 
 [build.environment]
