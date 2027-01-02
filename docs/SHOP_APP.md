@@ -51,9 +51,22 @@ One link for every phone: `https://<your-app>/app/`.
 - **Android:** a signed APK (Android 7 or newer), code in `android/`. It shows the live shop, so new pairs, prices and design changes appear without an app update. WhatsApp and other outside links open in their own app, sharing uses the phone's menu, and without internet it says so and opens the shop by itself once the connection is back.
 - **iPhone:** an APK cannot be installed on an iPhone. In Safari, *Share → Add to Home Screen* puts the shop on the home screen, full screen and with its own icon.
 
-**Building.** Every push that changes `android/` starts `.github/workflows/android.yml`: build, use the app on an old and a new emulator (`android/try_app.py`), sign, publish. The newest APK is always at `https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk`.
+- **Only in the Android app:** *Search with a photo* and review photos can use the camera without a permission (the phone's own camera app takes the picture). Customers who switch on *Messages on this phone* (saved pairs page) get at most one message in 20 hours: a saved pair got cheaper, or a new pair fits a saved search. The app asks the shop about twice a day (`POST /api/shop/news`). Nothing is stored about it on the server.
+
+**Building.** Every push that changes `android/` starts `.github/workflows/android.yml`: build, sign, check, use the app on old and new emulators (`android/try_app.py` with the live shop, `android/try_new.py` with the shop of the commit), then put `revive-pk.apk` and `revive-pk.aab` (for the Play Store) on GitHub as a pre-release. Customers get the newest full release, so a pre-release changes nothing for them until it is made the latest release (GitHub → Releases → Edit). Steps for the Play Store: `docs/shop-upgrade/DEPLOYMENT_GUIDE.md`. The newest full release is always at `https://github.com/<owner>/<repo>/releases/latest/download/revive-pk.apk`.
 
 **Signing key.** The repository secret `ANDROID_SIGNING_KEY` holds the password on the first line and the PKCS12 key file as base64 on the second. Without it the app is built and tested but not published. Keep a copy in a safe place: phones accept an update only when it is signed with the same key, and nobody can restore a lost one. `android/signing-cert.sha256` is the public fingerprint; a build with another key is refused.
+
+## Discover, reviews and the club
+
+Everything can be switched off under *Online shop → Features*. What is built and how it was tested: `docs/shop-upgrade/`.
+
+- **Ask for a shoe, photo search, matchmaker, size help, outfits, comparing:** `#/discover`. The photo search runs on the customer's phone (`eye/`), the photo is not sent.
+- **Sneaker battle:** five a day from pairs in stock, one vote per phone. Under *Battles* a battle can be hidden and votes removed.
+- **Login with WhatsApp:** the customer sends a short text to the shop's number and gets a code in the chat. Then they see their own orders.
+- **Reviews:** only for delivered pairs. They wait under *Reviews* until the team has read them.
+- **REVIVE Club:** off until the owner sets points, levels and rewards.
+- **Numbers:** counted per day, without storing who it was.
 
 ## How it is built
 

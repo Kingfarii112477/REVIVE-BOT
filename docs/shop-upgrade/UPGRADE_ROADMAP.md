@@ -1,5 +1,7 @@
 # Upgrade roadmap
 
+State on 2 January 2027: milestones 0 to 7 are built and tested on the working branch. Milestone 8 ends with the release, which needs the owner's yes.
+
 | Milestone | Content |
 |---|---|
 | 0 | Audit, checkpoint tag, these documents |

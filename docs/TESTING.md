@@ -27,6 +27,11 @@ TEST_DATABASE_URL=postgres://postgres@localhost:5432/revive_test npm test
 | `inventory.test.js`, `ai-media.test.js` | CSV import/export, bulk edits, retail/wholesale filters, AI photo analysis, marketing agent, videos |
 | `multi-accounts.test.js` | The test list of the five-account version: five numbers with five tokens (a wrong token or number is refused like at Meta), simultaneous messages, one shared AI and catalogue, the last pair approved on two numbers at once, separate customers and chats, expired tokens, a slow number, repeated webhooks, access rights, campaigns, configuration versions, stock history, VIP |
 | `upgrade.test.js` | Migration of an existing database without losing a record; backup and restore, table by table |
+| `shop.test.js`, `shop-app.test.js` | The public catalogue, what it never shows, the home page editor, the video feed, filters, the order text |
+| `shop-brain.test.js` | Sizes with thirds, filters, understanding a wish in three languages, matchmaker, similar pairs, size help, outfits, news about saved pairs |
+| `shop-upgrade.test.js` | Feature switches, counting, the bag check, true earlier prices, the dashboard's numbers, news for the app |
+| `shop-club.test.js` | Battles, login with WhatsApp, own orders, points and rewards, reviews |
+| `shop-smart.test.js` | The AI stylist's limits, the photo index, signed messages to other tools |
 | `followups.test.js`, `coexistence.test.js` | Follow-ups (24h window, limits, opt-out, templates) and replies from the WhatsApp Business app on the same number |
 
 The audio tests use real audio: the server's own Opus encoder turns a generated tone into a real WhatsApp-style Ogg/Opus voice note, which is then decoded and checked.
