@@ -50,6 +50,14 @@ def find(pattern, seconds=45, app=APP, must=True):
             time.sleep(1)
             sh(f'am start -n {APP}/.MainActivity')
             time.sleep(2)
+        # The home screen of a slow emulator says it "isn't responding" on top of our app. Only other apps: ours must never say so.
+        stuck = next((words(n) for n in seen if "isn't responding" in words(n)), None)
+        if stuck and 'REVIVE' not in stuck:
+            wait = next((n for n in seen if words(n) == 'Wait'), None)
+            if wait:
+                print(f'  {stuck}: waiting for it')
+                tap(wait)
+                continue
         for n in seen:
             if (app is None or n.get('package') == app) and re.search(pattern, words(n), re.I):
                 return n

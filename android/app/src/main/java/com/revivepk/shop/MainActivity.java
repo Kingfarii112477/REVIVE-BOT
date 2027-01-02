@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true); // the bag and the saved pairs
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        s.setAllowContentAccess(true); // a picture the customer chose arrives as content://, and the page could not read it otherwise
         s.setUserAgentString(s.getUserAgentString() + " RevivePKApp/" + BuildConfig.VERSION_CODE);
         web.setBackgroundColor(Color.BLACK);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
