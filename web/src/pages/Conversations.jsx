@@ -323,6 +323,7 @@ function VoiceNote({ m, convId }) {
 function Bubble({ m, convId }) {
   const out = m.direction === 'outbound';
   const buttons = m.metadata?.buttons;
+  const cat = m.metadata?.catalogue;
   if (m.type === 'audio') {
     return (
       <div className={`bubble ${out ? `out ${m.sender}` : 'in'} ${m.status === 'failed' ? 'failed' : ''}`}>
@@ -341,7 +342,8 @@ function Bubble({ m, convId }) {
       {m.type === 'image' && m.media_url && <img src={m.media_url} alt="" loading="lazy" />}
       {m.type === 'image' && !m.media_url && m.media_id && <img src={`/api/conversations/${convId}/messages/${m.id}/media`} alt="Customer photo" loading="lazy" />}
       {m.type === 'image' && !out && <div className="faint small">📷 Photo</div>}
-      {m.body || (m.type !== 'text' && m.type !== 'image' && !m.media_url ? <span className="faint">[{m.type}]</span> : null)}
+      {cat && <div className="faint small">{cat.cart ? '🛒 Cart from the WhatsApp catalogue' : '🏷 About this catalogue item'}: {[...cat.items.map((i) => `${i.name} (${i.sku})${cat.cart ? ` × ${i.quantity}` : ''}`), cat.unknown && `${cat.unknown} not in the inventory`].filter(Boolean).join(', ')}</div>}
+      {m.body || (!cat && m.type !== 'text' && m.type !== 'image' && !m.media_url ? <span className="faint">[{m.type}]</span> : null)}
       {buttons && <div className="bubble-btns">{buttons.map((b) => <span key={b.id}>{b.title}</span>)}</div>}
       <div className="bubble-meta">
         {out && <span>{m.sender === 'ai' ? '🤖 AI' : m.sender === 'admin' ? (m.metadata?.source === 'whatsapp_business_app' ? '📱 You (phone)' : '👤 Team') : '⚙ Auto'}</span>}
