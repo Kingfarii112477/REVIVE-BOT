@@ -284,7 +284,7 @@ async function setSelectedProduct(conversationId, p) {
  * Remember which products this chat is about (newest first, at most 6). Tool results are gone by the customer's next
  * message, so their facts are read again from the inventory for every reply (discussedProducts).
  */
-async function rememberProducts(conversationId, items) {
+export async function rememberProducts(conversationId, items) {
   const skus = items.map((p) => p.sku);
   if (!skus.length) return;
   const row = await one('select context from conversations where id = $1', [conversationId]);

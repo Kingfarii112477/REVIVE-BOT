@@ -20,6 +20,17 @@ import { discussedProducts, executeTool, TOOL_DECLARATIONS } from './tools.js';
 const MAX_TOOL_ROUNDS = 6;
 const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024;
 
+/** What a message from the WhatsApp catalogue is about, in words. */
+function catalogueText(c) {
+  const list = c.items.map((i) => `${i.sku}${c.cart ? ` x${i.quantity}` : ''}`).join(', ');
+  return [
+    list && (c.cart
+      ? `The customer sent a cart from our WhatsApp catalogue: ${list}. It is a wish, not an order yet: check the stock and go on as with any order.`
+      : `The customer wrote this about a pair in our WhatsApp catalogue: ${list}.`),
+    c.unknown && `${c.cart ? `${c.unknown} item(s) of the cart` : 'The catalogue item the customer wrote about'} could not be found: not in our inventory. Ask which shoe and size they mean, do not guess.`,
+  ].filter(Boolean).join(' ');
+}
+
 /** One line per message for the team's conversation summary (never shown to the reply model). */
 function messageToText(m) {
   if (m.direction === 'inbound') {
@@ -37,6 +48,7 @@ function messageToText(m) {
     if (m.type === 'video') return `[Customer sent a video]${base ? ` ${base}` : ''}`;
     if (m.type === 'location') return `[Customer shared a location] ${base}`;
     if (m.type === 'sticker') return '[Customer sent a sticker]';
+    if (m.metadata?.catalogue) return `[${catalogueText(m.metadata.catalogue)}] ${base}`;
     return base || `[${m.type} message]`;
   }
   if (m.type === 'image') return `[Sent product photo]\n${m.body || ''}`;
@@ -84,6 +96,7 @@ function historyParts(m) {
     if (m.type === 'video') return { role: 'user', texts: [note('The customer sent a video.'), base] };
     if (m.type === 'location') return { role: 'user', texts: [note('The customer shared a location.'), base] };
     if (m.type === 'sticker') return { role: 'user', texts: [note('The customer sent a sticker.')] };
+    if (m.metadata?.catalogue) return { role: 'user', texts: [note(catalogueText(m.metadata.catalogue)), base] };
     return { role: 'user', texts: [base || note(`The customer sent a message of type ${m.type}.`)] };
   }
   // Older rows can still hold a copied label: it is cleaned here too, so it cannot teach the model again.

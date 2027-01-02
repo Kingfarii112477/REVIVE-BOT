@@ -4,12 +4,14 @@ import { normalizeDigits } from '../lib/language.js';
 import { logger } from '../lib/logger.js';
 import { normalizePhone } from '../lib/phone.js';
 import { runAgent } from '../agent/agent.js';
+import { rememberProducts } from '../agent/tools.js';
 import { answerInTurn } from '../services/agentQueue.js';
 import { addCustomerTags, upsertCustomerAndConversation } from '../services/customers.js';
 import { activateHandover } from '../services/handover.js';
 import { applyStatusUpdate, saveInbound, saveOwnerEcho, sendToCustomer } from '../services/messaging.js';
 import { notifyAdmin } from '../services/notifications.js';
 import { handleOrderButton, handlePaymentImage, sendDueSummaries } from '../services/orderFlow.js';
+import { getProductBySku } from '../services/products.js';
 import { getSettings } from '../services/settings.js';
 import { addVideoFromWhatsApp, isFeedSender, NOT_READABLE } from '../services/shopFeed.js';
 import { handleWholesaleImage, noteVideoFromPhone } from '../services/wholesale.js';
@@ -166,8 +168,27 @@ export function parseInbound(msg) {
     default:
       out.body = null;
   }
+  if (msg.type === 'order') out.body = msg.order?.text || null;
   if (msg.context?.id) out.metadata.reply_to = msg.context.id;
   return out;
+}
+
+/**
+ * The pairs of the WhatsApp catalogue a message is about: one the customer asks about, or the cart they sent.
+ * Only pairs of the inventory are named; the others are counted, so the AI asks instead of guessing. Null: none.
+ */
+async function catalogueItems(msg) {
+  const cart = msg.type === 'order';
+  const asked = cart ? msg.order?.product_items || [] : [msg.context?.referred_product].filter(Boolean);
+  if (!asked.length) return null;
+  const items = [];
+  let unknown = 0;
+  for (const a of asked.slice(0, 20)) {
+    const p = await getProductBySku(a.product_retailer_id);
+    if (p) items.push({ sku: p.sku, name: p.name, ...(cart ? { quantity: Number(a.quantity) || 1 } : {}) });
+    else unknown++;
+  }
+  return { items, ...(unknown ? { unknown } : {}), ...(cart ? { cart } : {}) };
 }
 
 function matchesKeyword(text, keywords, { exact = false } = {}) {
@@ -231,6 +252,11 @@ async function handleInbound(account, msg, profileName) {
   if (unreadable && !(account.enabled && await isFeedSender(msg.from))) return;
   const parsed = parseInbound(msg);
   const { customer, conversation } = await upsertCustomerAndConversation(account.id, msg.from, profileName);
+  const catalogue = await catalogueItems(msg).catch((err) => logger.error('webhook.catalogue', err, { id: msg.id }).then(() => null));
+  if (catalogue) {
+    parsed.metadata.catalogue = catalogue;
+    await rememberProducts(conversation.id, catalogue.items);
+  }
   const saved = await saveInbound({
     conversation,
     customer,
@@ -331,7 +357,7 @@ async function handleInbound(account, msg, profileName) {
   if (conversation.is_new && settings.welcome_enabled) {
     await sendToCustomer({ ...ctx, sender: 'system', text: settings.welcome_message, metadata: { welcome: true } });
     await addCustomerTags(customer.id, ['new-lead']);
-    if (parsed.type === 'text' && GREETING_RE.test(text.trim())) return;
+    if (parsed.type === 'text' && !catalogue && GREETING_RE.test(text.trim())) return;
   }
 
   // 9. An option picked from the welcome message gets the owner's own text. Only directly after the welcome: later on, a
