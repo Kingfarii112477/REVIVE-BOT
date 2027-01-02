@@ -233,6 +233,8 @@ describe('public privacy policy', () => {
     assert.doesNotMatch(html, /bank transfer/i, 'describes the advance payment that is actually used');
     assert.match(html, /advance delivery-charge payment/);
     assert.match(html, /voice notes/);
+    assert.match(html, /compared on your own phone/);
+    assert.match(html, /Delete your shop account/);
   });
   test('data deletion URL redirects to the deletion section', async () => {
     const r = await fetch(`${t.base}/data-deletion`, { redirect: 'manual' });

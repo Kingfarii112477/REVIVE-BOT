@@ -49,11 +49,11 @@ export async function battlePage(products) {
     `select id, to_char(day, 'YYYY-MM-DD') as day, a, b, votes_a, votes_b from shop_battles
       where day < $1 and day >= $1::date - 7 and not hidden and votes_a + votes_b > 0 order by day desc, place limit 30`, [day]);
   const ranking = await many(
-    `select p->>'sku' as sku, (array_agg(p order by day desc))[1] as pair, sum(mine)::int as votes, round(100.0 * sum(mine) / sum(total))::int as share
+    `select p->>'sku' as sku, (array_agg(p order by day desc))[1] as pair, sum(mine)::int as votes, sum(total)::int as total, round(100.0 * sum(mine) / sum(total))::int as share
        from (select day, a as p, votes_a as mine, votes_a + votes_b as total from shop_battles where not hidden and day < $1 and day > $1::date - 90
              union all select day, b, votes_b, votes_a + votes_b from shop_battles where not hidden and day < $1 and day > $1::date - 90) x
       group by p->>'sku' having sum(total) >= $2 order by share desc, votes desc limit 10`, [day, MIN_VOTES]);
-  return { day, battles: battles.map(({ id, a, b }) => ({ id, a, b })), past, ranking: ranking.map(({ pair, votes, share }) => ({ ...pair, votes, share })) };
+  return { day, battles: battles.map(({ id, a, b }) => ({ id, a, b })), past, ranking: ranking.map(({ pair, votes, total, share }) => ({ ...pair, votes, total, share })) };
 }
 
 const voteSchema = z.object({ battle: z.coerce.number().int().positive(), choice: z.enum(['a', 'b']), voter: z.string().min(8).max(80) });

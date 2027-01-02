@@ -90,7 +90,10 @@ export const logout = (req) => query('delete from shop_sessions where token_hash
 /** Everything the shop keeps about a customer. Chat and orders are not touched: the privacy page says how those are deleted. */
 export async function deleteMember(member) {
   const photos = await many('delete from shop_reviews where member_id = $1 returning photo_id', [member.id]);
-  await query('delete from shop_members where id = $1', [member.id]);
+  await tx(async (c) => {
+    await c.query(`insert into shop_counted_orders (order_id) select order_id from shop_points where member_id = $1 and kind = 'purchase' and order_id is not null on conflict do nothing`, [member.id]);
+    await c.query('delete from shop_members where id = $1', [member.id]);
+  });
   for (const { photo_id: id } of photos) if (id) await deleteMedia(id).catch((err) => logger.warn('shop.photo_delete_failed', { error: err.message }));
 }
 
@@ -173,7 +176,7 @@ export async function syncPoints(memberIds = null) {
      select m.id, 'purchase', floor((o.subtotal - coalesce(o.bundle_discount, 0)) * $2 / 1000)::int, o.id, 'order:' || o.id, 'Order ' || o.order_number, now() + make_interval(months => $3)
        from shop_members m join customers c on c.wa_id = m.wa_id join orders o on o.customer_id = c.id
       where o.status = 'delivered' and o.order_type = 'retail' and not m.blocked and coalesce(o.delivered_at, o.status_changed_at) > m.created_at - interval '30 days'
-        and floor((o.subtotal - coalesce(o.bundle_discount, 0)) * $2 / 1000) >= 1 ${who}
+        and floor((o.subtotal - coalesce(o.bundle_discount, 0)) * $2 / 1000) >= 1 and not exists (select 1 from shop_counted_orders x where x.order_id = o.id) ${who}
      on conflict (ref) do nothing`, [memberIds, f.points_per_1000, f.points_months]);
   await query(
     `insert into shop_points (member_id, kind, points, order_id, ref, note)

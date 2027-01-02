@@ -1,8 +1,8 @@
 // How the shop understands shoes and customers by itself: no server, no AI, no page.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allBrands, allSizes, bagTotals, filterProducts, normSize, orderMessage, sizeText } from '../../netlify/public/shop/lib.js';
-import { answer, diff, matchQuiz, news, outfitFor, pick, shoesFor, sizeHelp, understand } from '../../netlify/public/shop/smart.js';
+import { allBrands, allSizes, bagTotals, filterProducts, news, normSize, orderMessage, sizeText } from '../../netlify/public/shop/lib.js';
+import { answer, diff, matchQuiz, outfitFor, pick, shoesFor, sizeHelp, understand } from '../../netlify/public/shop/smart.js';
 import { coloursOf, forYou, kindOf, similar } from '../../netlify/public/shop/traits.js';
 import { parseSizes } from '../src/services/productImport.js';
 import { eurSizes, joinThirds } from '../src/lib/sizes.js';
@@ -181,7 +181,7 @@ describe('choosing', () => {
 describe('news about what a customer saved', () => {
   const saved = { wish: { 'run-black': { name: 'A', price: 8000 }, sold: { name: 'B', price: 5000 }, 'run-red': { name: 'C', price: 8000 } }, searches: [{ id: '1', params: { size: '44' }, seen: [] }, { id: '2', params: { size: '42' }, seen: ['run-black', 'casual-white'] }] };
   test('cheaper, sold, and new pairs for a saved search; a higher price is not news', () => {
-    const n = news(P, saved, filterProducts);
+    const n = news(P, saved);
     assert.deepEqual(n.cheaper.map((x) => [x.sku, x.was, x.price]), [['run-black', 8000, 7000]]);
     assert.deepEqual(n.sold.map((x) => x.sku), ['sold']);
     assert.deepEqual(n.searches, [{ id: '1', skus: ['trail'] }]);

@@ -54,22 +54,30 @@ export function flyToBag(from) {
 export const spot = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { src: el.currentSrc || el.src, x: r.left, y: r.top, size: r.width }; };
 export const pop = (el) => { if (el && !calm) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 300, easing: EASE }); };
 
-/** Full-screen photos. A tap zooms in on that spot; the back button of the phone closes it. */
+/** Anything in full screen. The back button of the phone closes it; `done` runs when it is gone. */
 let viewer = null;
-export function openViewer(pictures, at) { // pictures: ready <img> tags
-  if (viewer) return;
-  viewer = document.createElement('dialog');
-  viewer.className = 'viewer';
-  viewer.setAttribute('aria-label', 'Photos');
-  viewer.innerHTML = `<div class="vslides">${pictures.map((h) => `<div class="vpic">${h}</div>`).join('')}</div>
-    <button class="icon" aria-label="Close photos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><p>Tap a photo to zoom</p>`;
-  document.body.append(viewer);
-  viewer.showModal();
-  const row = viewer.querySelector('.vslides');
-  row.scrollTo({ left: at * row.clientWidth, behavior: 'instant' });
+let gone = null;
+export function layer(box, done) {
+  if (viewer) return false;
+  viewer = box;
+  gone = done;
+  document.body.append(box);
+  box.showModal();
   history.pushState({ viewer: true }, '');
-  viewer.addEventListener('cancel', (e) => { e.preventDefault(); history.back(); });
-  viewer.addEventListener('click', (e) => {
+  box.addEventListener('cancel', (e) => { e.preventDefault(); history.back(); });
+  return true;
+}
+/** Full-screen photos. A tap zooms in on that spot; the back button of the phone closes it. */
+export function openViewer(pictures, at) { // pictures: ready <img> tags
+  const box = document.createElement('dialog');
+  box.className = 'viewer';
+  box.setAttribute('aria-label', 'Photos');
+  box.innerHTML = `<div class="vslides">${pictures.map((h) => `<div class="vpic">${h}</div>`).join('')}</div>
+    <button class="icon" aria-label="Close photos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><p>Tap a photo to zoom</p>`;
+  if (!layer(box)) return;
+  const row = box.querySelector('.vslides');
+  row.scrollTo({ left: at * row.clientWidth, behavior: 'instant' });
+  box.addEventListener('click', (e) => {
     const pic = e.target.closest('.vpic');
     if (!pic) { history.back(); return; }
     const im = pic.querySelector('img');
@@ -81,16 +89,18 @@ export function openViewer(pictures, at) { // pictures: ready <img> tags
     pic.scrollTo({ left: fx * after.width - pic.clientWidth / 2, top: fy * after.height - pic.clientHeight / 2, behavior: 'instant' });
     im.style.transformOrigin = `${fx * 100}% ${fy * 100}%`;
     if (!calm) im.animate([{ transform: `scale(${before.width / after.width})` }, { transform: 'none' }], { duration: 200, easing: EASE });
-    viewer.classList.add('used');
+    box.classList.add('used');
   });
 }
-/** Returns the photo that was open last, so the page can show the same one; null when no viewer was open. */
+/** Returns the photo that was open last, so the page can show the same one; null when no photos were open. */
 export function closeViewer() {
   if (!viewer) return null;
   const row = viewer.querySelector('.vslides');
-  const at = Math.round(row.scrollLeft / row.clientWidth);
+  const at = row && Math.round(row.scrollLeft / row.clientWidth);
   viewer.close();
   viewer.remove();
   viewer = null;
+  gone?.();
+  gone = null;
   return at;
 }

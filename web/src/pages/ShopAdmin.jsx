@@ -1,30 +1,41 @@
+import { useEffect, useRef } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useApi } from '../lib/hooks.js';
 import { useAdmin, useCan } from '../lib/admin.js';
 import { phone } from '../lib/format.js';
 import { ErrorBox, PageHead, Skeleton, Stat, useToast } from '../components/ui.jsx';
+import { Battles } from '../components/shop/Battles.jsx';
+import { Club } from '../components/shop/Club.jsx';
+import { Features } from '../components/shop/Features.jsx';
 import { HomeEditor } from '../components/shop/HomeEditor.jsx';
+import { Insights } from '../components/shop/Insights.jsx';
+import { Reviews } from '../components/shop/Reviews.jsx';
 import { ShopProducts } from '../components/shop/ShopProducts.jsx';
 import { VideoFeed } from '../components/shop/VideoFeed.jsx';
 
+const PAGES = { products: ShopProducts, videos: VideoFeed, numbers: Insights, reviews: Reviews, battles: Battles, club: Club, features: Features };
 const SHOP_URL = `${window.location.origin}/shop`;
 
 /** Admin of the customer shop at /shop: its products, home page and links. Same login as the rest of the dashboard. */
 export default function ShopAdmin() {
   const { tab = 'home' } = useParams();
   const inventory = useCan('inventory');
-  const tabs = [['home', 'Home page'], ...(inventory ? [['products', 'Products']] : []), ['videos', 'Videos & channel'], ['info', 'Link & settings']];
+  const bar = useRef(null);
+  // On a phone the tabs are wider than the screen: the open one must be in view.
+  useEffect(() => { const on = bar.current?.querySelector('.active'); if (on) bar.current.scrollLeft = on.offsetLeft - bar.current.offsetLeft - 16; }, [tab]);
+  const tabs = [['home', 'Home page'], ...(inventory ? [['products', 'Products']] : []), ['videos', 'Videos & channel'], ['numbers', 'Numbers'], ['reviews', 'Reviews'], ['battles', 'Battles'], ['club', 'Club'], ['features', 'Features'], ['info', 'Link & settings']];
   const { data, error, reload } = useApi('/shop-admin/home');
   if (!tabs.some(([k]) => k === tab)) return <Navigate to="/shop-admin" replace />;
+  const Page = PAGES[tab];
   return (
     <>
       <PageHead title="Online shop" sub="Everything customers see at /shop. The shoes come from the same inventory the AI sells from.">
         <a className="btn" href="/shop" target="_blank" rel="noopener">Open the shop ↗</a>
       </PageHead>
-      <div className="view-tabs">
+      <div className="view-tabs" ref={bar}>
         {tabs.map(([k, label]) => <Link key={k} to={k === 'home' ? '/shop-admin' : `/shop-admin/${k}`} className={tab === k ? 'active' : ''}>{label}</Link>)}
       </div>
-      {tab === 'products' ? <ShopProducts /> : tab === 'videos' ? <VideoFeed /> : (
+      {Page ? <Page /> : (
         <>
           <ErrorBox error={error} />
           {!data ? !error && <Skeleton rows={5} /> : tab === 'info' ? <Info data={data} /> : <HomeEditor key={data.version} data={data} onReload={reload} />}

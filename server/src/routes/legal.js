@@ -1,7 +1,7 @@
 import express from 'express';
 import { config } from '../config.js';
 
-const LAST_UPDATED = '22 December 2026';
+const LAST_UPDATED = '2 January 2027';
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -23,7 +23,7 @@ function privacyPage() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy Policy · REVIVE PK</title>
-<meta name="description" content="How REVIVE PK collects, uses and protects your information when you chat with us on WhatsApp.">
+<meta name="description" content="How REVIVE PK collects, uses and protects your information on WhatsApp, in our online shop and in our app.">
 <link rel="icon" href="/favicon.svg">
 <style>
   :root { color-scheme: light dark; --fg: #1d2330; --muted: #5b6475; --bg: #ffffff; --line: #e3e6ec; --accent: #4f8cff; }
@@ -32,6 +32,7 @@ function privacyPage() {
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
   h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 4px; }
+  h3 { font-size: 1rem; margin: 20px 0 6px; }
   h2 { font-size: 1.2rem; margin: 32px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
   p, li { color: var(--fg); }
   .muted { color: var(--muted); }
@@ -48,7 +49,7 @@ function privacyPage() {
   <h1>Privacy Policy</h1>
   <p class="muted">Last updated: ${LAST_UPDATED}</p>
 
-  <p>REVIVE PK sells imported, pre-loved A-grade footwear in Pakistan. This policy explains what information we collect when you contact us on WhatsApp, how we use it, who we share it with, and the choices you have.</p>
+  <p>REVIVE PK sells imported, pre-loved A-grade footwear in Pakistan. This policy explains what information we collect when you contact us on WhatsApp or use our online shop and app, how we use it, who we share it with, and the choices you have.</p>
 
   <h2>Information we collect</h2>
   <ul>
@@ -58,6 +59,17 @@ function privacyPage() {
     <li><strong>Wholesale enquiries:</strong> business details you share with us, such as your shop name, city and the quantities you are interested in.</li>
     <li><strong>Ad details:</strong> if you message us by tapping one of our ads on Facebook or Instagram, Meta tells us which ad it was. We use this only to see which ads work.</li>
     <li><strong>Preferences:</strong> the language you chat in and whether you have opted out of follow-up messages.</li>
+  </ul>
+  <h3>In the online shop and the app</h3>
+  <ul>
+    <li><strong>Without logging in:</strong> your bag, saved pairs, saved searches, size and delivery details stay on your own phone. They reach us only when you send an order on WhatsApp. To check an order before you send it, your phone asks our server about the pairs and sizes in your bag, without your name or address.</li>
+    <li><strong>Counts:</strong> we count how often pairs, videos and pages are opened and which words are searched. We store only daily totals, without your name, phone number, location or a device ID.</li>
+    <li><strong>Search with a photo:</strong> your photo is compared on your own phone. It is not sent to us or to anyone else.</li>
+    <li><strong>“Ask for a shoe”:</strong> most questions are answered by the shop itself. Harder ones are sent, as you wrote them, to Google Gemini. Please do not write personal details there. We do not store the questions.</li>
+    <li><strong>Shop account (only if you log in with WhatsApp):</strong> your WhatsApp number, your name, REVIVE Club points, rewards, the customer who invited you, and your login, which ends after 90 days.</li>
+    <li><strong>Reviews:</strong> your rating, your words, the name you choose to show and, if you allow it, your photo. After our team has read a review, everyone can see it in the shop.</li>
+    <li><strong>Sneaker battle:</strong> your vote with a random number that your phone makes up, so each phone votes once, and a scrambled code of your internet connection that changes every day, so nobody can vote hundreds of times.</li>
+    <li><strong>Notifications:</strong> only if you switch them on in the app. Your phone then asks our server about twice a day whether a saved pair got cheaper or a new pair fits a saved search. It sends the saved pairs and searches without your name, number or a device ID, and we do not store them.</li>
   </ul>
   <p>We do not ask for card numbers, passwords or national ID numbers on WhatsApp.</p>
 
@@ -79,7 +91,7 @@ function privacyPage() {
     <li><strong>Meta (WhatsApp Business Platform)</strong>, which delivers messages between you and us.</li>
     <li><strong>Google (Gemini API)</strong>, which processes the text, photos and voice notes you send so the assistant can understand them and reply (voice notes are turned into text).</li>
     <li><strong>Supabase</strong>, which hosts our database.</li>
-    <li><strong>Cloudinary</strong>, which stores product photos.</li>
+    <li><strong>Cloudinary</strong>, which stores product photos and videos, and the photos customers add to reviews.</li>
     <li><strong>Netlify</strong>, which hosts our server.</li>
     <li><strong>Courier companies</strong>, which receive your name, phone number and address to deliver your order.</li>
   </ul>
@@ -92,6 +104,7 @@ function privacyPage() {
   <ul>
     <li><strong>Stop follow-ups:</strong> send <strong>STOP</strong>. Send <strong>START</strong> to receive them again.</li>
     <li><strong>See or correct your information:</strong> ${contact}.</li>
+    <li><strong>Delete your shop account:</strong> open the shop or the app, go to <a href="/shop/#/me">My orders and Club</a>, and choose “Delete my shop account”. Your login, points, rewards and reviews with their photos are deleted at once. You can also ask for it on WhatsApp as described below, without the app.</li>
     <li><strong>Delete your information:</strong> send <strong>DELETE MY DATA</strong> on WhatsApp${config.privacyContactEmail ? ', or email us' : ''}. A member of our team will confirm the request and delete your chat history and customer profile within 30 days. Records of completed orders that we must keep by law are retained, without your chat history, until we are allowed to delete them.</li>
   </ul>
 

@@ -199,6 +199,17 @@ describe('points', () => {
     assert.equal(await balance(token), null);
     assert.equal((await t.pool.query('select count(*)::int as n from shop_points')).rows[0].n, 0);
   });
+  test('deleting the account and joining again does not bring the points of old orders back', async () => {
+    await on();
+    await order(ALI, { amount: 10000 });
+    const first = await login(ALI);
+    assert.equal((await balance(first)).points, 100);
+    await pub('DELETE', '/me', null, first);
+    const again = await login(ALI);
+    assert.equal((await balance(again)).points, 0);
+    await order(ALI, { amount: 5000, sku: 'A-9' });
+    assert.equal((await balance(again)).points, 50, 'a new order counts as always');
+  });
   test('inviting: only after the friend received a first pair, never for oneself or an old customer', async () => {
     await on();
     const ali = await login(ALI);

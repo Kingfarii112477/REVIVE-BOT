@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import { one } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 
-export const MAX_SECTIONS = 20;
+export const MAX_SECTIONS = 26;
 export const MAX_PICKED = 24;
 
 const text = (max) => z.string().trim().max(max).default('');
@@ -21,7 +21,10 @@ const ownFile = z.string().max(600).refine((u) => u.startsWith(`https://res.clou
 const media = z.object({ type: z.enum(['image', 'video']), url: ownFile, poster: ownFile.nullish().transform((v) => v ?? null), width: side, height: side }).nullish().transform((v) => v ?? null);
 
 const base = { id: z.string().regex(/^[a-z0-9-]{1,40}$/), hidden: z.boolean().default(false) };
+/** Sections that fill themselves from real stock, real numbers or what this customer did. They have only a title. */
+const SMART = ['discover', 'kinds', 'popular', 'foryou', 'recent', 'reviews'];
 const section = z.discriminatedUnion('type', [
+  ...SMART.map((type) => z.object({ ...base, type: z.literal(type), title: text(60) })),
   z.object({ ...base, type: z.literal('trust') }),
   z.object({ ...base, type: z.literal('sizes'), title: text(60) }),
   z.object({ ...base, type: z.literal('brands'), title: text(60) }),
@@ -73,22 +76,28 @@ export const DEFAULT_HOME = {
   },
   sections: [
     { id: 'trust', type: 'trust', hidden: false },
+    { id: 'discover', type: 'discover', hidden: false, title: 'Find your pair' },
     { id: 'sizes', type: 'sizes', hidden: false, title: 'Shop by size' },
     { id: 'brands', type: 'brands', hidden: false, title: 'Shop by brand' },
+    { id: 'kinds', type: 'kinds', hidden: false, title: 'Shop by type' },
     { id: 'videos', type: 'videos', hidden: false, title: 'Watch our shoes' },
     { id: 'arrivals', type: 'arrivals', hidden: false, title: 'New arrivals', limit: 8 },
+    { id: 'popular', type: 'popular', hidden: false, title: 'Popular now' },
+    { id: 'foryou', type: 'foryou', hidden: false, title: 'For you' },
+    { id: 'recent', type: 'recent', hidden: false, title: 'Seen last' },
+    { id: 'reviews', type: 'reviews', hidden: false, title: 'Customer reviews' },
     { id: 'wholesale', type: 'wholesale', hidden: false },
   ],
 };
 /** Built-in sections can be hidden and moved, but not lost. */
 const BUILT_IN = DEFAULT_HOME.sections.map((s) => s.id);
-/** A page that was saved before a built-in section existed gets it at its standard place. */
+/** A page that was saved before a built-in section existed gets it behind the one it normally follows, so what the owner put first stays first. */
 export function withBuiltIns(home) {
   const sections = [...home.sections];
   DEFAULT_HOME.sections.forEach((s, i) => {
     if (sections.some((x) => x.id === s.id)) return;
-    const next = DEFAULT_HOME.sections.slice(i + 1).map((n) => sections.findIndex((x) => x.id === n.id)).find((n) => n >= 0);
-    sections.splice(next ?? sections.length, 0, s);
+    const before = i ? sections.findIndex((x) => x.id === DEFAULT_HOME.sections[i - 1].id) : -1; // the earlier ones are in by now
+    sections.splice(before + 1, 0, s);
   });
   return { ...home, sections };
 }

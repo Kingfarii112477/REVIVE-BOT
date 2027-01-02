@@ -1,7 +1,7 @@
 // The shop's own understanding of customers: wishes in English, Roman Urdu and Urdu, the matchmaker, comparing, size help and
 // outfits. It works on the phone with the real list of shoes, costs nothing and needs no AI. Covered by shop-brain.test.js.
 import { CM, MEN, WOMEN } from './chart.js';
-import { allBrands, hasSize, normSize, pkr, priceText, sizeLabel, sizeText } from './lib.js';
+import { allBrands, hasSize, normSize, pkr, priceText, sizeLabel } from './lib.js';
 import { COLOURS, KINDS, coloursOf, kindOf, suits } from './traits.js';
 
 // ---------------------------------------------------------------- understanding a wish
@@ -245,17 +245,3 @@ export function shoesFor(products, { clothes, style, gender, size }, limit = 6) 
   };
   return products.filter((p) => suits(p, gender) && (!size || hasSize(p, size))).map((p) => [score(p), p]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, p]) => p);
 }
-
-// ---------------------------------------------------------------- news about saved pairs and searches
-/** wish: { sku: { name, price } } as it was when it was saved or last shown. searches: [{ id, params, seen }]. */
-export function news(products, { wish = {}, searches = [] }, filter) {
-  const now = new Map(products.map((p) => [p.sku, p]));
-  const saved = Object.entries(wish);
-  return {
-    cheaper: saved.filter(([sku, w]) => w.price && now.get(sku)?.price && now.get(sku).price < w.price).map(([sku, w]) => ({ sku, name: now.get(sku).name, was: w.price, price: now.get(sku).price })),
-    sold: saved.filter(([sku]) => !now.has(sku)).map(([sku, w]) => ({ sku, name: w.name })),
-    searches: searches.map((s) => ({ id: s.id, skus: filter(products, s.params).map((p) => p.sku).filter((k) => !s.seen.includes(k)) })).filter((s) => s.skus.length),
-  };
-}
-export const searchName = (params) => [params.q && `"${params.q}"`, params.gender && ({ men: 'Men', women: 'Women', new: 'New arrivals' })[params.gender], params.brand, ...String(params.type || '').split(',').map((k) => KINDS[k]), ...String(params.color || '').split(',').map((c) => COLOURS[c]?.[0]),
-  ...String(params.size || '').split(',').map((s) => s && sizeText(s)), params.min && `from ${pkr(params.min)}`, params.max && `up to ${pkr(params.max)}`, params.offer && 'Price drops'].filter(Boolean).join(', ') || 'All shoes';

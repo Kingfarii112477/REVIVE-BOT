@@ -143,7 +143,9 @@ h3 { font-size: 14px; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .toolbar .input, .toolbar .select { width: auto; min-width: 160px; }
 .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
-.switch input { display: none; }
+.switch { position: relative; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch input:focus-visible + .track { outline: 2px solid var(--blue); outline-offset: 2px; }
 .switch .track { width: 38px; height: 22px; border-radius: 999px; background: var(--line-2); position: relative; transition: background 0.15s; }
 .switch .track::after { content: ''; position: absolute; width: 16px; height: 16px; top: 3px; left: 3px; border-radius: 50%; background: #fff; transition: left 0.15s; }
 .switch input:checked + .track { background: var(--blue); }
@@ -880,3 +882,7 @@ button.ads-bar-row { cursor: pointer; } button.ads-bar-row:hover { background: v
 .order-total > div { display: flex; justify-content: space-between; gap: 16px; }
 .order-total dt { color: var(--muted); } .order-total dd { margin: 0; }
 .order-total .sum { padding-top: 8px; border-top: 1px solid var(--line); font-size: 17px; font-weight: 700; } .order-total .sum dt { color: var(--text); }
+
+/* Online shop: numbers, reviews, battles, club, features */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.battle-row + .battle-row { border-top: 1px solid var(--line); padding-top: 12px; }

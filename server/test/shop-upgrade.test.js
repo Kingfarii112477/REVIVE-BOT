@@ -182,3 +182,39 @@ describe('numbers for the dashboard', () => {
     assert.equal((await staff('GET', '/api/shop-manage/insights')).data.orders.revenue, null);
   });
 });
+
+describe('news for the app: saved pairs and searches', () => {
+  const ask = async (body) => { clearShopCache(); return pub('POST', '/news', body); };
+  const nike = { name: 'Nike, EUR 42', params: { brand: 'Nike', size: '42' }, seen: ['N-1'] };
+  test('a saved pair that got cheaper, with the two real prices', async () => {
+    await add({ sku: 'N-1', name: 'Pegasus 40', price: 9000 });
+    const { data } = await ask({ wish: { 'N-1': 9900 }, searches: [] });
+    assert.equal(data.title, 'Pegasus 40 is cheaper now');
+    assert.equal(data.text, 'PKR 9,000 instead of PKR 9,900');
+    assert.equal((await ask({ wish: { 'N-1': 9000 } })).data.title, null, 'the same price is no news');
+    assert.equal((await ask({ wish: { 'N-1': 8000 } })).data.title, null, 'a higher price is no news');
+  });
+  test('a new pair for a saved search, not the ones already seen', async () => {
+    await add({ sku: 'N-1', brand: 'Nike', model: 'Pegasus', sizes: ['42'] });
+    assert.equal((await ask({ searches: [nike] })).data.title, null);
+    await add({ sku: 'N-2', brand: 'Nike', model: 'Vomero', sizes: ['42'] });
+    await add({ sku: 'N-3', brand: 'Nike', model: 'Winflo', sizes: ['44'] });
+    const { data } = await ask({ searches: [nike] });
+    assert.equal(data.title, 'New pair for you');
+    assert.equal(data.text, 'Nike Vomero fits your search "Nike, EUR 42"');
+  });
+  test('the same news has the same key, so the phone tells it once', async () => {
+    await add({ sku: 'N-1', price: 9000 });
+    const first = (await ask({ wish: { 'N-1': 9900 } })).data.key;
+    assert.ok(first);
+    assert.equal((await ask({ wish: { 'N-1': 9900 } })).data.key, first);
+    await t.pool.query(`update products set price = 8500 where sku = 'N-1'`);
+    assert.notEqual((await ask({ wish: { 'N-1': 9900 } })).data.key, first);
+  });
+  test('switched off or a strange request: nothing', async () => {
+    assert.equal((await ask({ searches: [{ name: 'x', params: { brand: { $ne: 1 } }, seen: [] }] })).status, 400);
+    assert.equal((await ask({ wish: 'all' })).status, 400);
+    await api('PUT', '/api/shop-manage/features', { alerts: false });
+    assert.equal((await ask({ wish: {} })).status, 404);
+  });
+});

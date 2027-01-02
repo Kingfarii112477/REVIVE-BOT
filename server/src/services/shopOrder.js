@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { many } from '../db/pool.js';
+import { joinThirds } from '../lib/sizes.js';
 import { getSettings } from './settings.js';
 
 const schema = z.object({
@@ -27,7 +28,7 @@ export async function checkBag(input) {
     const now = p.price == null ? null : Number(p.price);
     left.set(sku, left.get(sku) - qty);
     let state = 'ok';
-    if (size && p.sizes.length && !p.sizes.some((s) => norm(s) === norm(size))) state = 'size';
+    if (size && p.sizes.length && !joinThirds(p.sizes).some((s) => norm(s) === norm(size))) state = 'size';
     else if (left.get(sku) < 0) state = 'less';
     else if ((price ?? null) !== now) state = 'price';
     return { sku, state, price: now, ...(state === 'less' ? { max: Math.max(0, left.get(sku) + qty) } : {}) };

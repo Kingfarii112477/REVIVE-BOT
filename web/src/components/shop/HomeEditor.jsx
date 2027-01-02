@@ -12,6 +12,9 @@ const MAX_PICKED = 24;
 const NAMES = {
   trust: ['✅', 'Four promises', 'A-Grade checked, delivery, Cash on Delivery'], sizes: ['📏', 'Shop by size', 'All sizes in stock'],
   brands: ['🏷️', 'Shop by brand', 'All brands in stock'], videos: ['🎬', 'Videos', 'From “Videos & channel”, with the Follow button of your channel'], arrivals: ['🆕', 'New arrivals', 'The newest pairs'],
+  discover: ['🧭', 'Find your pair', 'Ask, photo search, matchmaker, battle and size help'], kinds: ['🏃', 'Shop by type', 'Running, casual, trail and so on, from your stock'],
+  popular: ['🔥', 'Popular now', 'Only when enough customers looked at pairs this week'], foryou: ['✨', 'For you', 'Different for every customer, from what they looked at and saved'],
+  recent: ['🕘', 'Seen last', 'Only for customers who looked at pairs before'], reviews: ['⭐', 'Customer reviews', 'Only when you have shown a review'],
   wholesale: ['📦', 'Wholesale banner', 'Numbers come from your payment settings'], products: ['👟', 'Shoes', ''], banner: ['🖼️', 'Banner', ''], text: ['📝', 'Text', ''],
 };
 const NEW = {
@@ -159,7 +162,7 @@ function SectionForm({ s, set, products, brands, onBusy }) {
   const [picking, setPicking] = useState(false);
   const title = (max, hint) => <Field label="Heading" hint={hint}><input className="input" maxLength={max} value={s.title} onChange={(e) => set({ title: e.target.value })} /></Field>;
   const limit = <Field label="How many pairs"><select className="select" value={s.limit} onChange={(e) => set({ limit: Number(e.target.value) })}>{[4, 6, 8, 12, 16, 24].map((n) => <option key={n}>{n}</option>)}</select></Field>;
-  if (['sizes', 'brands', 'videos'].includes(s.type)) return <div className="form-grid">{title(60)}</div>;
+  if (['sizes', 'brands', 'videos', 'discover', 'kinds', 'popular', 'foryou', 'recent', 'reviews'].includes(s.type)) return <div className="form-grid">{title(60)}</div>;
   if (s.type === 'arrivals') return <div className="form-grid">{title(60)}{limit}</div>;
   if (s.type === 'text') {
     return <div className="stack">{title(80)}<Field label="Text"><textarea className="textarea" rows={5} maxLength={2000} value={s.text} onChange={(e) => set({ text: e.target.value })} /></Field></div>;

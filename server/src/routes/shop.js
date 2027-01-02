@@ -15,6 +15,7 @@ import { looksFile } from '../services/shopLooks.js';
 import { checkBag } from '../services/shopOrder.js';
 import { askStylist } from '../services/shopStylist.js';
 import { addReview, publicReviews, reportReview } from '../services/shopReviews.js';
+import { newsFor } from '../services/shopNews.js';
 
 /** Public. Nothing here changes stock, prices or orders: orders are placed in the WhatsApp chat, where the AI agent takes over. */
 export const shopRouter = express.Router();
@@ -55,6 +56,9 @@ shopRouter.post('/events', limiter('events', 60, 10), express.text({ type: 'text
 }));
 
 shopRouter.post('/order-check', limiter('order', 40, 10), asyncHandler(async (req, res) => res.json(await checkBag(req.body))));
+
+/** Asked by the Android app in the background, for a customer who switched messages on. Nothing of the question is stored. */
+shopRouter.post('/news', part('alerts'), limiter('news', 30, 10), asyncHandler(async (req, res) => res.json(newsFor(req.body, (await getShopCatalog()).products))));
 
 // ---------------------------------------------------------------- stylist and photo search
 shopRouter.post('/stylist', part('stylist'), mine, limiter('stylist', 12, 10, { shared: true, error: 'Too many questions. Please wait a little.' }), asyncHandler(async (req, res) => {

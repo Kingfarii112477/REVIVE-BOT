@@ -54,8 +54,8 @@ function show(clip) {
   video(clip)?.addEventListener('playing', () => { if (feed.now === clip) prepare(list[at + 1], 'metadata'); }, { once: true });
 }
 
-/** `first`: the video to open with (a shared link). `calm`: nothing plays by itself. */
-export function start(root, { first, calm }) {
+/** `first`: the video to open with (a shared link). `calm`: nothing plays by itself. `watched`: told once about a video that ran for three seconds. */
+export function start(root, { first, calm, watched }) {
   feed = { root, calm, now: null };
   setSound(sound);
   for (const c of clips()) {
@@ -64,7 +64,7 @@ export function start(root, { first, calm }) {
     const bar = c.querySelector('.run i');
     v.addEventListener('playing', () => { c.classList.add('playing'); c.classList.remove('stopped', 'broken'); });
     v.addEventListener('pause', () => c.classList.remove('playing'));
-    v.addEventListener('timeupdate', () => { bar.style.transform = `scaleX(${v.duration ? v.currentTime / v.duration : 0})`; });
+    v.addEventListener('timeupdate', () => { if (!c.seen && v.currentTime >= 3) { c.seen = true; watched?.(c.dataset.id); } bar.style.transform = `scaleX(${v.duration ? v.currentTime / v.duration : 0})`; });
     v.addEventListener('error', () => { if (v.getAttribute('src')) c.classList.add('broken'); });
   }
   const seen = new IntersectionObserver((list) => {

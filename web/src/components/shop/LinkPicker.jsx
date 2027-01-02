@@ -1,5 +1,6 @@
 const PAGES = [
   ['', 'No button'], ['#/shop', 'All shoes'], ['#/shop?gender=men', 'Men'], ['#/shop?gender=women', 'Women'], ['#/shop?gender=new', 'New arrivals'],
+  ['#/discover', 'Discover page'], ['#/ask', 'Ask for a shoe'], ['#/photo', 'Search with a photo'], ['#/match', 'Find my match'], ['#/battle', 'Sneaker battle'], ['#/me', 'My orders and Club'],
   ['#/wholesale', 'Wholesale page'], ['#/help', 'How to order'], ['whatsapp', 'WhatsApp chat'],
 ];
 const kindOf = (v) => (PAGES.some(([p]) => p === v) ? v : v.startsWith('#/shop?brand=') ? 'brand' : v.startsWith('#/shop?max=') ? 'max' : v.startsWith('#/p/') ? 'pair' : 'web');

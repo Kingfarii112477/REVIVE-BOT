@@ -86,7 +86,7 @@ describe('shop home page in the dashboard', () => {
   test('the standard page until something is saved; then hero, order and new sections reach the shop, hidden ones do not', async () => {
     const before = await load();
     assert.equal(before.version, 0);
-    assert.deepEqual((await shop()).home.sections.map((s) => s.id), ['trust', 'sizes', 'brands', 'videos', 'arrivals', 'wholesale']);
+    assert.deepEqual((await shop()).home.sections.map((s) => s.id), ['trust', 'discover', 'sizes', 'brands', 'kinds', 'videos', 'arrivals', 'popular', 'foryou', 'recent', 'reviews', 'wholesale']);
     const home = structuredClone(before.home);
     home.hero = { ...home.hero, title: 'Eid Sale', media: { type: 'image', url: cld, width: 1200, height: 900 } };
     home.sections[0].hidden = true;
@@ -97,15 +97,15 @@ describe('shop home page in the dashboard', () => {
     const d = await shop();
     assert.equal(d.home.hero.title, 'Eid Sale');
     assert.equal(d.home.hero.media.url, cld);
-    assert.deepEqual(d.home.sections.map((s) => s.id), ['s-1', 's-2', 'sizes', 'brands', 'videos', 'arrivals', 'wholesale']);
+    assert.deepEqual(d.home.sections.map((s) => s.id), ['s-1', 's-2', 'discover', 'sizes', 'brands', 'kinds', 'videos', 'arrivals', 'popular', 'foryou', 'recent', 'reviews', 'wholesale']);
     assert.doesNotMatch(JSON.stringify(d), /owner@test|updated_by/, 'who saved it stays private');
   });
-  test('a page saved before the video section existed gets it at its place', async () => {
+  test('a page saved before newer sections existed gets them at their place; the order of the owner stays', async () => {
     const { home } = await load();
-    const old = { ...home, sections: [home.sections.find((x) => x.id === 'wholesale'), ...home.sections.filter((x) => !['wholesale', 'videos'].includes(x.id))] };
+    const old = { ...home, sections: ['wholesale', 'trust', 'sizes', 'brands', 'arrivals'].map((id) => home.sections.find((x) => x.id === id)) };
     await t.pool.query('insert into shop_home (content) values ($1)', [JSON.stringify(old)]);
     const now = await load();
-    assert.deepEqual(now.home.sections.map((x) => x.id), ['wholesale', 'trust', 'sizes', 'brands', 'videos', 'arrivals']);
+    assert.deepEqual(now.home.sections.map((x) => x.id), ['wholesale', 'trust', 'discover', 'sizes', 'brands', 'kinds', 'videos', 'arrivals', 'popular', 'foryou', 'recent', 'reviews']);
     assert.equal((await save(now.home, now.version)).status, 200);
   });
   test('a change by someone else is never overwritten', async () => {

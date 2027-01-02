@@ -1,5 +1,5 @@
 // Pure helpers of the shop app (no page access), covered by server/test/shop-app.test.js and shop-brain.test.js.
-import { coloursOf, kindOf } from './traits.js';
+import { COLOURS, KINDS, coloursOf, kindOf } from './traits.js';
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const pkr = (n) => `PKR ${Math.round(Number(n)).toLocaleString('en-US')}`;
@@ -35,6 +35,9 @@ export function sizeLabel(sizes) {
 }
 
 const number = (s) => { const [, n, third] = /(\d+(?:\.\d+)?)(?: ([12])\/3)?/.exec(s) || []; return Number(n || 0) + (third ? third / 3 : 0); };
+/** "A" is a grade that needs the word; "A-grade" and longer texts stay as they are. */
+export const gradeText = (p) => String(p.condition || 'A-grade').trim().replace(/^([A-Z])$/, '$1-grade').replace(/^([A-Z][+-])$/, '$1 grade');
+
 export function allSizes(products) {
   return [...new Set(products.flatMap((p) => p.sizes.map(normSize)))].filter(Boolean)
     .sort((a, b) => isEur(b) - isEur(a) || a.slice(0, 2).localeCompare(b.slice(0, 2)) * !isEur(a) || number(a) - number(b) || a.localeCompare(b));
@@ -135,3 +138,17 @@ export function videoMessage(v, item, url) {
   const words = String(v.caption || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   return `Assalam o Alaikum! Mujhe is video wala pair chahiye${words ? `: ${words}` : '.'}\n${url}`;
 }
+
+// ---------------------------------------------------------------- news about saved pairs and searches
+/** wish: { sku: { name, price } } as it was when it was saved or last shown. searches: [{ id, params, seen }]. */
+export function news(products, { wish = {}, searches = [] }) {
+  const now = new Map(products.map((p) => [p.sku, p]));
+  const saved = Object.entries(wish);
+  return {
+    cheaper: saved.filter(([sku, w]) => w.price && now.get(sku)?.price && now.get(sku).price < w.price).map(([sku, w]) => ({ sku, name: now.get(sku).name, was: w.price, price: now.get(sku).price })),
+    sold: saved.filter(([sku]) => !now.has(sku)).map(([sku, w]) => ({ sku, name: w.name })),
+    searches: searches.map((s) => ({ id: s.id, skus: filterProducts(products, s.params).map((p) => p.sku).filter((k) => !s.seen.includes(k)) })).filter((s) => s.skus.length),
+  };
+}
+export const searchName = (params) => [params.q && `"${params.q}"`, params.gender && ({ men: 'Men', women: 'Women', new: 'New arrivals' })[params.gender], params.brand, ...String(params.type || '').split(',').map((k) => KINDS[k]), ...String(params.color || '').split(',').map((c) => COLOURS[c]?.[0]),
+  ...String(params.size || '').split(',').map((s) => s && sizeText(s)), params.min && `from ${pkr(params.min)}`, params.max && `up to ${pkr(params.max)}`, params.offer && 'Price drops'].filter(Boolean).join(', ') || 'All shoes';

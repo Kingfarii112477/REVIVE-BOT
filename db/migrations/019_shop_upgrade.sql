@@ -105,6 +105,10 @@ create table shop_points (
   created_at timestamptz not null default now()
 );
 create index shop_points_member_idx on shop_points (member_id, created_at desc);
+-- Orders whose points belonged to an account that was deleted: joining again must not give them a second time.
+create table shop_counted_orders (
+  order_id bigint primary key references orders (id) on delete cascade
+);
 create table shop_rewards (
   id         bigserial primary key,
   title      text not null check (length(title) between 2 and 80),
@@ -197,7 +201,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['shop_features', 'shop_daily', 'shop_searches', 'product_price_changes', 'shop_battles', 'shop_votes', 'shop_members',
-    'shop_logins', 'shop_sessions', 'shop_points', 'shop_rewards', 'shop_redemptions', 'shop_reviews', 'product_looks', 'automation_hooks', 'automation_outbox'] loop
+    'shop_logins', 'shop_sessions', 'shop_points', 'shop_counted_orders', 'shop_rewards', 'shop_redemptions', 'shop_reviews', 'product_looks', 'automation_hooks', 'automation_outbox'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
 end $$;
