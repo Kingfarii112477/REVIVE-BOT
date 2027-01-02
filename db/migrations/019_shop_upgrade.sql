@@ -201,3 +201,8 @@ begin
     execute format('alter table %I enable row level security', t);
   end loop;
 end $$;
+
+-- "44 2/3" was torn apart at the slash by the file import ("44 2" and "3"). Put back together, in exactly these cases only.
+update products set sizes = array(
+  select case when s ~* '^(eur?\s*)?[0-9]{2}\s+[12]$' then s || '/3' else s end from unnest(sizes) with ordinality u (s, n) where s <> '3' order by n)
+ where '3' = any (sizes) and exists (select 1 from unnest(sizes) s where s ~* '^(eur?\s*)?[0-9]{2}\s+[12]$');

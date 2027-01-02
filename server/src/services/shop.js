@@ -5,6 +5,7 @@
  */
 import { many } from '../db/pool.js';
 import { logger } from '../lib/logger.js';
+import { eurSizes, joinThirds } from '../lib/sizes.js';
 import { businessWhatsAppNumber } from './marketing.js';
 import { searchProducts } from './products.js';
 import { getSettings, tokenChoices } from './settings.js';
@@ -27,6 +28,7 @@ const publicSpin = (s) => (s?.url && s.frames ? { url: s.url, frames: s.frames, 
 
 /** One product as customers see it. */
 export function publicProduct(p) {
+  const sizes = joinThirds(p.sizes);
   return {
     sku: p.sku,
     name: p.brand && p.model ? `${p.brand} ${p.model}` : p.name,
@@ -35,7 +37,8 @@ export function publicProduct(p) {
     type: text(p.shoe_type || p.category, 100),
     color: text(p.color, 100),
     material: text(p.material, 120),
-    sizes: p.sizes || [],
+    sizes,
+    eur: eurSizes(sizes, p.gender), // about the same in EUR, for a pair labelled UK or US
     condition: text(p.condition_grade, 60),
     condition_notes: text(p.condition_notes, 500),
     description: text(p.content?.short_description || p.description, 700),

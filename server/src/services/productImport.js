@@ -97,12 +97,12 @@ function parseInteger(raw, column, errors) {
   return n;
 }
 
-/** "40-44" expands to 40..44; "UK 8 | UK 9" and "41,42" split. */
+/** "40-44" expands to 40..44; "UK 8 | UK 9" and "41,42" split. The slash of "44 2/3" does not. */
 export function parseSizes(raw) {
   const s = cell(raw);
   if (!s) return undefined;
   const out = [];
-  for (const part of s.split(/[|;,/]+/).map((x) => x.trim()).filter(Boolean)) {
+  for (const part of s.replace(/(\d{2}\s+[12])\/3(?!\d)/g, '$1⁄3').split(/[|;,/]+/).map((x) => x.replace('⁄', '/').trim()).filter(Boolean)) {
     const range = /^(\d{1,2})\s*(?:-|to)\s*(\d{1,2})$/i.exec(part);
     if (range && Number(range[2]) > Number(range[1]) && Number(range[2]) - Number(range[1]) <= 15) {
       for (let n = Number(range[1]); n <= Number(range[2]); n++) out.push(String(n));

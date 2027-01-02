@@ -1,19 +1,13 @@
+import * as chart from '../../../netlify/public/shop/chart.js';
+
 /**
  * Shoe sizes in EUR, UK, US and centimetres (Japan), and which of them are the same.
- * US, UK and EUR come from the owner's size chart. The centimetre size printed on shoe labels is US + 18 for
- * men and US + 17 for women (Nike's charts: men US 10 = 28 cm, women US 8 = 25 cm).
+ * The chart itself is in netlify/public/shop/chart.js: the shop's size help uses the same one.
  * Brands differ by about half a size, so this finds pairs to show; it never proves a fit.
  */
 const row = ([US, UK, EU], plus) => ({ US, UK, EU, CM: US + plus });
-const WOMEN = [
-  [5, 3, 35], [5.5, 3.5, 35.5], [6, 4, 36], [6.5, 4.5, 37], [7, 5, 37.5], [7.5, 5.5, 38], [8, 6, 38.5], [8.5, 6.5, 39], [9, 7, 40],
-  [9.5, 7.5, 40.5], [10, 8, 41], [10.5, 8.5, 42], [11, 9, 42.5],
-].map((r) => row(r, 17));
-// 12.5 is not in the owner's chart: it is the step between its rows for 12 and 13.
-const MEN = [
-  [6, 5.5, 39], [6.5, 6, 39.5], [7, 6.5, 40], [7.5, 7, 40.5], [8, 7.5, 41], [8.5, 8, 42], [9, 8.5, 42.5], [9.5, 9, 43], [10, 9.5, 44],
-  [10.5, 10, 44.5], [11, 10.5, 45], [11.5, 11, 45.5], [12, 11.5, 46], [12.5, 12, 46.5], [13, 12.5, 47],
-].map((r) => row(r, 18));
+const WOMEN = chart.WOMEN.map((r) => row(r, chart.CM.women));
+const MEN = chart.MEN.map((r) => row(r, chart.CM.men));
 const NAMES = { EU: 'EUR', UK: 'UK', US: 'US' };
 
 const compact = (raw) => String(raw ?? '').toLowerCase().replace(/\s+/g, '');
@@ -78,6 +72,21 @@ function equalSizes(eus, gender) {
     if (gender !== 'men') add(WOMEN, ['UK']);
   }
   return out;
+}
+
+/** ["44 2", "3"] is a 44 2/3 that an earlier import tore apart at the slash. */
+export function joinThirds(sizes) {
+  const torn = /^((?:eur?\s*)?\d{2}\s+[12])$/i;
+  if (!sizes?.some((s) => torn.test(s)) || !sizes.includes('3')) return sizes || [];
+  return sizes.filter((s) => s !== '3').map((s) => (torn.test(s) ? `${s}/3` : s));
+}
+
+/** European sizes of a pair that is labelled in another system, from the chart. Nothing where the label can mean two sizes. */
+export function eurSizes(sizes, gender) {
+  return unique((sizes || []).filter((s) => parseSize(s)?.system !== 'EU').flatMap((s) => {
+    const eus = unique(readings(s, gender).map((r) => r.eu));
+    return eus.length === 1 ? [String(eus[0])] : [];
+  }));
 }
 
 /** Half a size down and up: the rows next to it in the chart (43 and 44.5 for 44), and the half European sizes between. */

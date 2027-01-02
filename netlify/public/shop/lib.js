@@ -1,4 +1,5 @@
-// Pure helpers of the shop app (no page access), covered by server/test/shop-app.test.js.
+// Pure helpers of the shop app (no page access), covered by server/test/shop-app.test.js and shop-brain.test.js.
+import { coloursOf, kindOf } from './traits.js';
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const pkr = (n) => `PKR ${Math.round(Number(n)).toLocaleString('en-US')}`;
@@ -23,8 +24,8 @@ export function img(url, width) {
   return /^(https:\/\/|\/shop\/)/.test(u) ? u : '';
 }
 
-/** "EU 42" is "42"; "uk7.5" is "UK 7.5": a UK or US size must never look like a EUR size. */
-export const normSize = (s) => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/^(EUR|EU)/, '').replace(/^(UK|US)(?=\d)/, '$1 ');
+/** "EU 42" is "42"; "uk7.5" is "UK 7.5": a UK or US size must never look like a EUR size. "44 2/3" keeps its space. */
+export const normSize = (s) => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/^(EUR|EU)/, '').replace(/^(UK|US)(?=\d)/, '$1 ').replace(/^(\d{2})([12]\/3)$/, '$1 $2');
 const isEur = (n) => /^\d/.test(n);
 export const sizeText = (s) => (isEur(normSize(s)) ? `EUR ${normSize(s)}` : normSize(s));
 export function sizeLabel(sizes) {
@@ -33,32 +34,49 @@ export function sizeLabel(sizes) {
   return [eur.length ? `EUR ${eur.join(', ')}` : '', ...all.filter((n) => !isEur(n))].filter(Boolean).join(', ') || 'Ask for size';
 }
 
+const number = (s) => { const [, n, third] = /(\d+(?:\.\d+)?)(?: ([12])\/3)?/.exec(s) || []; return Number(n || 0) + (third ? third / 3 : 0); };
 export function allSizes(products) {
   return [...new Set(products.flatMap((p) => p.sizes.map(normSize)))].filter(Boolean)
-    .sort((a, b) => isEur(b) - isEur(a) || a.slice(0, 2).localeCompare(b.slice(0, 2)) * !isEur(a) || parseFloat(a.replace(/^\D+/, '')) - parseFloat(b.replace(/^\D+/, '')) || a.localeCompare(b));
+    .sort((a, b) => isEur(b) - isEur(a) || a.slice(0, 2).localeCompare(b.slice(0, 2)) * !isEur(a) || number(a) - number(b) || a.localeCompare(b));
 }
 
-/** Brands with the most pairs first. */
+/** Brands with the most pairs first. "PUMA" and "Puma" are one brand, in the spelling used most. */
 export function allBrands(products) {
   const n = new Map();
-  for (const p of products) if (p.brand) n.set(p.brand, (n.get(p.brand) || 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([b]) => b);
+  for (const { brand } of products) {
+    if (!brand) continue;
+    const spellings = n.get(brand.toLowerCase()) || new Map();
+    n.set(brand.toLowerCase(), spellings.set(brand, (spellings.get(brand) || 0) + 1));
+  }
+  return [...n.values()].map((m) => [[...m].sort((a, b) => b[1] - a[1])[0][0], [...m.values()].reduce((x, y) => x + y)])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([b]) => b);
 }
 
+/** Does a pair have this size? A pair labelled UK also counts with its European size from the chart. */
+export const hasSize = (p, size) => [...p.sizes, ...(p.eur || [])].some((s) => normSize(s) === normSize(size));
+const some = (v) => String(v || '').split(',').filter(Boolean);
+
 const NEWEST = 20;
-export function filterProducts(products, { q, gender, brand, size, max, sort } = {}) {
+/** popular: IDs of the pairs customers look at most, first one first. */
+export function filterProducts(products, { q, gender, brand, size, color, type, offer, min, max, sort } = {}, popular = []) {
   let list = products;
   if (gender === 'new') list = list.slice(0, NEWEST); // the catalogue arrives newest first
   else if (gender) list = list.filter((p) => p.gender === gender || p.gender === 'unisex');
-  if (brand) list = list.filter((p) => p.brand?.toLowerCase() === brand.toLowerCase());
-  if (size) list = list.filter((p) => p.sizes.some((s) => normSize(s) === normSize(size)));
+  if (brand) list = list.filter((p) => some(brand.toLowerCase()).includes(p.brand?.toLowerCase()));
+  if (size) list = list.filter((p) => some(size).some((s) => hasSize(p, s)));
+  if (color) list = list.filter((p) => coloursOf(p).some((c) => some(color).includes(c)));
+  if (type) list = list.filter((p) => some(type).includes(kindOf(p)));
+  if (offer) list = list.filter((p) => p.was > p.price);
+  if (min) list = list.filter((p) => p.price != null && p.price >= Number(min));
   if (max) list = list.filter((p) => p.price != null && p.price <= Number(max));
   for (const w of String(q || '').toLowerCase().split(/\s+/).filter(Boolean)) {
     list = list.filter((p) => [p.name, p.brand, p.color, p.type, p.sku, ...p.sizes].join(' ').toLowerCase().includes(w));
   }
   const last = (v) => v ?? Infinity;
+  const rank = (p) => (popular.indexOf(p.sku) + 1 || Infinity);
   if (sort === 'low') list = [...list].sort((a, b) => last(a.price) - last(b.price));
   if (sort === 'high') list = [...list].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+  if (sort === 'popular') list = [...list].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
   return list;
 }
 
@@ -81,19 +99,21 @@ export function phone(v) {
 
 export const waLink = (number, text) => (number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null);
 // The product ID in the message is what lets the AI agent find the pair in the inventory.
-const line = (i) => `${i.sku} - ${i.name}${i.size ? `, ${sizeText(i.size)}` : ''}, ${priceText(i)}`;
+const many = (i) => i.qty || 1;
+const line = (i) => `${i.sku} - ${i.name}${i.size ? `, ${sizeText(i.size)}` : ''}, ${priceText(i)}${many(i) > 1 ? ` x ${many(i)}${i.price == null ? '' : ` = ${pkr(i.price * many(i))}`}` : ''}`;
 
 export const productMessage = (item) => `Assalam o Alaikum! Mujhe yeh pair order karna hai:\n${line(item)}`;
 
 export function bagTotals(items, terms) {
-  const shoes = items.reduce((n, i) => n + (Number(i.price) || 0), 0);
-  return { shoes, delivery: terms.delivery_charge * items.length, unpriced: items.some((i) => i.price == null) };
+  const shoes = items.reduce((n, i) => n + (Number(i.price) || 0) * many(i), 0);
+  return { shoes, delivery: terms.delivery_charge * items.reduce((n, i) => n + many(i), 0), unpriced: items.some((i) => i.price == null) };
 }
 
 export function orderMessage(items, d, terms) {
   const t = bagTotals(items, terms);
+  const pairs = items.reduce((n, i) => n + many(i), 0);
   return [
-    `Assalam o Alaikum! Mujhe ${items.length === 1 ? 'yeh pair' : `yeh ${items.length} pairs`} order karn${items.length === 1 ? 'a hai' : 'e hain'}:`,
+    `Assalam o Alaikum! Mujhe ${pairs === 1 ? 'yeh pair' : `yeh ${pairs} pairs`} order karn${pairs === 1 ? 'a hai' : 'e hain'}:`,
     ...items.map((i, n) => `${n + 1}. ${line(i)}`),
     t.unpriced ? null : `Total: ${pkr(t.shoes)}`,
     '',
