@@ -71,10 +71,20 @@ export async function finishLogin(input) {
   return { token };
 }
 
-const tokenOf = (req) => /^Bearer ([\w-]{43})$/.exec(req.get('authorization') || '')?.[1];
+/**
+ * The login is a cookie that no script on the page can read: a fault in the page cannot carry it away. It goes to this
+ * address only (__Host-), over https only, and never along with a request that another site made (Strict).
+ */
+const COOKIE = '__Host-revive_shop';
+const how = { httpOnly: true, secure: true, sameSite: 'strict', path: '/' };
+export const keepLogin = (res, token) => res.cookie(COOKIE, token, { ...how, maxAge: SESSION_DAYS * 86_400_000 });
+export const dropLogin = (res) => res.clearCookie(COOKIE, how);
+const tokenOf = (req) => /^[\w-]{43}$/.exec(req.cookies?.[COOKIE] || '')?.[0];
 /** Express: only for customers who are logged in. */
 export async function requireMember(req, _res, next) {
   try {
+    // A second lock besides Strict: a form on another site cannot send this header.
+    if (req.method !== 'GET' && req.get('x-revive-shop') !== '1') throw new HttpError(403, 'Missing request header');
     const token = tokenOf(req);
     const on = (await getFeatures()).login;
     const member = on && token && await one('select m.* from shop_sessions s join shop_members m on m.id = s.member_id where s.token_hash = $1 and s.expires_at > now() and not m.blocked', [hash(token)]);

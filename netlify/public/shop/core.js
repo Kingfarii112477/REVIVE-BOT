@@ -30,12 +30,11 @@ export const ui = {};
 
 /** One of the shop's own addresses. Throws an Error with the words for the customer in it. */
 export async function api(path, { method = 'GET', body, timeout = 15000 } = {}) {
-  const token = store.get('token', null);
   const form = body instanceof FormData;
   let r;
   try {
     r = await fetch(`/api/shop${path}`, { method, signal: after(timeout), body: form ? body : body && JSON.stringify(body),
-      headers: { ...(body && !form ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+      headers: { 'X-Revive-Shop': '1', ...(body && !form ? { 'Content-Type': 'application/json' } : {}) } });
   } catch {
     throw Object.assign(new Error('Check your internet and try again.'), { offline: true });
   }

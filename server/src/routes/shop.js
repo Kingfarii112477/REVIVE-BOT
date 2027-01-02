@@ -8,7 +8,7 @@ import { SharedRateStore } from '../lib/rateStore.js';
 import { catalogueCsv } from '../services/metaFeed.js';
 import { getShopCatalog } from '../services/shop.js';
 import { battlePage, vote } from '../services/shopBattle.js';
-import { deleteMember, finishLogin, logout, memberOrders, memberPage, redeem, requireMember, startLogin } from '../services/shopClub.js';
+import { deleteMember, dropLogin, finishLogin, keepLogin, logout, memberOrders, memberPage, redeem, requireMember, startLogin } from '../services/shopClub.js';
 import { recordEvents } from '../services/shopEvents.js';
 import { getFeatures } from '../services/shopFeatures.js';
 import { looksFile } from '../services/shopLooks.js';
@@ -82,10 +82,13 @@ shopRouter.post('/battles/vote', part('battle'), limiter('vote', 60, 10), asyncH
 // ---------------------------------------------------------------- customers who log in (the code comes in the WhatsApp chat)
 const loginPart = [part('login'), mine];
 shopRouter.post('/login/start', loginPart, limiter('login', 10, 15, { shared: true, error: 'Too many logins. Please wait 15 minutes.' }), asyncHandler(async (_req, res) => res.json(await startLogin())));
-shopRouter.post('/login/finish', loginPart, limiter('code', 20, 15, { shared: true, error: 'Too many tries. Please wait 15 minutes.' }), asyncHandler(async (req, res) => res.json(await finishLogin(req.body))));
-shopRouter.post('/logout', mine, asyncHandler(async (req, res) => { await logout(req); res.json({ ok: true }); }));
+shopRouter.post('/login/finish', loginPart, limiter('code', 20, 15, { shared: true, error: 'Too many tries. Please wait 15 minutes.' }), asyncHandler(async (req, res) => {
+  keepLogin(res, (await finishLogin(req.body)).token);
+  res.json({ ok: true });
+}));
+shopRouter.post('/logout', mine, asyncHandler(async (req, res) => { await logout(req); dropLogin(res); res.json({ ok: true }); }));
 shopRouter.get('/me', mine, requireMember, asyncHandler(async (req, res) => res.json(await memberPage(req.member))));
-shopRouter.delete('/me', mine, requireMember, asyncHandler(async (req, res) => { await deleteMember(req.member); res.json({ ok: true }); }));
+shopRouter.delete('/me', mine, requireMember, asyncHandler(async (req, res) => { await deleteMember(req.member); dropLogin(res); res.json({ ok: true }); }));
 shopRouter.get('/orders', mine, requireMember, asyncHandler(async (req, res) => res.json({ orders: await memberOrders(req.member) })));
 shopRouter.post('/redeem', mine, requireMember, limiter('redeem', 10, 15), asyncHandler(async (req, res) => res.json(await redeem(req.member, req.body))));
 

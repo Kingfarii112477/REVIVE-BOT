@@ -19,10 +19,11 @@ beforeEach(async () => {
   clearShopCache();
 });
 
-const pub = async (method, path, body, token) => {
+/** token: the login cookie, which a real browser keeps where no script can read it. */
+const pub = async (method, path, body, token, headers = { 'x-revive-shop': '1' }) => {
   const form = body instanceof FormData;
-  const r = await fetch(`${t.base}/api/shop${path}`, { method, headers: { ...(form ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: form ? body : body && JSON.stringify(body) });
-  return { status: r.status, data: await r.json().catch(() => null) };
+  const r = await fetch(`${t.base}/api/shop${path}`, { method, headers: { ...headers, ...(form ? {} : { 'content-type': 'application/json' }), ...(token ? { cookie: `__Host-revive_shop=${token}` } : {}) }, body: form ? body : body && JSON.stringify(body) });
+  return { status: r.status, data: await r.json().catch(() => null), cookie: r.headers.get('set-cookie') };
 };
 const add = async (p) => {
   const r = await api('POST', '/api/products', { name: `Shoe ${p.sku}`, sizes: ['42'], price: 5000, quantity: 1, ...p });
@@ -40,7 +41,7 @@ async function login(who, extra = {}) {
   const code = codeIn(t.mocks.graph.sent.at(-1).text.body);
   const r = await pub('POST', '/login/finish', { request: start.request, code, ...extra });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  return r.data.token;
+  return /^__Host-revive_shop=([\w-]{43});/.exec(r.cookie)[1];
 }
 const order = async (who, { sku = 'A-1', amount = 9000, status = 'delivered', days = 0, size = '42' } = {}) => {
   await t.pool.query(`insert into customers (account_id, wa_id) values (1, $1) on conflict (account_id, wa_id) do nothing`, [who]);
@@ -154,6 +155,19 @@ describe('login with WhatsApp', () => {
     await write(ALI, 'hello');
     await t.pool.query(`update conversations set mode = 'human'`);
     await login(ALI);
+  });
+  test('the login is a cookie that no script and no other site can use', async () => {
+    const { data: start } = await pub('POST', '/login/start', {});
+    await write(ALI, start.text);
+    const r = await pub('POST', '/login/finish', { request: start.request, code: codeIn(t.mocks.graph.sent[0].text.body) });
+    for (const part of [/HttpOnly/i, /Secure/i, /SameSite=Strict/i, /Path=\//i]) assert.match(r.cookie, part);
+    assert.doesNotMatch(r.cookie, /Domain=/i);
+    assert.deepEqual(r.data, { ok: true }); // the key itself is not in the answer
+    const key = /=([\w-]{43});/.exec(r.cookie)[1];
+    assert.equal((await pub('DELETE', '/me', null, key, {})).status, 403); // a form of another site cannot send our header
+    assert.equal((await pub('GET', '/me', null, key, {})).status, 200);
+    assert.equal((await fetch(`${t.base}/api/shop/me`, { headers: { authorization: `Bearer ${key}` } })).status, 401);
+    assert.match((await pub('POST', '/logout', {}, key)).cookie, /__Host-revive_shop=;.*Expires=Thu, 01 Jan 1970/);
   });
   test('log out and delete the account', async () => {
     const token = await login(ALI);

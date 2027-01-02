@@ -2,7 +2,8 @@
 import { $, S, ago, api, failed, icon, photo, skeleton, stars, store, ui, oldApp } from '../core.js';
 import { esc, pkr, sizeText, waLink } from '../lib.js';
 
-const on = () => Boolean(store.get('token', null));
+/** Only a note that somebody is logged in here. The login itself is a cookie that scripts cannot read. */
+const on = () => store.get('in', false);
 let me = null;
 let orders = null;
 let broken = '';
@@ -20,7 +21,7 @@ async function load() {
   try {
     [me, { orders }] = await Promise.all([api('/me'), api('/orders')]);
   } catch (e) {
-    if (e.status === 401) { store.drop('token'); me = null; orders = null; } else broken = e.message;
+    if (e.status === 401) { store.drop('in'); me = null; orders = null; } else broken = e.message;
   }
   again('me', 'join');
 }
@@ -127,12 +128,12 @@ const working = async (job) => { busy = true; ui.refresh(); try { return await j
 export const acts = {
   async login() { const r = await working(() => api('/login/start', { method: 'POST' })); if (r) { login = r; ui.refresh(); } },
   loginagain() { login = null; ui.refresh(); },
-  async logout() { await api('/logout', { method: 'POST' }).catch(() => {}); store.drop('token'); me = null; orders = null; login = null; ui.render(); ui.toast('You are logged out'); },
+  async logout() { await api('/logout', { method: 'POST' }).catch(() => {}); store.drop('in'); me = null; orders = null; login = null; ui.render(); ui.toast('You are logged out'); },
   async forget() {
     if (!forget) { forget = true; $('[data-act="forget"]').textContent = 'Yes, delete it now'; return; }
     forget = false;
     try { await api('/me', { method: 'DELETE' }); } catch (e) { ui.toast(e.message); return; }
-    for (const k of ['token', 'friend']) store.drop(k);
+    for (const k of ['in', 'friend']) store.drop(k);
     me = null; orders = null; login = null;
     ui.render();
     ui.toast('Your shop account is deleted');
@@ -158,7 +159,7 @@ export const forms = {
     if (code.length !== 6) { ui.toast('The code has 6 digits'); return; }
     const r = await working(() => api('/login/finish', { method: 'POST', body: { request: login.request, code, referral: friend() } }));
     if (!r) return;
-    store.set('token', r.token);
+    store.set('in', true);
     store.drop('friend');
     login = null;
     if (here('join')) location.hash = '#/me'; else ui.render();
